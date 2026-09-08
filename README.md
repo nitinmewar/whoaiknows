@@ -56,6 +56,44 @@ suggested move. See `spec/02-report.md`.
 
 Go API + worker in one binary, PostgreSQL job queue, React 19 + Material UI + Motion (Vite) served from the same binary.
 
+## Deploy
+
+One image: the React app is built and embedded into the Go binary, so production
+is a single static binary plus Postgres.
+
+```sh
+docker build -t geo .
+docker run -p 8080:8080 -e DATABASE_URL=... -e OPENROUTER_API_KEY=... geo
+```
+
+**Railway.** Create a project, add the Postgres plugin, add a service from this
+repo (the Dockerfile is detected automatically). Set the variables below, point
+the healthcheck at `/healthz`, and add `whoaiknows.com` and `www` as custom
+domains.
+
+**Cloudflare DNS.** Add the CNAME records Railway shows for the apex and `www`,
+DNS-only (grey cloud). For Resend, add its DKIM `TXT`, the `send` `MX` and `TXT`
+SPF records, and a `_dmarc` `TXT` record, all DNS-only.
+
+**Stripe.** One product with a $129/month recurring price, Customer Portal
+enabled, and a webhook to `https://whoaiknows.com/api/stripe/webhook` for
+`checkout.session.completed` and `customer.subscription.created|updated|deleted`.
+
+### Production environment
+
+| var | value |
+|---|---|
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` on Railway |
+| `OPENROUTER_API_KEY` | required |
+| `GEO_HASH_SALT` | a long random string; salts the hashed IPs |
+| `GEO_SECURE` | `1` so cookies are Secure and HSTS is sent |
+| `GEO_TRUST_PROXY` | `1` so the client IP comes from `X-Forwarded-For` |
+| `GEO_BASE_URL` | `https://whoaiknows.com` |
+| `GEO_ENGINES` | `chatgpt,gemini,perplexity` until a Serper key exists |
+| `SERPER_API_KEY` | optional; enables Google AI Overviews |
+| `GEO_DAILY_CAP` | global free-rating cap; bounds a bad day's spend |
+| `PORT` | injected by Railway |
+
 ## Tests
 
 `make test`. Database tests skip when Postgres is not reachable.

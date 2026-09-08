@@ -1,0 +1,12 @@
+.git
+.github
+.env
+.env.*
+geo
+frontend/node_modules
+internal/api/dist
+testdata/fixtures
+spec
+PRD.md
+*.md
+!README.md
