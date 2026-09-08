@@ -129,7 +129,7 @@ export default function Landing() {
           Free rating, ready in about two minutes
         </Stack>
 
-        <Typography variant="h1" component="h1">
+        <Typography variant="h1" component="h1" sx={{ alignSelf: 'stretch' }}>
           <EngineHeadline />
           <Box component="span" sx={{ color: 'text.secondary' }}>recommend your business?</Box>
         </Typography>
