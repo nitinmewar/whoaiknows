@@ -65,7 +65,7 @@ export default function RunsPage() {
       {err && <Alert severity="error">{err}</Alert>}
 
       {!paid && weekly === 0 && (
-        <Alert severity="info" action={<Button component={RouterLink} to="/#pricing" size="small" variant="contained" sx={{ flex: 'none' }}>See the plan</Button>}>
+        <Alert severity="info" action={<Button component={RouterLink} to="/app/billing" size="small" variant="contained" sx={{ flex: 'none' }}>Start the plan</Button>}>
           Weekly runs start with a plan. Each one re-asks every engine every tracked query and adds a point to your trend.
         </Alert>
       )}

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link as RouterLink, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { Alert, Box, Button, CircularProgress, Container, Stack, Typography } from '@mui/material'
 import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded'
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
@@ -58,7 +58,7 @@ const groups: { label: string; items: { label: string; to?: string; icon: ReactN
     ],
   },
   { label: 'Optimize', items: [{ label: 'Fixes', to: '/app/fixes', icon: <BoltRoundedIcon /> }, { label: 'Runs', to: '/app/runs', icon: <HistoryRoundedIcon /> }] },
-  { label: 'Account', items: [{ label: 'Billing', icon: <CreditCardRoundedIcon /> }] },
+  { label: 'Account', items: [{ label: 'Billing', to: '/app/billing', icon: <CreditCardRoundedIcon /> }] },
 ]
 
 function PlanBanner({ me }: { me: Me }) {
@@ -68,7 +68,7 @@ function PlanBanner({ me }: { me: Me }) {
     return <Alert severity="info" sx={{ mb: 2 }}>Your plan has ended{on && ` on ${on}`}. Your reports stay available; weekly tracking is paused until you subscribe again.</Alert>
   }
   if (plan_status === 'past_due') {
-    return <Alert severity="warning" sx={{ mb: 2 }}>Your last payment did not go through. Update your card in Billing to keep weekly tracking running.</Alert>
+    return <Alert severity="warning" sx={{ mb: 2 }} action={<Button component={RouterLink} to="/app/billing" size="small" variant="contained" sx={{ flex: 'none' }}>Update card</Button>}>Your last payment did not go through. Update your card to keep weekly tracking running.</Alert>
   }
   if (cancel_at_period_end && on) {
     return <Alert severity="info" sx={{ mb: 2 }}>Your plan ends on {on}. Tracking continues until then.</Alert>
