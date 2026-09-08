@@ -9,7 +9,7 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import {
-  ApiError, band, categoryLabel, engineLabel, engineShort, getFullRating, sourceTypeLabel,
+  ApiError, band, categoryLabel, engineLabel, engineShort, getFullRating, signalRows, sourceTypeLabel,
   type Answer, type Artifact, type Rating, type RatingRow, type Result,
 } from '../api'
 import { EngineStrip, Gain, QueryGrid, ScoreRing } from '../components/ResultView'
@@ -22,10 +22,10 @@ const sections = [
 
 const artifactHint: Record<string, string> = {
   jsonld_org: 'Paste inside <head> of your homepage in a <script type="application/ld+json"> tag. Validated against schema.org structure.',
-  jsonld_faq: 'Paste inside <head> of the FAQ page. Pairs with the FAQ page draft.',
-  llms_txt: 'Save as /llms.txt at your domain root.',
+  jsonld_faq: 'Paste inside <head> of the FAQ page. Google retired FAQ rich results in May 2026, so this is for machine readability, not a search feature.',
+  llms_txt: 'Save as /llms.txt at your domain root. Optional: Google ignores it, so treat it as a courtesy to developer-facing agents.',
   entity_page: 'Publish as /about or /who-we-are. Replace bracketed placeholders with real facts.',
-  faq_page: 'Publish as a FAQ page. Every tracked query is answered in your voice.',
+  faq_page: 'Publish as a FAQ page. Every tracked query is answered in your voice, with the question as the heading and answers at the length engines quote.',
   comparison: 'Outline for the comparison page that wins the "vs" queries. Fill each section from your own facts.',
 }
 
@@ -62,12 +62,17 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
   )
 }
 
-function Signal({ ok, label, note }: { ok: boolean; label: string; note: string }) {
+function Signal({ ok, label, note, weight }: { ok: boolean; label: string; note: string; weight: number }) {
   return (
     <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
       {ok ? <CheckRoundedIcon fontSize="small" color="success" /> : <CloseRoundedIcon fontSize="small" color="error" />}
-      <Box>
-        <Typography sx={{ fontWeight: 600 }}>{label}</Typography>
+      <Box sx={{ minWidth: 0 }}>
+        <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
+          <Typography sx={{ fontWeight: 600 }}>{label}</Typography>
+          {!ok && weight > 0 && (
+            <Typography sx={{ fontFamily: mono, fontSize: 12, color: 'text.secondary' }}>worth {weight}</Typography>
+          )}
+        </Stack>
         <Typography variant="body2" color="text.secondary">{note}</Typography>
       </Box>
     </Stack>
@@ -250,12 +255,14 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
         ) : (
           <Typography color="text.secondary">Nothing obvious to fix.</Typography>
         )}
-        <Box sx={{ mt: 4, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 3 }}>
-          <Signal ok={r.Signals.AICrawlersAllowed} label="AI crawlers allowed"
-            note={r.BlockedAIBots?.length ? `robots.txt blocks ${r.BlockedAIBots.join(', ')}` : 'GPTBot, PerplexityBot, Google-Extended and ClaudeBot can read the site'} />
-          <Signal ok={r.Signals.JSONLD} label="Organization JSON-LD" note="Structured data on the homepage describing the business" />
-          <Signal ok={r.Signals.EntityPage} label="Entity page" note="An about or company page engines can cite for who you are" />
-          <Signal ok={r.Signals.LLMsTxt} label="llms.txt" note="A plain-text site guide for AI crawlers at /llms.txt" />
+        <Box sx={{ mt: 5 }}>
+          <Typography variant="h3" sx={{ mb: 0.5 }}>AI-readable signals</Typography>
+          <Typography color="text.secondary" variant="body2" sx={{ mb: 2.5 }}>
+            Fifteen of the hundred points. Heaviest first; the number is what each one is worth.
+          </Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 3 }}>
+            {signalRows(r).map((s) => <Signal key={s.key} ok={s.ok} label={s.label} note={s.note} weight={s.weight} />)}
+          </Box>
         </Box>
       </Section>
 
