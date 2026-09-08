@@ -156,7 +156,7 @@ func TestDiagnosesAndSOVAndClaims(t *testing.T) {
 	if !strings.Contains(ds[2].Why, "Gizmo") {
 		t.Fatalf("fallback why: %q", ds[2].Why)
 	}
-	sov := shareOfVoice(r, m)
+	sov := shareOfVoice(r, m, nil)
 	if !sov[0].Own || sov[0].Total != 2 || sov[0].ByEngine["chatgpt"] != 2 || sov[1].Brand != "Widgetron" || sov[1].Total != 4 {
 		t.Fatalf("%+v", sov)
 	}

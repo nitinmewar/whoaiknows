@@ -363,7 +363,7 @@ func fallbackWhy(d Diagnosis) string {
 	return s
 }
 
-func shareOfVoice(r *Rating, m *match.Matcher) []SOVRow {
+func shareOfVoice(r *Rating, m *match.Matcher, tracked []string) []SOVRow {
 	own := SOVRow{Brand: r.Profile.Name, Own: true, ByEngine: map[string]int{}}
 	merged := map[string]int{}
 	for _, c := range r.Competitors {
@@ -397,9 +397,27 @@ func shareOfVoice(r *Rating, m *match.Matcher) []SOVRow {
 		}
 	}
 	out := []SOVRow{own}
+	// Tracked competitors come first and stay listed at zero: a rival the
+	// customer chose must not vanish from the board in a quiet week.
+	pinned := map[string]bool{}
+	for _, name := range tracked {
+		k := brandKey(name)
+		if k == "" || pinned[k] {
+			continue
+		}
+		pinned[k] = true
+		if row, ok := rows[k]; ok {
+			row.Brand = name
+			out = append(out, *row)
+		} else {
+			out = append(out, SOVRow{Brand: name, ByEngine: map[string]int{}})
+		}
+	}
 	var others []*SOVRow
-	for _, row := range rows {
-		others = append(others, row)
+	for k, row := range rows {
+		if !pinned[k] {
+			others = append(others, row)
+		}
 	}
 	sort.Slice(others, func(i, j int) bool {
 		return others[i].Total > others[j].Total || others[i].Total == others[j].Total && others[i].Brand < others[j].Brand

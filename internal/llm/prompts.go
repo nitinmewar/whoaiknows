@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"fmt"
+	"log"
 	"regexp"
 	"strings"
 
@@ -79,8 +80,37 @@ type Judgment struct {
 	WrongClaims []Claim  `json:"wrong_claims"`
 }
 
-// Judge scores a batch of engine answers about one brand in a single call.
+// judgeBatch caps how many answers go into one prompt. A 50-query run would
+// otherwise be one prompt long enough that the model starts skimming.
+const judgeBatch = 10
+
+// Judge scores engine answers about one brand, in batches. A batch that fails
+// leaves its judgments empty rather than losing the whole run; the deterministic
+// matcher still decides whether the brand was mentioned.
 func (c *Client) Judge(ctx context.Context, p Profile, answers []string) ([]Judgment, float64, error) {
+	out := make([]Judgment, len(answers))
+	var cost float64
+	var failed int
+	batches := 0
+	for start := 0; start < len(answers); start += judgeBatch {
+		end := min(start+judgeBatch, len(answers))
+		batches++
+		js, c1, err := c.judgeOne(ctx, p, answers[start:end])
+		cost += c1
+		if err != nil {
+			log.Printf("judge: batch %d: %v", batches, err)
+			failed++
+			continue
+		}
+		copy(out[start:end], js)
+	}
+	if batches > 0 && failed == batches {
+		return out, cost, fmt.Errorf("judge: all %d batches failed", batches)
+	}
+	return out, cost, nil
+}
+
+func (c *Client) judgeOne(ctx context.Context, p Profile, answers []string) ([]Judgment, float64, error) {
 	system := "You analyse AI assistant answers about a brand. " + untrusted + ` Reply with JSON only: {"answers":[{"brands":[string],"sentiment":"positive|neutral|negative","accuracy":"ok|partial|wrong","wrong_claims":[{"claim":string,"correction":string,"kind":"contradiction|unverified"}]}]}, one item per answer in order. brands: every company/product brand named in the answer, in order of first appearance. sentiment: tone toward the target brand (neutral if not mentioned). accuracy: does what the answer says about the target brand match the facts (ok if not mentioned; ok when the facts do not cover the point). wrong_claims: statements about the target brand only. kind is "contradiction" when the facts explicitly state something different (then correction quotes the fact, max 25 words) and "unverified" when the facts simply do not cover it. A statement that is less specific than the facts but consistent with them (e.g. "Canadian" when the facts say "Victoria, Canada") is not a contradiction. Never list claims about other brands. Quote the claim (max 25 words). [] when none.`
 	var b strings.Builder
 	fmt.Fprintf(&b, "Target brand: %s\nFacts: %s. Category: %s. Location: %s.\n", p.Name, p.What, p.Category, p.Location)

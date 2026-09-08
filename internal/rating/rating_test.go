@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -139,5 +140,130 @@ func TestRun(t *testing.T) {
 	}
 	if r.Results[0].Engine != "chatgpt" || !r.Results[0].Mentioned || r.Results[0].Position != 2 {
 		t.Fatalf("result[0]: %+v", r.Results[0])
+	}
+}
+
+// A tracked run supplies its own query list and competitors: the customer edits
+// them, so the pipeline must not regenerate or ignore them.
+func TestRunWithFixedQueriesAndCompetitors(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{
+		Crawler: cr, LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c)},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	fixed := []string{"my own query one", "my own query two", "my own query three"}
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{
+		BaseURL: s.URL, Queries: 3, Pages: 5,
+		Fixed:       fixed,
+		Competitors: []string{"Widgetron", "Never Mentioned Ltd"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Queries) != 3 || r.Queries[0] != fixed[0] || r.Queries[2] != fixed[2] {
+		t.Fatalf("tracked queries must be used verbatim: %v", r.Queries)
+	}
+	// A tracked competitor stays on the board even at zero mentions, otherwise
+	// the customer's chosen rival vanishes the week it is not named.
+	var names []string
+	for _, c := range r.Competitors {
+		names = append(names, c.Name)
+	}
+	if len(names) < 2 || names[0] != "Widgetron" || names[1] != "Never Mentioned Ltd" {
+		t.Fatalf("tracked competitors must be pinned first: %v", names)
+	}
+	var sov []string
+	for _, row := range r.ShareOfVoice {
+		sov = append(sov, row.Brand)
+	}
+	if len(sov) < 3 || !r.ShareOfVoice[0].Own || sov[1] != "Widgetron" || sov[2] != "Never Mentioned Ltd" {
+		t.Fatalf("share of voice must pin them too: %v", sov)
+	}
+}
+
+func TestRunTopsUpShortQueryLists(t *testing.T) {
+	s := site()
+	defer s.Close()
+	var mu sync.Mutex
+	generated := 0
+	or := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body struct {
+			Messages []llm.Msg
+			Plugins  []any
+		}
+		json.Unmarshal(raw, &body)
+		content := `{"name":"Acme Widgets","aliases":[],"what":"w","category":"c","location":"l","competitors":[]}`
+		switch {
+		case len(body.Plugins) > 0:
+			content = "Acme Widgets is good."
+		case strings.Contains(body.Messages[0].Content, "real buyers"):
+			mu.Lock()
+			generated++
+			mu.Unlock()
+			content = `{"queries":["generated one","generated two"]}`
+		case strings.Contains(body.Messages[0].Content, "analyse AI assistant answers"):
+			content = `{"answers":[{"brands":["Acme Widgets"],"sentiment":"positive","accuracy":"ok"}]}`
+		case strings.Contains(body.Messages[0].Content, "GEO (generative engine optimization) analyst"):
+			content = `{"headline":"h","diagnoses":[],"fixes":[],"sources":[]}`
+		case strings.Contains(body.Messages[0].Content, "FAQ page"):
+			content = `{"faq":[]}`
+		case strings.Contains(body.Messages[0].Content, "write website content"):
+			content = `{"llms_txt":"x","entity_page_md":"x","comparison_outline_md":"x"}`
+		}
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}],"usage":{"cost":0.01}}`, content)
+	}))
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{engine.NewLLM("chatgpt", "m", c)}}
+
+	r, err := Run(context.Background(), deps, "acmewidgets.com", Options{
+		BaseURL: s.URL, Queries: 3, Pages: 5, Fixed: []string{"kept query"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if generated != 1 {
+		t.Fatalf("a short list must be topped up once, generated %d times", generated)
+	}
+	if len(r.Queries) != 3 || r.Queries[0] != "kept query" {
+		t.Fatalf("the customer's query stays first: %v", r.Queries)
+	}
+}
+
+func TestRunSkipsGenerationWhenTheListIsFull(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{engine.NewLLM("chatgpt", "m", c)}}
+
+	// The router fails the test on an unexpected prompt, so a query-generation
+	// call here would be caught; the point is that it must not happen.
+	r, err := Run(context.Background(), deps, "acmewidgets.com", Options{
+		BaseURL: s.URL, Queries: 2, Pages: 5, Fixed: []string{"one", "two", "three"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Queries) != 3 {
+		t.Fatalf("all supplied queries run even past the target: %v", r.Queries)
 	}
 }

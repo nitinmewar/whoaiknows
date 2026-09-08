@@ -269,3 +269,71 @@ func TestArtifactsRequestRoomForEveryQuery(t *testing.T) {
 		t.Fatalf("max_tokens %v is too small for %d answers", mt, len(qs))
 	}
 }
+
+func TestJudgeBatchesLongRuns(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
+		n := strings.Count(msgs(body), "Answer ")
+		items := make([]string, n)
+		for i := range items {
+			items[i] = `{"brands":["Acme"],"sentiment":"neutral","accuracy":"ok"}`
+		}
+		return `{"answers":[` + strings.Join(items, ",") + `]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+
+	answers := make([]string, 23)
+	for i := range answers {
+		answers[i] = fmt.Sprintf("answer %d about Acme", i)
+	}
+	js, cost, err := c.Judge(context.Background(), Profile{Name: "Acme"}, answers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A 50-query paid run would otherwise be one prompt too long to judge well.
+	if len(calls) != 3 {
+		t.Fatalf("23 answers should be judged in 3 batches, got %d calls", len(calls))
+	}
+	if len(js) != 23 {
+		t.Fatalf("got %d judgments, want one per answer", len(js))
+	}
+	if cost <= 0 {
+		t.Fatal("cost must sum across batches")
+	}
+	for i, j := range js {
+		if len(j.Brands) != 1 {
+			t.Fatalf("judgment %d lost in reassembly: %+v", i, j)
+		}
+	}
+}
+
+func TestJudgeSurvivesOneFailedBatch(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(body map[string]any, n int) string {
+		if n <= 2 { // the first batch, both its attempts
+			return "not json"
+		}
+		items := make([]string, strings.Count(msgs(body), "Answer "))
+		for i := range items {
+			items[i] = `{"brands":["Acme"],"sentiment":"neutral","accuracy":"ok"}`
+		}
+		return `{"answers":[` + strings.Join(items, ",") + `]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+
+	answers := make([]string, 15)
+	for i := range answers {
+		answers[i] = fmt.Sprintf("answer %d", i)
+	}
+	js, _, err := c.Judge(context.Background(), Profile{Name: "Acme"}, answers)
+	if err != nil {
+		t.Fatalf("one bad batch must not lose the rest: %v", err)
+	}
+	if len(js) != 15 || len(js[0].Brands) != 0 || len(js[12].Brands) != 1 {
+		t.Fatalf("failed batch should be empty, later batches intact: %+v", js)
+	}
+}

@@ -29,7 +29,7 @@ func TestSOVMergesVariants(t *testing.T) {
 	r, m := fixture()
 	r.Results[3].Brands = []string{"Widgetron Inc", "Gizmo"}
 	r.Competitors = competitors(r.Results, m)
-	sov := shareOfVoice(r, m)
+	sov := shareOfVoice(r, m, nil)
 	_ = match.New
 	for _, row := range sov {
 		if row.Brand == "Widgetron Inc" {
