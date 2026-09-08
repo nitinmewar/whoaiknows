@@ -5,6 +5,7 @@ import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded'
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
 import PublicRoundedIcon from '@mui/icons-material/PublicRounded'
+import SentimentSatisfiedRoundedIcon from '@mui/icons-material/SentimentSatisfiedRounded'
 import BoltRoundedIcon from '@mui/icons-material/BoltRounded'
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import CreditCardRoundedIcon from '@mui/icons-material/CreditCardRounded'
@@ -55,6 +56,7 @@ const groups: { label: string; items: { label: string; to?: string; icon: ReactN
       { label: 'Queries', to: '/app/queries', icon: <FormatListBulletedRoundedIcon /> },
       { label: 'Competitors', to: '/app/competitors', icon: <GroupsRoundedIcon /> },
       { label: 'Sources', to: '/app/sources', icon: <PublicRoundedIcon /> },
+      { label: 'Perception', to: '/app/perception', icon: <SentimentSatisfiedRoundedIcon /> },
     ],
   },
   { label: 'Optimize', items: [{ label: 'Fixes', to: '/app/fixes', icon: <BoltRoundedIcon /> }, { label: 'Runs', to: '/app/runs', icon: <HistoryRoundedIcon /> }] },
