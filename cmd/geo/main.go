@@ -1,0 +1,221 @@
+// geo: CLI and server for the GEO Engine.
+//
+//	geo query -engine chatgpt "best crm for small teams"
+//	geo crawl example.com
+//	geo rate  example.com [-json]
+//	geo serve
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"geo/internal/crawl"
+	"geo/internal/engine"
+	"geo/internal/fixture"
+	"geo/internal/llm"
+	"geo/internal/rating"
+)
+
+func main() {
+	loadDotEnv()
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: geo query|crawl|rate|serve ...")
+		os.Exit(2)
+	}
+	cmd, args := os.Args[1], os.Args[2:]
+	var err error
+	switch cmd {
+	case "query":
+		err = cmdQuery(args)
+	case "crawl":
+		err = cmdCrawl(args)
+	case "rate":
+		err = cmdRate(args)
+	case "serve":
+		err = serve()
+	default:
+		err = fmt.Errorf("unknown command %q", cmd)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func deps() rating.Deps {
+	c := llm.New(os.Getenv("OPENROUTER_API_KEY"), env("GEO_JUDGE_MODEL", "openai/gpt-5.4-mini"))
+	if dir := os.Getenv("GEO_FIXTURES"); dir != "" {
+		// Record real calls to disk, or replay them with no key and no cost.
+		c.HTTP.Transport = &fixture.Transport{Dir: dir, Record: os.Getenv("GEO_RECORD") == "1", Next: http.DefaultTransport}
+	}
+	return rating.Deps{Crawler: crawl.NewClient(), LLM: c, Engines: engine.Default(c, os.Getenv("SERPER_API_KEY")), Concurrency: 8}
+}
+
+// loadDotEnv sets KEY=VALUE lines from ./.env when the variable is unset.
+func loadDotEnv() {
+	raw, err := os.ReadFile(".env")
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.HasPrefix(k, "#") {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `"'`)
+		if os.Getenv(k) == "" {
+			os.Setenv(k, v)
+		}
+	}
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func cmdQuery(args []string) error {
+	fs := flag.NewFlagSet("query", flag.ExitOnError)
+	name := fs.String("engine", "chatgpt", "chatgpt|gemini|perplexity|claude|aio")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: geo query -engine chatgpt \"query\"")
+	}
+	d := deps()
+	var e engine.Engine
+	if *name == "aio" {
+		e = engine.NewSerper(os.Getenv("SERPER_API_KEY"), d.LLM.HTTP)
+	} else if m, ok := engine.Models[*name]; ok {
+		e = engine.NewLLM(*name, m, d.LLM)
+	} else {
+		return fmt.Errorf("unknown engine %q", *name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	a, err := e.Ask(ctx, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	return printJSON(a)
+}
+
+func cmdCrawl(args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: geo crawl domain")
+	}
+	domain, err := crawl.Normalize(args[0])
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	d := deps()
+	site, err := d.Crawler.Site(ctx, "https://"+domain, 11)
+	if err != nil {
+		return err
+	}
+	for i := range site.Pages {
+		if len(site.Pages[i].Text) > 300 {
+			site.Pages[i].Text = site.Pages[i].Text[:300] + "…"
+		}
+	}
+	if err := printJSON(site); err != nil {
+		return err
+	}
+	if d.LLM != nil && os.Getenv("OPENROUTER_API_KEY") != "" {
+		p, err := d.LLM.Profile(ctx, site)
+		if err != nil {
+			return err
+		}
+		return printJSON(p)
+	}
+	return nil
+}
+
+func cmdRate(args []string) error {
+	fs := flag.NewFlagSet("rate", flag.ExitOnError)
+	asJSON := fs.Bool("json", false, "print full rating as JSON")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: geo rate domain")
+	}
+	domain, err := crawl.Normalize(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	r, err := rating.Run(ctx, deps(), domain, rating.Options{})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return printJSON(r)
+	}
+	fmt.Printf("%s  score %d/100  (%s, $%.3f)%s\n", r.Domain, r.Overall.Score, r.Duration.Round(time.Second), r.CostUSD, unreliable(r.Overall.Unreliable))
+	fmt.Printf("  mention %.0f%%  position %.2f  accuracy %.2f  signals %.2f\n", r.Overall.MentionRate*100, r.Overall.Position, r.Overall.Accuracy, r.Overall.Signals)
+	engineCost := map[string]float64{}
+	for _, a := range r.Answers {
+		engineCost[a.Engine] += a.CostUSD
+	}
+	llmCost := r.CostUSD
+	for _, e := range r.PerEngine {
+		llmCost -= engineCost[e.Engine]
+		fmt.Printf("  %-11s %3d  mentioned %d/%d  $%.3f%s\n", e.Engine, e.Score, e.Mentioned, e.Attempted, engineCost[e.Engine], unreliable(e.Unreliable))
+	}
+	fmt.Printf("  profile+queries+judge $%.3f\n", llmCost)
+	fmt.Println("queries:")
+	for _, q := range r.Queries {
+		fmt.Println("  -", q)
+	}
+	fmt.Println("competitors:")
+	for i, c := range r.Competitors {
+		if i == 5 {
+			break
+		}
+		fmt.Printf("  %-30s %d\n", c.Name, c.Mentions)
+	}
+	fmt.Println("sources:")
+	for i, s := range r.Sources {
+		if i == 10 {
+			break
+		}
+		fmt.Printf("  %-40s %d\n", s.Host, s.Count)
+	}
+	fmt.Println("fixes:")
+	for _, f := range r.Fixes {
+		fmt.Printf("  [%s] %s\n", f.Category, f.Title)
+	}
+	var missing []string
+	for _, a := range r.Answers {
+		if a.Err != "" {
+			missing = append(missing, a.Engine+": "+a.Err)
+		}
+	}
+	if len(missing) > 0 {
+		fmt.Printf("missing results: %d (first: %s)\n", len(missing), strings.SplitN(missing[0], "\n", 2)[0])
+	}
+	return nil
+}
+
+func unreliable(b bool) string {
+	if b {
+		return "  [unreliable]"
+	}
+	return ""
+}
+
+func printJSON(v any) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}

@@ -1,0 +1,245 @@
+// Package api serves the JSON API for the free rating and the embedded React app.
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"net/mail"
+	"strings"
+	"time"
+
+	"geo/internal/crawl"
+	"geo/internal/db"
+	"geo/internal/rating"
+)
+
+//go:embed all:dist
+var dist embed.FS
+
+type Server struct {
+	DB         *db.DB
+	Limits     db.Limits
+	HashSalt   string
+	TrustProxy bool // Cloud Run: take client IP from X-Forwarded-For
+	Secure     bool // set Secure cookies (prod)
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/rate", s.rate)
+	mux.HandleFunc("GET /api/r/{slug}", s.result)
+	mux.HandleFunc("GET /api/r/{slug}/full", s.full)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	mux.Handle("GET /", spa())
+	return s.headers(s.csrf(mux))
+}
+
+// spa serves the built frontend; unknown paths fall back to index.html so
+// client-side routes like /r/{slug} load.
+func spa() http.Handler {
+	sub, _ := fs.Sub(dist, "dist")
+	files := http.FileServer(http.FS(sub))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/")
+		if p == "" {
+			p = "index.html"
+		}
+		if f, err := sub.Open(p); err == nil {
+			f.Close()
+			if strings.HasPrefix(p, "assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			files.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
+		r.URL.Path = "/"
+		files.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		if s.Secure {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// csrf is a double-submit cookie readable by the SPA, which echoes it in the
+// X-CSRF-Token header on every POST.
+func (s *Server) csrf(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := ""
+		if c, err := r.Cookie("csrf"); err == nil && len(c.Value) == 32 {
+			token = c.Value
+		}
+		if token == "" {
+			token = randHex(16)
+			http.SetCookie(w, &http.Cookie{Name: "csrf", Value: token, Path: "/", Secure: s.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 86400})
+		}
+		if r.Method == http.MethodPost && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(token)) != 1 {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid form token, please reload and try again"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type rateReq struct {
+	Domain string `json:"domain"`
+	Email  string `json:"email"`
+}
+
+func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
+	var req rateReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
+		return
+	}
+	domain, err := crawl.Normalize(req.Domain)
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Enter a public website domain like example.com.", "field": "domain"})
+		return
+	}
+	email, ok := validEmail(req.Email)
+	if !ok {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Enter a valid email address.", "field": "email"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	slug, existing, err := s.DB.CreateRating(ctx, domain, email, s.hashIP(r), s.Limits)
+	var lim *db.ErrLimited
+	switch {
+	case errors.As(err, &lim):
+		msg := map[string]string{
+			"email": "That email has used its free ratings for this month.",
+			"ip":    "Too many ratings from your network today. Try again tomorrow.",
+			"daily": "We have hit today's free rating limit. Please try again tomorrow.",
+		}[lim.Reason]
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": msg})
+		return
+	case err != nil:
+		log.Printf("rate: create %s: %v", domain, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"slug": slug, "existing": existing})
+}
+
+// result returns the rating row; the stored rating JSON is passed through as-is.
+func (s *Server) result(w http.ResponseWriter, r *http.Request) {
+	row, ok := s.load(w, r)
+	if !ok {
+		return
+	}
+	out := map[string]any{"slug": row.Slug, "domain": row.Domain, "status": row.Status, "created_at": row.CreatedAt}
+	if row.Status == "done" {
+		// Public page: strip raw answers (paid feature) and internal cost.
+		var rt rating.Rating
+		if err := json.Unmarshal(row.Result, &rt); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "corrupt result"})
+			return
+		}
+		rt.Answers, rt.CostUSD, rt.Profile.Aliases = nil, 0, nil
+		out["rating"] = rt
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, out)
+}
+
+// full returns the unstripped rating: answer texts, citations, judge output.
+// ponytail: no auth or plan gate yet; this is the paid report and gets gated
+// behind an account when Stripe lands (PRD step 4).
+func (s *Server) full(w http.ResponseWriter, r *http.Request) {
+	row, ok := s.load(w, r)
+	if !ok {
+		return
+	}
+	out := map[string]any{"slug": row.Slug, "domain": row.Domain, "status": row.Status, "created_at": row.CreatedAt}
+	if row.Status == "done" {
+		out["rating"] = json.RawMessage(row.Result)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) load(w http.ResponseWriter, r *http.Request) (db.RatingRow, bool) {
+	slug := r.PathValue("slug")
+	if len(slug) > 300 {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return db.RatingRow{}, false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	row, err := s.DB.Rating(ctx, slug)
+	if errors.Is(err, db.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return row, false
+	}
+	if err != nil {
+		log.Printf("result %s: %v", slug, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong"})
+		return row, false
+	}
+	return row, true
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func validEmail(s string) (string, bool) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	if len(s) > 254 || len(s) < 6 {
+		return "", false
+	}
+	a, err := mail.ParseAddress(s)
+	if err != nil || a.Address != s {
+		return "", false
+	}
+	_, dom, _ := strings.Cut(s, "@")
+	if !strings.Contains(dom, ".") {
+		return "", false
+	}
+	return s, true
+}
+
+func (s *Server) hashIP(r *http.Request) string {
+	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if s.TrustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			ip, _, _ = strings.Cut(xff, ",")
+			ip = strings.TrimSpace(ip)
+		}
+	}
+	sum := sha256.Sum256([]byte(s.HashSalt + ip))
+	return hex.EncodeToString(sum[:])
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
