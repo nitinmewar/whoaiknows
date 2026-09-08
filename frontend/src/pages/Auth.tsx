@@ -40,7 +40,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
 
   if (sent) {
     return (
-      <Paper sx={{ maxWidth: 460, mx: 'auto', p: 4, borderRadius: 3, textAlign: 'center' }}>
+      <Paper sx={{ maxWidth: 460, mx: 'auto', p: 4, textAlign: 'center' }}>
         <MarkEmailReadRoundedIcon color="success" sx={{ fontSize: 40 }} />
         <Typography variant="h2" component="h1" sx={{ mt: 1.5 }}>Check your inbox</Typography>
         <Typography color="text.secondary" sx={{ mt: 1 }}>
@@ -52,7 +52,7 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   }
 
   return (
-    <Paper sx={{ maxWidth: 460, mx: 'auto', p: { xs: 3, md: 4 }, borderRadius: 3 }}>
+    <Paper sx={{ maxWidth: 460, mx: 'auto', p: { xs: 3, md: 4 } }}>
       <Typography variant="h2" component="h1">
         {mode === 'signup' ? 'Create your account' : 'Sign in'}
       </Typography>
