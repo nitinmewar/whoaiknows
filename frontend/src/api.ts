@@ -62,15 +62,45 @@ function csrf(): string {
   return document.cookie.match(/(?:^|; )csrf=([a-f0-9]{32})/)?.[1] ?? ''
 }
 
+// Paths that handle their own 401: the auth endpoints, the boot check, and the
+// public rating pages. Everything else means the session died mid-session, so
+// the browser goes to the sign-in page rather than showing a broken screen.
+const handlesOwn401 = (path: string) =>
+  path.startsWith('/api/auth/') || path === '/api/me' || path.startsWith('/api/r/')
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf(), ...init?.headers } })
   const body = await res.json().catch(() => ({}))
+  if (res.status === 401 && !handlesOwn401(path)) {
+    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`)
+  }
   if (!res.ok) throw new ApiError(res.status, body.error ?? 'Something went wrong', body.field)
   return body as T
 }
 
+const post = <T,>(path: string, body?: unknown) =>
+  call<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) })
+
 export const createRating = (domain: string, email: string) =>
-  call<{ slug: string; existing: boolean }>('/api/rate', { method: 'POST', body: JSON.stringify({ domain, email }) })
+  post<{ slug: string; existing: boolean }>('/api/rate', { domain, email })
+
+export type Me = {
+  user: {
+    email: string
+    plan_status: 'none' | 'active' | 'past_due' | 'canceled'
+    period_end: string | null
+    cancel_at_period_end: boolean
+    has_password: boolean
+  }
+}
+
+export const me = () => call<Me>('/api/me')
+export const signup = (email: string, password: string) => post('/api/auth/signup', { email, password })
+export const login = (email: string, password: string) => post('/api/auth/login', { email, password })
+export const magic = (email: string, next: string) => post('/api/auth/magic', { email, next })
+export const magicVerify = (token: string) => post<{ next: string }>('/api/auth/magic/verify', { token })
+export const logout = () => post('/api/auth/logout')
+export const setPassword = (password: string) => post('/api/auth/password', { password })
 
 export const getRating = (slug: string) => call<RatingRow>(`/api/r/${encodeURIComponent(slug)}`)
 export const getFullRating = (slug: string) => call<RatingRow>(`/api/r/${encodeURIComponent(slug)}/full`)
