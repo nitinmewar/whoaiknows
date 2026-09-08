@@ -11,12 +11,22 @@ import (
 
 type Page struct {
 	URL, Title, Description, Text string
+	Headings                      []string `json:"-"`
+	Paragraphs                    []string `json:"-"`
+}
+
+// SignalDetail is the evidence behind the content signals, for the report.
+type SignalDetail struct {
+	Words           int    // homepage words readable without JavaScript
+	QuestionHeading string // first question-shaped heading found
+	CitableWords    int    // length of the first citable paragraph found
 }
 
 type Site struct {
 	Domain        string
 	Pages         []Page // Pages[0] is the homepage
 	Signals       score.Signals
+	Detail        SignalDetail
 	JSONLD        []string // raw JSON-LD blocks from the homepage
 	BlockedAIBots []string
 }
@@ -99,7 +109,76 @@ func (c *Client) Site(ctx context.Context, base string, maxPages int) (*Site, er
 			site.Pages = append(site.Pages, p)
 		}
 	}
+	cs, detail := contentSignals(site.Pages)
+	site.Signals.ServerRendered, site.Signals.QuestionHeadings, site.Signals.CitableBlock = cs.ServerRendered, cs.QuestionHeadings, cs.CitableBlock
+	site.Detail = detail
 	return site, nil
+}
+
+const minRenderedWords = 150
+
+// Question phrases buyers actually type; a bare "Who it's for" is a label, not a question.
+var questionStarts = []string{"what is ", "what are ", "how to ", "how do ", "how does ", "how much ", "why ", "which ", "when should ", "can i ", "can you ", "should i ", "is it ", "does "}
+
+func isQuestion(h string) bool {
+	h = strings.TrimSpace(h)
+	if strings.HasSuffix(h, "?") {
+		return true
+	}
+	l := strings.ToLower(h) + " "
+	for _, q := range questionStarts {
+		if strings.HasPrefix(l, q) && words(h) >= 3 {
+			return true
+		}
+	}
+	return false
+}
+
+// contentSignals: AI crawlers do not run JavaScript, so a thin homepage text
+// means an invisible site; question headings and 100 to 170 word paragraphs
+// are what engines quote. Thresholds follow the passage-citability studies in spec/03.
+func contentSignals(pages []Page) (score.Signals, SignalDetail) {
+	var s score.Signals
+	var d SignalDetail
+	if len(pages) > 0 {
+		d.Words = words(pages[0].Text)
+		s.ServerRendered = d.Words >= minRenderedWords
+	}
+	for _, p := range pages {
+		for _, h := range p.Headings {
+			if !s.QuestionHeadings && isQuestion(h) {
+				s.QuestionHeadings, d.QuestionHeading = true, h
+			}
+		}
+		for _, para := range p.Paragraphs {
+			if n := words(para); n >= 100 && n <= 170 && !s.CitableBlock {
+				s.CitableBlock, d.CitableWords = true, n
+			}
+		}
+	}
+	return s, d
+}
+
+// HasDefinition reports whether an alias is followed by "is" or "are" within
+// the first 60 words: the "X is ..." opening engines lift as a definition.
+func HasDefinition(text string, aliases []string) bool {
+	ws := strings.Fields(strings.ToLower(text))
+	if len(ws) > 60 {
+		ws = ws[:60]
+	}
+	head := " " + strings.Join(ws, " ") + " "
+	for _, a := range aliases {
+		a = strings.ToLower(strings.TrimSpace(a))
+		if a == "" {
+			continue
+		}
+		for _, verb := range []string{" is ", " are ", "'s "} {
+			if strings.Contains(head, " "+a+verb) || strings.Contains(head, " "+a+","+verb) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isEntityPath(p string) bool {

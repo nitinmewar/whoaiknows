@@ -58,7 +58,7 @@ func testSite() *httptest.Server {
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Acme Widgets"}</script>
 <script>var x = "ignore me";</script></head>
 <body><nav><a href="/about">About us</a> <a href="/pricing">Pricing</a> <a href="/secret">Secret</a> <a href="https://other.example/x">ext</a></nav>
-<h1>Acme Widgets</h1><p>We make widgets in Berlin.</p></body></html>`)
+<h1>Acme Widgets</h1><h2>What do we make?</h2><p>We make widgets in Berlin.</p><p>`+strings.Repeat("word ", 140)+`</p></body></html>`)
 	})
 	mux.HandleFunc("/about", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<html><title>About Acme</title><p>Founded 2020.</p></html>`)
@@ -102,6 +102,9 @@ func TestCrawlSite(t *testing.T) {
 	if !s.JSONLD || !s.LLMsTxt || !s.EntityPage || s.AICrawlersAllowed {
 		t.Fatalf("signals: %+v", s)
 	}
+	if !s.ServerRendered || !s.QuestionHeadings || !s.CitableBlock || site.Detail.QuestionHeading != "What do we make?" {
+		t.Fatalf("content signals: %+v %+v", s, site.Detail)
+	}
 	if len(site.BlockedAIBots) != 1 || site.BlockedAIBots[0] != "GPTBot" {
 		t.Fatalf("blocked bots: %v", site.BlockedAIBots)
 	}
@@ -122,11 +125,77 @@ func TestBodyCap(t *testing.T) {
 }
 
 func TestRobots(t *testing.T) {
+	if len(AIBots) < 5 || AIBots[1] != "OAI-SearchBot" {
+		t.Fatalf("OAI-SearchBot must be checked: %v", AIBots)
+	}
 	r := parseRobots("User-agent: *\nDisallow: /private\nAllow: /\n\nUser-agent: ClaudeBot\nUser-agent: PerplexityBot\nDisallow: /\n")
 	if r.allowed("*", "/private/x") || !r.allowed("*", "/public") {
 		t.Fatal("wildcard rules")
 	}
 	if r.allowed("ClaudeBot", "/") || r.allowed("PerplexityBot", "/x") || !r.allowed("GPTBot", "/x") {
 		t.Fatal("bot rules")
+	}
+}
+
+func TestExtractHeadingsAndParagraphs(t *testing.T) {
+	long := strings.Repeat("word ", 120)
+	e := extract("https://x.example/", []byte(`<html><body><h1>Acme Widgets</h1><h2>How does Acme price widgets?</h2><p>`+long+`</p><h3>Team</h3><p>Short one.</p></body></html>`))
+	if len(e.Headings) != 3 || e.Headings[1] != "How does Acme price widgets?" {
+		t.Fatalf("headings: %v", e.Headings)
+	}
+	if len(e.Paragraphs) != 2 || words(e.Paragraphs[0]) != 120 {
+		t.Fatalf("paragraphs: %d %d", len(e.Paragraphs), words(e.Paragraphs[0]))
+	}
+}
+
+func TestContentSignals(t *testing.T) {
+	long := strings.Repeat("word ", 140)
+	pages := []Page{
+		{URL: "/", Text: strings.Repeat("hello ", 200), Headings: []string{"Welcome", "What is a widget?"}, Paragraphs: []string{"tiny", long}},
+	}
+	s, d := contentSignals(pages)
+	if !s.ServerRendered || d.Words != 200 {
+		t.Fatalf("server rendered: %+v %+v", s, d)
+	}
+	if !s.QuestionHeadings || d.QuestionHeading != "What is a widget?" {
+		t.Fatalf("question heading: %+v %+v", s, d)
+	}
+	if !s.CitableBlock || d.CitableWords != 140 {
+		t.Fatalf("citable block: %+v %+v", s, d)
+	}
+	// A client-rendered shell: almost no text, no headings, no paragraphs.
+	s, d = contentSignals([]Page{{URL: "/", Text: "You need to enable JavaScript to run this app."}})
+	if s.ServerRendered || s.QuestionHeadings || s.CitableBlock || d.Words != 9 {
+		t.Fatalf("js shell: %+v %+v", s, d)
+	}
+	// Heading forms that count as questions, and ones that do not.
+	for h, want := range map[string]bool{"How to choose a widget": true, "Why Acme": false, "Why buy from Acme": true, "Pricing": false, "Is it worth it?": true, "Our story": false, "Can I cancel anytime": true, "Who it's for": false, "How we work": false} {
+		s, _ := contentSignals([]Page{{Headings: []string{h}}})
+		if s.QuestionHeadings != want {
+			t.Errorf("%q: got %v want %v", h, s.QuestionHeadings, want)
+		}
+	}
+	// Citable block bounds: 100 to 170 words.
+	for n, want := range map[int]bool{99: false, 100: true, 170: true, 171: false} {
+		s, _ := contentSignals([]Page{{Paragraphs: []string{strings.Repeat("w ", n)}}})
+		if s.CitableBlock != want {
+			t.Errorf("%d words: got %v want %v", n, s.CitableBlock, want)
+		}
+	}
+}
+
+func TestHasDefinition(t *testing.T) {
+	aliases := []string{"acme widgets", "acme"}
+	cases := map[string]bool{
+		"Acme Widgets is a Berlin maker of industrial widgets for small factories.":                           true,
+		"Welcome! We love widgets. Acme is the shop for you.":                                                 true,
+		"Widgets, widgets, widgets. Buy now. " + strings.Repeat("filler ", 60) + "Acme Widgets is a company.": false, // past the first 60 words
+		"Our widgets are great and Acme sells them.":                                                          false, // no "is/are" definition
+		"": false,
+	}
+	for text, want := range cases {
+		if got := HasDefinition(text, aliases); got != want {
+			t.Errorf("%.40q: got %v want %v", text, got, want)
+		}
 	}
 }
