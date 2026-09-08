@@ -208,8 +208,11 @@ func TestAnalyzeValidates(t *testing.T) {
 
 func TestWriteArtifacts(t *testing.T) {
 	var calls []map[string]any
-	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
-		return `{"llms_txt":"# Acme\n> widgets","entity_page_md":"Acme Widgets is a...","faq":[{"q":"best widgets?","a":"Acme makes them."},{"q":"","a":"x"}],"comparison_outline_md":"## Overview"}`
+	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
+		if strings.Contains(msgs(body), "FAQ page") {
+			return `{"faq":[{"q":"best widgets?","a":"Acme makes them."},{"q":"","a":"x"}]}`
+		}
+		return `{"llms_txt":"# Acme\n> widgets","entity_page_md":"Acme Widgets is a...","comparison_outline_md":"## Overview"}`
 	})
 	defer srv.Close()
 	c := New("test-key", "judge-model")
@@ -221,8 +224,48 @@ func TestWriteArtifacts(t *testing.T) {
 	if len(a.FAQ) != 1 || !strings.HasPrefix(a.LLMsTxt, "# Acme") || a.EntityPage == "" || a.ComparisonOutline == "" {
 		t.Fatalf("%+v", a)
 	}
-	m := msgs(calls[0])
+	var m string
+	for _, c := range calls {
+		m += msgs(c)
+	}
 	if !strings.Contains(m, "acme.com/about") || !strings.Contains(m, "<<<PAGE") || !strings.Contains(m, "Widgetron") {
 		t.Fatal("prompt must carry pages, facts delimiters and competitors")
+	}
+}
+
+func TestArtifactsRequestRoomForEveryQuery(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
+		if strings.Contains(msgs(body), "FAQ page") {
+			return `{"faq":[{"q":"What is q?","a":"a."}]}`
+		}
+		return `{"llms_txt":"# A","entity_page_md":"A is x.","comparison_outline_md":"## x"}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	qs := make([]string, 10)
+	for i := range qs {
+		qs[i] = "query"
+	}
+	if _, err := c.WriteArtifacts(context.Background(), Profile{Name: "A"}, nil, qs, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	// The FAQ is its own call so answer length is never traded against the
+	// other documents; it must ask for room for every question.
+	if len(calls) != 2 {
+		t.Fatalf("want a documents call and a FAQ call, got %d", len(calls))
+	}
+	var faqCall map[string]any
+	for _, c := range calls {
+		if strings.Contains(msgs(c), "FAQ page") {
+			faqCall = c
+		}
+	}
+	if faqCall == nil {
+		t.Fatal("no dedicated FAQ call")
+	}
+	if mt, _ := faqCall["max_tokens"].(float64); mt < 700*float64(len(qs)) {
+		t.Fatalf("max_tokens %v is too small for %d answers", mt, len(qs))
 	}
 }

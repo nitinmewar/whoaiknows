@@ -109,7 +109,7 @@ func (c *Client) Site(ctx context.Context, base string, maxPages int) (*Site, er
 			site.Pages = append(site.Pages, p)
 		}
 	}
-	cs, detail := contentSignals(site.Pages)
+	cs, detail := ContentSignals(site.Pages)
 	site.Signals.ServerRendered, site.Signals.QuestionHeadings, site.Signals.CitableBlock = cs.ServerRendered, cs.QuestionHeadings, cs.CitableBlock
 	site.Detail = detail
 	return site, nil
@@ -137,7 +137,7 @@ func isQuestion(h string) bool {
 // contentSignals: AI crawlers do not run JavaScript, so a thin homepage text
 // means an invisible site; question headings and 100 to 170 word paragraphs
 // are what engines quote. Thresholds follow the passage-citability studies in spec/03.
-func contentSignals(pages []Page) (score.Signals, SignalDetail) {
+func ContentSignals(pages []Page) (score.Signals, SignalDetail) {
 	var s score.Signals
 	var d SignalDetail
 	if len(pages) > 0 {

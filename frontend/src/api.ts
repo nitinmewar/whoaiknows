@@ -17,6 +17,11 @@ export type Diagnosis = { Query: string; Named: number; Attempted: number; Winne
 export type Artifact = { Kind: string; Title: string; Lang: 'json' | 'markdown' | 'text'; Content: string }
 export type ClaimRow = { Engine: string; Query: string; Claim: string; Correction: string }
 export type SOVRow = { Brand: string; Own: boolean; ByEngine: Record<string, number>; Total: number }
+export type Signals = {
+  JSONLD: boolean; LLMsTxt: boolean; EntityPage: boolean; AICrawlersAllowed: boolean
+  ServerRendered: boolean; Definition: boolean; QuestionHeadings: boolean; CitableBlock: boolean
+}
+export type SignalDetail = { Words: number; QuestionHeading: string; CitableWords: number }
 export type Source = { Host: string; Count: number; Own: boolean; Type: string; Action: string }
 
 export type Rating = {
@@ -34,7 +39,8 @@ export type Rating = {
   Artifacts: Artifact[] | null
   Claims: ClaimRow[] | null
   ShareOfVoice: SOVRow[] | null
-  Signals: { JSONLD: boolean; LLMsTxt: boolean; EntityPage: boolean; AICrawlersAllowed: boolean }
+  Signals: Signals
+  Detail: SignalDetail
   BlockedAIBots: string[] | null
   Duration: number // nanoseconds
   Answers?: Answer[] | null // full report only
@@ -79,6 +85,49 @@ export const categoryLabel: Record<string, string> = {
 }
 export const sourceTypeLabel: Record<string, string> = {
   review_site: 'Review site', forum: 'Forum', listicle: 'Listicle', competitor: 'Competitor', docs: 'Docs', news: 'News', directory: 'Directory', other: 'Other',
+}
+
+// The eight AI-readability checks, heaviest first, with the evidence behind
+// each one. Weights mirror score.SignalWeights in Go (see spec/03-signals.md).
+export function signalRows(r: Rating) {
+  const s = r.Signals
+  const d = r.Detail ?? { Words: 0, QuestionHeading: '', CitableWords: 0 }
+  return [
+    {
+      key: 'crawlers', ok: s.AICrawlersAllowed, weight: 3, label: 'AI crawlers allowed',
+      note: r.BlockedAIBots?.length
+        ? `robots.txt blocks ${r.BlockedAIBots.join(', ')}, so those engines cannot read the site at all`
+        : 'GPTBot, OAI-SearchBot, PerplexityBot, Google-Extended and ClaudeBot can all read the site',
+    },
+    {
+      key: 'rendered', ok: s.ServerRendered, weight: 3, label: 'Readable without JavaScript',
+      note: s.ServerRendered
+        ? `${d.Words} words of your homepage are in the HTML itself`
+        : `Only ${d.Words} words are in the HTML. AI crawlers do not run JavaScript, so the rest is invisible to them`,
+    },
+    {
+      key: 'definition', ok: s.Definition, weight: 2, label: 'Definition sentence up front',
+      note: s.Definition
+        ? 'Your homepage states what the business is in its opening sentences'
+        : `No "${r.Profile?.name || r.Domain} is ..." sentence in the first 60 words, so engines have nothing plain to quote`,
+    },
+    { key: 'entity', ok: s.EntityPage, weight: 2, label: 'Entity page', note: 'An about or company page engines can cite for who you are' },
+    { key: 'jsonld', ok: s.JSONLD, weight: 2, label: 'Organization JSON-LD', note: 'Structured data on the homepage naming the business, what it does and where' },
+    {
+      key: 'headings', ok: s.QuestionHeadings, weight: 1.5, label: 'Question-shaped heading',
+      note: s.QuestionHeadings ? `Found "${d.QuestionHeading}"` : 'No heading phrased the way a buyer asks the question',
+    },
+    {
+      key: 'block', ok: s.CitableBlock, weight: 1.5, label: 'Citable answer block',
+      note: s.CitableBlock
+        ? `A self-contained ${d.CitableWords}-word passage engines can quote`
+        : 'No self-contained passage of 100 to 170 words, the length engines lift into an answer',
+    },
+    {
+      key: 'llms', ok: s.LLMsTxt, weight: 0, label: 'llms.txt',
+      note: 'Optional and not scored: Google states Search ignores it and no major engine reads it',
+    },
+  ]
 }
 
 export function band(score: number): { label: string; color: 'success' | 'warning' | 'error' } {

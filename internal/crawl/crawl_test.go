@@ -153,7 +153,7 @@ func TestContentSignals(t *testing.T) {
 	pages := []Page{
 		{URL: "/", Text: strings.Repeat("hello ", 200), Headings: []string{"Welcome", "What is a widget?"}, Paragraphs: []string{"tiny", long}},
 	}
-	s, d := contentSignals(pages)
+	s, d := ContentSignals(pages)
 	if !s.ServerRendered || d.Words != 200 {
 		t.Fatalf("server rendered: %+v %+v", s, d)
 	}
@@ -164,20 +164,20 @@ func TestContentSignals(t *testing.T) {
 		t.Fatalf("citable block: %+v %+v", s, d)
 	}
 	// A client-rendered shell: almost no text, no headings, no paragraphs.
-	s, d = contentSignals([]Page{{URL: "/", Text: "You need to enable JavaScript to run this app."}})
+	s, d = ContentSignals([]Page{{URL: "/", Text: "You need to enable JavaScript to run this app."}})
 	if s.ServerRendered || s.QuestionHeadings || s.CitableBlock || d.Words != 9 {
 		t.Fatalf("js shell: %+v %+v", s, d)
 	}
 	// Heading forms that count as questions, and ones that do not.
 	for h, want := range map[string]bool{"How to choose a widget": true, "Why Acme": false, "Why buy from Acme": true, "Pricing": false, "Is it worth it?": true, "Our story": false, "Can I cancel anytime": true, "Who it's for": false, "How we work": false} {
-		s, _ := contentSignals([]Page{{Headings: []string{h}}})
+		s, _ := ContentSignals([]Page{{Headings: []string{h}}})
 		if s.QuestionHeadings != want {
 			t.Errorf("%q: got %v want %v", h, s.QuestionHeadings, want)
 		}
 	}
 	// Citable block bounds: 100 to 170 words.
 	for n, want := range map[int]bool{99: false, 100: true, 170: true, 171: false} {
-		s, _ := contentSignals([]Page{{Paragraphs: []string{strings.Repeat("w ", n)}}})
+		s, _ := ContentSignals([]Page{{Paragraphs: []string{strings.Repeat("w ", n)}}})
 		if s.CitableBlock != want {
 			t.Errorf("%d words: got %v want %v", n, s.CitableBlock, want)
 		}

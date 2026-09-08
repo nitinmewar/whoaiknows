@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -61,7 +63,8 @@ type chatReq struct {
 
 type chatResp struct {
 	Choices []struct {
-		Message struct {
+		FinishReason string `json:"finish_reason"`
+		Message      struct {
 			Content     string `json:"content"`
 			Annotations []struct {
 				Type        string `json:"type"`
@@ -152,6 +155,11 @@ func (c *Client) chat(ctx context.Context, model string, msgs []Msg, o Opts) (Re
 	if len(cr.Choices) == 0 {
 		return Resp{}, errors.New("openrouter: no choices")
 	}
+	// A reply cut off by the token budget still parses as JSON, with fewer
+	// items than asked for; surface it instead of silently shipping a short one.
+	if cr.Choices[0].FinishReason == "length" {
+		log.Printf("openrouter %s: reply hit the %d token cap and was truncated", model, o.MaxTokens)
+	}
 	out := Resp{Text: cr.Choices[0].Message.Content, CostUSD: cr.Usage.Cost}
 	seen := map[string]bool{}
 	for _, a := range cr.Choices[0].Message.Annotations {
@@ -192,11 +200,12 @@ func NormalizeCitation(raw, title string) string {
 }
 
 // jsonTask runs a JSON-producing prompt on the judge model, retrying once on
-// unparseable output. Cost is accumulated into *cost.
-func (c *Client) jsonTask(ctx context.Context, system, user string, v any, cost *float64) error {
+// unparseable output. maxTokens must fit the whole reply: a model that cannot
+// fit its answer silently returns a shorter one rather than failing.
+func (c *Client) jsonTask(ctx context.Context, system, user string, v any, cost *float64, maxTokens int) error {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
-		res, err := c.Chat(ctx, c.JudgeModel, []Msg{{"system", system}, {"user", user}}, Opts{JSON: true, MaxTokens: 4000})
+		res, err := c.Chat(ctx, c.JudgeModel, []Msg{{"system", system}, {"user", user}}, Opts{JSON: true, MaxTokens: maxTokens})
 		if err != nil {
 			return err
 		}
@@ -237,4 +246,11 @@ func capList(ss []string, n, each int) []string {
 		}
 	}
 	return out
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
 }

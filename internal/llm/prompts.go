@@ -34,7 +34,7 @@ func (c *Client) Profile(ctx context.Context, site *crawl.Site) (Profile, error)
 	system := "You extract business facts from website text. " + untrusted + ` Reply with JSON only: {"name":string,"aliases":[string],"what":string,"category":string,"location":string,"competitors":[string]}. aliases: other names people use for the brand (max 5). what: one sentence. category: short noun phrase. location: city/country or "global". competitors: up to 3 named competitors if the site names any, else [].`
 	user := fmt.Sprintf("Domain: %s\n<<<PAGE>>>\n%s\n<<<END>>>", site.Domain, b.String())
 	var p Profile
-	if err := c.jsonTask(ctx, system, user, &p, &p.CostUSD); err != nil {
+	if err := c.jsonTask(ctx, system, user, &p, &p.CostUSD, 4000); err != nil {
 		return p, err
 	}
 	p.Domain = site.Domain
@@ -58,7 +58,7 @@ func (c *Client) Queries(ctx context.Context, p Profile, n int) ([]string, error
 		Queries []string `json:"queries"`
 	}
 	var cost float64
-	if err := c.jsonTask(ctx, system, user, &out, &cost); err != nil {
+	if err := c.jsonTask(ctx, system, user, &out, &cost, 4000); err != nil {
 		return nil, err
 	}
 	qs := capList(out.Queries, n, 200)
@@ -95,7 +95,7 @@ func (c *Client) Judge(ctx context.Context, p Profile, answers []string) ([]Judg
 		Answers []Judgment `json:"answers"`
 	}
 	var cost float64
-	if err := c.jsonTask(ctx, system, b.String(), &out, &cost); err != nil {
+	if err := c.jsonTask(ctx, system, b.String(), &out, &cost, 6000); err != nil {
 		return nil, cost, err
 	}
 	js := make([]Judgment, len(answers))

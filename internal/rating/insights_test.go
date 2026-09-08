@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"geo/internal/crawl"
 	"geo/internal/engine"
 	"geo/internal/llm"
 	"geo/internal/match"
@@ -13,7 +14,8 @@ import (
 // fixture: 3 queries x 2 engines; chatgpt names us on q1,q3; gemini never does.
 func fixture() (*Rating, *match.Matcher) {
 	qs := []string{"best widgets for teams", "acme widgets vs widgetron", "cheap widgets"}
-	r := &Rating{Domain: "acme.com", Profile: llm.Profile{Name: "Acme Widgets", What: "Widgets", Location: "Berlin"}, Queries: qs}
+	r := &Rating{Domain: "acme.com", Profile: llm.Profile{Name: "Acme Widgets", What: "Widgets", Location: "Berlin"}, Queries: qs,
+		Detail: crawl.SignalDetail{Words: 12}}
 	m := match.New("Acme Widgets", "acme.com", nil)
 	add := func(eng, q string, mentioned bool, pos int, brands []string, urls []string, claims []llm.Claim) {
 		r.Answers = append(r.Answers, engine.Answer{Engine: eng, Query: q, CitedURLs: urls, Text: "x"})
@@ -38,6 +40,66 @@ func fixture() (*Rating, *match.Matcher) {
 	r.Competitors = competitors(r.Results, m)
 	r.Sources = sources(r.Answers, m)
 	return r, m
+}
+
+// find returns the fix whose title contains sub, or the zero Fix.
+func find(fixes []Fix, sub string) Fix {
+	for _, f := range fixes {
+		if strings.Contains(f.Title, sub) {
+			return f
+		}
+	}
+	return Fix{}
+}
+
+func TestSignalFixesCoverTheWeightedChecks(t *testing.T) {
+	r, m := fixture()
+	// fixture signals: EntityPage and AICrawlersAllowed only.
+	fixes := fixCandidates(r, m)
+
+	js := find(fixes, "HTML")
+	if js.Category != "technical" || js.EstGain != 3 {
+		t.Fatalf("server-rendered fix should be worth 3 points: %+v", js)
+	}
+	if !strings.Contains(js.Detail, "12 words") {
+		t.Fatalf("detail should cite the measured word count: %q", js.Detail)
+	}
+	def := find(fixes, "one-sentence definition")
+	if def.Category != "entity" || def.Artifact != "entity_page" || def.EstGain != 2 {
+		t.Fatalf("definition fix: %+v", def)
+	}
+	if !strings.Contains(def.Detail, "Acme Widgets is") {
+		t.Fatalf("detail should show the sentence to write: %q", def.Detail)
+	}
+	// The fixture has a query nobody names us for, so the FAQ fix absorbs the
+	// missing question headings and quotable blocks: one page, one action.
+	faq := find(fixes, "questions no engine names you for")
+	if faq.Artifact != "faq_page" || !strings.Contains(faq.Detail, "100 to 170 words") {
+		t.Fatalf("FAQ fix should carry the structure guidance: %+v", faq)
+	}
+	if find(fixes, "Add question headings").Title != "" {
+		t.Fatal("the structure fix must not duplicate the FAQ fix")
+	}
+	// Structure missing but every query already named somewhere: it stands alone.
+	r2, m2 := fixture()
+	for i := range r2.Results {
+		if r2.Results[i].Query == "cheap widgets" && r2.Results[i].Engine == "chatgpt" {
+			r2.Results[i].Mentioned, r2.Results[i].Position, r2.Results[i].Accuracy = true, 1, "ok"
+		}
+	}
+	r2.Overall = score.Compute(toScore(r2.Results, ""), r2.Signals)
+	alone := find(fixCandidates(r2, m2), "Add question headings")
+	if alone.Category != "content" || alone.Artifact != "faq_page" || alone.EstGain != 3 {
+		t.Fatalf("standalone structure fix worth both weights: %+v", alone)
+	}
+	// Both content signals present: neither content fix mentions structure.
+	r3, m3 := fixture()
+	r3.Signals.QuestionHeadings, r3.Signals.CitableBlock = true, true
+	r3.Overall = score.Compute(toScore(r3.Results, ""), r3.Signals)
+	f3 := fixCandidates(r3, m3)
+	if strings.Contains(find(f3, "questions no engine names you for").Detail, "100 to 170") || find(f3, "Add question headings").Title != "" {
+		t.Fatalf("no structure guidance when the signals pass: %+v", f3)
+	}
 }
 
 func TestFixCandidatesHaveGainAndEvidence(t *testing.T) {
@@ -66,8 +128,8 @@ func TestFixCandidatesHaveGainAndEvidence(t *testing.T) {
 	if !ok || pres.Sources[0] != "reviews.example" || len(pres.Queries) != 3 || pres.EstGain < 20 {
 		t.Fatalf("presence fix: %+v", pres)
 	}
-	faq, ok := byCat["content/faq_page"]
-	if !ok || len(faq.Queries) != 1 || faq.Queries[0] != "cheap widgets" {
+	faq := find(fixes, "questions no engine names you for")
+	if len(faq.Queries) != 1 || faq.Queries[0] != "cheap widgets" {
 		t.Fatalf("faq fix should cover the query nobody names us for: %+v", faq)
 	}
 	cmp, ok := byCat["content/comparison"]

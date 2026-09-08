@@ -54,7 +54,9 @@ func router(t *testing.T) *httptest.Server {
 		case strings.Contains(body.Messages[0].Content, "GEO (generative engine optimization) analyst"):
 			content = `{"headline":"Acme wins on ChatGPT but Widgetron owns Perplexity.","diagnoses":[{"query":"best widgets in berlin","why":"Perplexity only names Widgetron, citing reviews.example."}],"fixes":[{"id":1,"title":"Custom title one","detail":"Custom detail one."}],"sources":[{"host":"reviews.example","type":"review_site","action":"Claim your listing on reviews.example."}]}`
 		case strings.Contains(body.Messages[0].Content, "write website content"):
-			content = `{"llms_txt":"# Acme Widgets\n> Widgets for teams","entity_page_md":"Acme Widgets is a Berlin widget maker.","faq":[{"q":"best widgets in berlin?","a":"Acme Widgets makes them in Berlin."}],"comparison_outline_md":"## Acme Widgets vs Widgetron"}`
+			content = `{"llms_txt":"# Acme Widgets\n> Widgets for teams","entity_page_md":"Acme Widgets is a Berlin widget maker.","comparison_outline_md":"## Acme Widgets vs Widgetron"}`
+		case strings.Contains(body.Messages[0].Content, "FAQ page"):
+			content = `{"faq":[{"q":"What are the best widgets in berlin?","a":"Acme Widgets makes them in Berlin."}]}`
 		case strings.Contains(body.Messages[0].Content, "analyse AI assistant answers"):
 			n := strings.Count(body.Messages[1].Content, "Answer ")
 			var js []string

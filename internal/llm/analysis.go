@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
+	"sync"
 )
 
 // Claim is a statement an engine made about the brand that contradicts the facts.
@@ -84,7 +86,7 @@ sources: one per cited host, classify and give a one-sentence concrete action (m
 	evidence, _ := json.Marshal(in)
 	user := fmt.Sprintf("Brand: %s\nWhat: %s\nCategory: %s\nLocation: %s\n\nEvidence JSON:\n%s", p.Name, p.What, p.Category, p.Location, capStr(string(evidence), 60000))
 	var a Analysis
-	if err := c.jsonTask(ctx, system, user, &a, &a.CostUSD); err != nil {
+	if err := c.jsonTask(ctx, system, user, &a, &a.CostUSD, 6000); err != nil {
 		return a, err
 	}
 	a.Headline = capStr(strings.TrimSpace(a.Headline), 300)
@@ -131,12 +133,46 @@ type PageRef struct {
 
 // WriteArtifacts drafts llms.txt, an entity page, a FAQ answering the tracked
 // queries and a comparison outline, using only facts from the crawl.
+// writeFAQ drafts one long-form answer per tracked query. It is separate from
+// WriteArtifacts so the whole reply budget and the model's attention go to the
+// answer length that engines actually quote.
+func (c *Client) writeFAQ(ctx context.Context, p Profile, queries []string) ([]FAQ, float64, error) {
+	if len(queries) == 0 {
+		return nil, 0, nil
+	}
+	system := `You write the FAQ page for a business so that AI assistants can quote it. ` + untrusted + ` Reply with JSON only: {"faq":[{"q":string,"a":string}]}, exactly one entry per input question, in the same order.
+"q": rewrite the input as the complete, grammatical question a buyer would type, starting with a question word (What, How, Which, Is, Are, Can, Does, Why) and ending in a question mark. Never a bare keyword phrase.
+"a": the answer, and this length is the whole point of the page. Write 10 to 14 full sentences. It must be at least 130 words and at most 200. Before you move to the next entry, count the words of the answer you just wrote; if it is under 130 words, expand it with specifics until it is not. Engines only quote passages of that length, so a short answer is worthless.
+Each answer must stand alone when quoted: restate the subject instead of saying "it" or "this tool", give concrete specifics, name the brand where it genuinely fits, and say plainly when the brand is not the right choice. Use only the facts given; write a bracketed placeholder like [pricing] for anything unknown. No marketing adjectives, no bullet lists.`
+	var b strings.Builder
+	fmt.Fprintf(&b, "Brand: %s\nWhat: %s\nCategory: %s\nLocation: %s\n\nFacts:\n<<<PAGE>>>\n%s\n<<<END>>>\n\nQuestions:\n", p.Name, p.What, p.Category, p.Location, capStr(p.Facts, 6000))
+	for i, q := range queries {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, q)
+	}
+	var out struct {
+		FAQ []FAQ `json:"faq"`
+	}
+	var cost float64
+	if err := c.jsonTask(ctx, system, b.String(), &out, &cost, 700*len(queries)+2000); err != nil {
+		return nil, cost, err
+	}
+	faq := out.FAQ[:0]
+	for _, f := range out.FAQ {
+		if f.Q = strings.TrimSpace(f.Q); f.Q != "" && strings.TrimSpace(f.A) != "" && len(faq) < 60 {
+			faq = append(faq, FAQ{capStr(f.Q, 200), capStr(strings.TrimSpace(f.A), 2000)})
+		}
+	}
+	if len(faq) < len(queries) {
+		log.Printf("artifacts: FAQ has %d of %d questions", len(faq), len(queries))
+	}
+	return faq, cost, nil
+}
+
 func (c *Client) WriteArtifacts(ctx context.Context, p Profile, pages []PageRef, queries []string, competitors []string, facts string) (Artifacts, error) {
 	system := `You write website content for a business so that AI assistants describe and recommend it accurately. ` + untrusted + ` Use only facts given; where a fact is unknown write a bracketed placeholder like [founded year]. Reply with JSON only:
-{"llms_txt": string, "entity_page_md": string, "faq": [{"q": string, "a": string}], "comparison_outline_md": string}
+{"llms_txt": string, "entity_page_md": string, "comparison_outline_md": string}
 llms_txt: the llms.txt format: "# Brand" line, "> one-line summary", a short paragraph, then "## Key pages" with "- [title](url): purpose" lines for the given pages. Max 250 words.
-entity_page_md: a "Who is Brand" page in third-person declarative sentences: what it is, who it is for, where it is, what makes it different, since when, how to contact. Short paragraphs, no marketing adjectives, max 300 words.
-faq: one entry per tracked query, in the same order, phrased as the buyer would ask it; answers are 40 to 80 words, honest, name the brand where it genuinely fits and say plainly when it does not.
+entity_page_md: a "Who is Brand" page in third-person declarative sentences. The opening paragraph is the one engines quote, so write it as a single block of 10 to 14 sentences, at least 130 words and at most 200: it must start with a sentence of the exact form "Brand is ..." defining the business in plain words, then cover what it does, who it is for, where it is based and since when. Count the words of that paragraph; if it is under 130, expand it with specifics before continuing. Follow it with short paragraphs on what makes it different and how to contact it. No marketing adjectives, max 450 words.
 comparison_outline_md: a markdown outline for one "Brand vs Competitor" page using the first competitor, with H2 sections and one-line notes on what each section must contain. Max 200 words.`
 	var b strings.Builder
 	fmt.Fprintf(&b, "Brand: %s\nDomain: https://%s/\nWhat: %s\nCategory: %s\nLocation: %s\nCompetitors: %s\n\nPages:\n", p.Name, p.Domain, p.What, p.Category, p.Location, strings.Join(competitors, ", "))
@@ -148,19 +184,30 @@ comparison_outline_md: a markdown outline for one "Brand vs Competitor" page usi
 		fmt.Fprintf(&b, "- %s\n", q)
 	}
 	fmt.Fprintf(&b, "\nSite facts:\n<<<PAGE>>>\n%s\n<<<END>>>", capStr(facts, 8000))
+	// The FAQ is its own call: asked for alongside three other documents, the
+	// model trades answer length and question phrasing away to fit them all.
 	var a Artifacts
-	if err := c.jsonTask(ctx, system, b.String(), &a, &a.CostUSD); err != nil {
+	var faqOut []FAQ
+	var faqCost float64
+	var faqErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		faqOut, faqCost, faqErr = c.writeFAQ(ctx, p, queries)
+	}()
+	err := c.jsonTask(ctx, system, b.String(), &a, &a.CostUSD, 8000)
+	wg.Wait()
+	a.CostUSD += faqCost
+	a.FAQ = faqOut
+	if err != nil {
 		return a, err
+	}
+	if faqErr != nil {
+		log.Printf("artifacts: FAQ: %v", faqErr)
 	}
 	a.LLMsTxt = capStr(strings.TrimSpace(a.LLMsTxt), 4000)
 	a.EntityPage = capStr(strings.TrimSpace(a.EntityPage), 6000)
 	a.ComparisonOutline = capStr(strings.TrimSpace(a.ComparisonOutline), 4000)
-	faq := a.FAQ[:0]
-	for _, f := range a.FAQ {
-		if f.Q = strings.TrimSpace(f.Q); f.Q != "" && strings.TrimSpace(f.A) != "" && len(faq) < 20 {
-			faq = append(faq, FAQ{capStr(f.Q, 200), capStr(strings.TrimSpace(f.A), 1000)})
-		}
-	}
-	a.FAQ = faq
 	return a, nil
 }
