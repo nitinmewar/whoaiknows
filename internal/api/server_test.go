@@ -101,6 +101,16 @@ func (c *client) post(path string, body any, withToken bool) (int, map[string]an
 	return c.do(req)
 }
 
+func (c *client) put(path string, body any, withToken bool) (int, map[string]any) {
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequest("PUT", c.url+path, bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	if withToken {
+		req.Header.Set("X-CSRF-Token", c.tok)
+	}
+	return c.do(req)
+}
+
 func (c *client) get(path string) (int, map[string]any) {
 	req, _ := http.NewRequest("GET", c.url+path, nil)
 	return c.do(req)

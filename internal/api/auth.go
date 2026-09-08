@@ -96,7 +96,13 @@ type credentials struct {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(v); err != nil {
+	return decodeUpTo(w, r, v, 8192)
+}
+
+// decodeUpTo reads at most limit bytes of JSON body into v. Every endpoint
+// bounds its body; the list editors need more room than the rest.
+func decodeUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
 		return false
 	}
