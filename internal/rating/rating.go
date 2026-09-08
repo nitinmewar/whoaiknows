@@ -1,0 +1,330 @@
+// Package rating runs the free-rating pipeline: crawl → profile → queries →
+// engines → judge → match → score → competitors, sources, fixes.
+package rating
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"geo/internal/crawl"
+	"geo/internal/engine"
+	"geo/internal/llm"
+	"geo/internal/match"
+	"geo/internal/score"
+)
+
+type Deps struct {
+	Crawler     *crawl.Client
+	LLM         *llm.Client
+	Engines     []engine.Engine
+	Concurrency int
+}
+
+type Options struct {
+	BaseURL string // tests; empty means https://domain with http fallback
+	Queries int
+	Pages   int
+}
+
+type Result struct {
+	Engine, Query string
+	Missing       bool
+	Mentioned     bool
+	Position      int
+	Sentiment     string
+	Accuracy      string
+	Brands        []string
+	Claims        []llm.Claim // wrong statements about us, from the judge
+}
+
+type EngineScore struct {
+	Engine string
+	score.Breakdown
+}
+
+type Competitor struct {
+	Name     string
+	Mentions int
+}
+
+type Source struct {
+	Host   string
+	Count  int
+	Own    bool
+	Type   string // review_site|forum|listicle|competitor|docs|news|directory|other
+	Action string
+}
+
+type Rating struct {
+	Domain        string
+	Profile       llm.Profile
+	Queries       []string
+	Answers       []engine.Answer
+	Results       []Result
+	Overall       score.Breakdown
+	PerEngine     []EngineScore
+	Competitors   []Competitor
+	Sources       []Source
+	Headline      string
+	Diagnoses     []Diagnosis
+	Fixes         []Fix
+	Artifacts     []Artifact
+	Claims        []ClaimRow
+	ShareOfVoice  []SOVRow
+	Signals       score.Signals
+	BlockedAIBots []string
+	CostUSD       float64
+	Duration      time.Duration
+}
+
+func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error) {
+	start := time.Now()
+	if o.Queries == 0 {
+		o.Queries = 10
+	}
+	if o.Pages == 0 {
+		o.Pages = 11
+	}
+	r := &Rating{Domain: domain}
+
+	site, err := crawlSite(ctx, d.Crawler, domain, o)
+	if err != nil {
+		return nil, fmt.Errorf("crawl: %w", err)
+	}
+	r.Signals, r.BlockedAIBots = site.Signals, site.BlockedAIBots
+
+	if r.Profile, err = d.LLM.Profile(ctx, site); err != nil {
+		return nil, fmt.Errorf("profile: %w", err)
+	}
+	r.CostUSD += r.Profile.CostUSD
+	if r.Queries, err = d.LLM.Queries(ctx, r.Profile, o.Queries); err != nil {
+		return nil, fmt.Errorf("queries: %w", err)
+	}
+
+	r.Answers = engine.Run(ctx, d.Engines, r.Queries, d.Concurrency)
+	for _, a := range r.Answers {
+		r.CostUSD += a.CostUSD
+	}
+
+	m := match.New(r.Profile.Name, domain, r.Profile.Aliases)
+	r.Results = make([]Result, len(r.Answers))
+	byEngine := map[string][]int{}
+	for i, a := range r.Answers {
+		r.Results[i] = Result{Engine: a.Engine, Query: a.Query, Missing: a.Err != ""}
+		if a.Err == "" {
+			byEngine[a.Engine] = append(byEngine[a.Engine], i)
+		}
+	}
+	// One judge call per engine covers all its answers.
+	for _, idx := range byEngine {
+		texts := make([]string, len(idx))
+		for k, i := range idx {
+			texts[k] = r.Answers[i].Text
+		}
+		js, cost, err := d.LLM.Judge(ctx, r.Profile, texts)
+		r.CostUSD += cost
+		if err != nil {
+			continue // matcher still decides mentions; position/accuracy default
+		}
+		for k, i := range idx {
+			r.Results[i].Brands, r.Results[i].Sentiment, r.Results[i].Accuracy, r.Results[i].Claims = js[k].Brands, js[k].Sentiment, js[k].Accuracy, js[k].WrongClaims
+		}
+	}
+	for i, a := range r.Answers {
+		res := &r.Results[i]
+		if res.Missing {
+			continue
+		}
+		res.Mentioned = m.Mentioned(a.Text, a.CitedURLs)
+		if res.Mentioned {
+			res.Position = m.Position(res.Brands)
+			if res.Accuracy == "" {
+				res.Accuracy = "ok"
+			}
+		} else {
+			res.Accuracy, res.Claims = "", nil
+		}
+	}
+
+	r.Overall = score.Compute(toScore(r.Results, ""), r.Signals)
+	for _, e := range d.Engines {
+		es := EngineScore{e.Name(), score.Compute(toScore(r.Results, e.Name()), r.Signals)}
+		if es.Attempted == 0 {
+			es.Score = 0 // no answers, no score; the UI shows n/a
+		}
+		r.PerEngine = append(r.PerEngine, es)
+	}
+	r.Competitors = competitors(r.Results, m)
+	r.Sources = sources(r.Answers, m)
+	r.Fixes = fixCandidates(r, m)
+	r.Diagnoses = diagnoses(r, m)
+	r.ShareOfVoice = shareOfVoice(r, m)
+	r.Claims = claims(r)
+	r.Headline = fallbackHeadline(r)
+
+	// The analysis (copy) and the artifacts (deliverables) are independent LLM
+	// calls; neither is fatal, the Go-built fallbacks stand if one fails.
+	var wg sync.WaitGroup
+	var analysis llm.Analysis
+	var arts llm.Artifacts
+	var aErr, wErr error
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		analysis, aErr = d.LLM.Analyze(ctx, r.Profile, analysisInput(r, m))
+	}()
+	go func() {
+		defer wg.Done()
+		var pages []llm.PageRef
+		for _, p := range site.Pages {
+			pages = append(pages, llm.PageRef{URL: p.URL, Title: p.Title})
+		}
+		var comps []string
+		for i, c := range r.Competitors {
+			if i == 3 {
+				break
+			}
+			comps = append(comps, c.Name)
+		}
+		arts, wErr = d.LLM.WriteArtifacts(ctx, r.Profile, pages, r.Queries, comps, r.Profile.Facts)
+	}()
+	wg.Wait()
+	r.CostUSD += analysis.CostUSD + arts.CostUSD
+	if aErr != nil {
+		log.Printf("rating %s: analysis: %v", domain, aErr)
+	} else {
+		applyAnalysis(r, analysis)
+	}
+	if wErr != nil {
+		log.Printf("rating %s: artifacts: %v", domain, wErr)
+	}
+	r.Artifacts = buildArtifacts(r, arts)
+	r.Duration = time.Since(start)
+	return r, nil
+}
+
+func fallbackHeadline(r *Rating) string {
+	if r.Overall.Attempted == 0 {
+		return "No engine answers could be collected for " + r.Domain + "."
+	}
+	s := fmt.Sprintf("%s is named in %d of %d AI answers", r.Profile.Name, r.Overall.Mentioned, r.Overall.Attempted)
+	if len(r.Competitors) > 0 {
+		s += fmt.Sprintf("; %s is named most often instead", r.Competitors[0].Name)
+	}
+	return s + "."
+}
+
+func crawlSite(ctx context.Context, c *crawl.Client, domain string, o Options) (*crawl.Site, error) {
+	if o.BaseURL != "" {
+		return c.Site(ctx, o.BaseURL, o.Pages)
+	}
+	site, err := c.Site(ctx, "https://"+domain, o.Pages)
+	if err != nil {
+		site, err = c.Site(ctx, "http://"+domain, o.Pages)
+	}
+	return site, err
+}
+
+func toScore(rs []Result, eng string) []score.Result {
+	var out []score.Result
+	for _, r := range rs {
+		if eng == "" || r.Engine == eng {
+			out = append(out, score.Result{Missing: r.Missing, Mentioned: r.Mentioned, Position: r.Position, Accuracy: r.Accuracy})
+		}
+	}
+	return out
+}
+
+func competitors(rs []Result, m *match.Matcher) []Competitor {
+	counts := map[string]int{}
+	for _, r := range rs {
+		seen := map[string]bool{}
+		for _, b := range r.Brands {
+			k := brandKey(b)
+			if k == "" || seen[k] || m.Mentioned(b, nil) {
+				continue
+			}
+			seen[k] = true
+			counts[b]++
+		}
+	}
+	var out []Competitor
+	for n, c := range mergeBrands(counts) {
+		out = append(out, Competitor{n, c})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Mentions > out[j].Mentions || out[i].Mentions == out[j].Mentions && out[i].Name < out[j].Name
+	})
+	return out
+}
+
+func brandKey(b string) string {
+	return strings.Join(strings.Fields(strings.ToLower(strings.TrimSpace(b))), " ")
+}
+
+// mergeBrands folds name variants together: "Plausible" and "Plausible
+// Analytics" are one brand. The shorter name is the key, the count sums.
+func mergeBrands(counts map[string]int) map[string]int {
+	keys := make([]string, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return len(keys[i]) < len(keys[j]) })
+	canon := map[string]string{} // brandKey -> display name
+	out := map[string]int{}
+	for _, name := range keys {
+		k := brandKey(name)
+		target := name
+		for ck, cname := range canon {
+			if len(ck) >= 4 && strings.HasPrefix(k, ck+" ") {
+				target = cname
+				break
+			}
+		}
+		if target == name {
+			canon[k] = name
+		}
+		out[target] += counts[name]
+	}
+	return out
+}
+
+// canonicalBrand returns the merged display name for b given the merged set.
+func canonicalBrand(b string, merged map[string]int) string {
+	k := brandKey(b)
+	best := b
+	for name := range merged {
+		nk := brandKey(name)
+		if nk == k || len(nk) >= 4 && strings.HasPrefix(k, nk+" ") {
+			if best == b || len(nk) < len(brandKey(best)) {
+				best = name
+			}
+		}
+	}
+	return best
+}
+
+func sources(as []engine.Answer, m *match.Matcher) []Source {
+	counts := map[string]int{}
+	for _, a := range as {
+		for _, u := range a.CitedURLs {
+			if p, err := url.Parse(u); err == nil && p.Hostname() != "" {
+				counts[strings.TrimPrefix(strings.ToLower(p.Hostname()), "www.")]++
+			}
+		}
+	}
+	var out []Source
+	for h, c := range counts {
+		out = append(out, Source{Host: h, Count: c, Own: m.Mentioned("", []string{"https://" + h + "/"})})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Count > out[j].Count || out[i].Count == out[j].Count && out[i].Host < out[j].Host
+	})
+	return out
+}
