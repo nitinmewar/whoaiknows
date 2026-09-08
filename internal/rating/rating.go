@@ -78,6 +78,7 @@ type Rating struct {
 	Claims        []ClaimRow
 	ShareOfVoice  []SOVRow
 	Signals       score.Signals
+	Detail        crawl.SignalDetail
 	BlockedAIBots []string
 	CostUSD       float64
 	Duration      time.Duration
@@ -103,6 +104,10 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		return nil, fmt.Errorf("profile: %w", err)
 	}
 	r.CostUSD += r.Profile.CostUSD
+	if len(site.Pages) > 0 {
+		r.Signals.Definition = crawl.HasDefinition(site.Pages[0].Text, match.Aliases(r.Profile.Name, domain, r.Profile.Aliases))
+	}
+	r.Detail = site.Detail
 	if r.Queries, err = d.LLM.Queries(ctx, r.Profile, o.Queries); err != nil {
 		return nil, fmt.Errorf("queries: %w", err)
 	}

@@ -13,6 +13,8 @@ type extracted struct {
 	JSONLD []string
 }
 
+func words(s string) int { return len(strings.Fields(s)) }
+
 // extract pulls title, meta description, visible text, links and JSON-LD.
 func extract(pageURL string, raw []byte) extracted {
 	e := extracted{Page: Page{URL: pageURL}}
@@ -21,9 +23,38 @@ func extract(pageURL string, raw []byte) extracted {
 		return e
 	}
 	var text strings.Builder
+	// inner collects the visible text of one element subtree.
+	var inner func(n *html.Node, b *strings.Builder)
+	inner = func(n *html.Node, b *strings.Builder) {
+		if n.Type == html.TextNode {
+			if s := strings.TrimSpace(n.Data); s != "" {
+				b.WriteString(s)
+				b.WriteByte(' ')
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if c.Type != html.ElementNode || (c.Data != "script" && c.Data != "style") {
+				inner(c, b)
+			}
+		}
+	}
 	var walk func(n *html.Node, skip bool)
 	walk = func(n *html.Node, skip bool) {
 		if n.Type == html.ElementNode {
+			switch n.Data {
+			case "h1", "h2", "h3":
+				var b strings.Builder
+				inner(n, &b)
+				if h := strings.TrimSpace(b.String()); h != "" && len(e.Headings) < 100 {
+					e.Headings = append(e.Headings, h)
+				}
+			case "p":
+				var b strings.Builder
+				inner(n, &b)
+				if p := strings.TrimSpace(b.String()); p != "" && len(e.Paragraphs) < 200 {
+					e.Paragraphs = append(e.Paragraphs, p)
+				}
+			}
 			switch n.Data {
 			case "script":
 				if attr(n, "type") == "application/ld+json" && n.FirstChild != nil {

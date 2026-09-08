@@ -10,8 +10,14 @@ type Result struct {
 	Accuracy  string // ok|partial|wrong, only when Mentioned
 }
 
+// Signals are the AI-readability checks from the crawl. Fraction still
+// averages the original four; weighting lands with the score change.
 type Signals struct {
 	JSONLD, LLMsTxt, EntityPage, AICrawlersAllowed bool
+	ServerRendered                                 bool // homepage text readable without JavaScript
+	Definition                                     bool // "Brand is ..." within the first 60 words
+	QuestionHeadings                               bool // an H2/H3 shaped like a buyer question
+	CitableBlock                                   bool // a self-contained paragraph of 100 to 170 words
 }
 
 func (s Signals) Fraction() float64 {

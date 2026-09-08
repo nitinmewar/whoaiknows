@@ -3,7 +3,8 @@ package crawl
 import "strings"
 
 // AIBots are the crawlers whose robots.txt blocks hide a site from AI engines.
-var AIBots = []string{"GPTBot", "PerplexityBot", "Google-Extended", "ClaudeBot"}
+// OAI-SearchBot serves ChatGPT search; Google-Extended gates Gemini grounding.
+var AIBots = []string{"GPTBot", "OAI-SearchBot", "PerplexityBot", "Google-Extended", "ClaudeBot"}
 
 type rule struct {
 	allow bool
