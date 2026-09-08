@@ -32,4 +32,5 @@ Read `PRD.md` and the step spec in `spec/` before changing anything.
 - Never gate content on an animation: a block that starts at `opacity: 0` and waits for JS stays invisible whenever a frame does not land (throttled tab, screenshot, thumbnail). Content is readable at rest; motion is additive.
 - A `motion.*` element wrapped in a MUI component (`Stack component={motion.span}`) loses its animation props and is invisible to `AnimatePresence`, which then never unmounts exited children. Animated children are bare motion elements.
 - MUI `sx` multiplies unitless `borderRadius` by the 8px shape unit, so `borderRadius: 3` is 24px. Radii are written as pixel strings.
+- Never chain a commit after a piped test run: `go test ... | grep` exits with grep's status, so a red suite still commits. Run the tests as their own command, or `set -o pipefail`, before any `git commit`.
 - The dev backend is a compiled binary. After a Go change, `go build` and restart `geo serve`, or the browser keeps talking to the old code while tests pass against the new.

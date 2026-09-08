@@ -25,16 +25,16 @@ export function useApp(): Ctx {
   return ctx
 }
 
-// Only Overview has a route today. The rest are shown so the shape of the
-// product is visible, but they are not links: a nav item that lands on a blank
-// page is worse than one that says it is not ready.
+// Items without a route are shown so the shape of the product is visible, but
+// they are not links: a nav item that lands on a blank page is worse than one
+// that says it is not ready.
 const groups: { label: string; items: { label: string; to?: string; icon: ReactNode; end?: boolean }[] }[] = [
   {
     label: 'General',
     items: [
       { label: 'Overview', to: '/app', end: true, icon: <GridViewRoundedIcon /> },
-      { label: 'Queries', icon: <FormatListBulletedRoundedIcon /> },
-      { label: 'Competitors', icon: <GroupsRoundedIcon /> },
+      { label: 'Queries', to: '/app/queries', icon: <FormatListBulletedRoundedIcon /> },
+      { label: 'Competitors', to: '/app/competitors', icon: <GroupsRoundedIcon /> },
       { label: 'Sources', icon: <PublicRoundedIcon /> },
     ],
   },

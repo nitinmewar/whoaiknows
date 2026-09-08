@@ -10,6 +10,7 @@ import AuthPage from './pages/Auth'
 import MagicVerifyPage from './pages/MagicVerify'
 import AppLayout from './AppLayout'
 import Overview from './pages/Overview'
+import { CompetitorsPage, QueriesPage } from './pages/Lists'
 
 const MAX = 1120
 
@@ -124,6 +125,8 @@ export default function App() {
           </Route>
           <Route path="/app" element={<AppLayout />}>
             <Route index element={<Overview />} />
+            <Route path="queries" element={<QueriesPage />} />
+            <Route path="competitors" element={<CompetitorsPage />} />
           </Route>
         </Routes>
       </ThemeProvider>

@@ -98,6 +98,17 @@ export type Me = {
 }
 
 export const me = () => call<Me>('/api/me')
+
+// The tracked lists. A PUT sends the whole list and gets the stored list back;
+// the plan caps mirror db.MaxQueries and db.MaxCompetitors.
+export type Query = { id: number; text: string; source: 'auto' | 'user' }
+export const MAX_QUERIES = 50
+export const MAX_COMPETITORS = 5
+const put = <T,>(path: string, body: unknown) => call<T>(path, { method: 'PUT', body: JSON.stringify(body) })
+export const getQueries = () => call<{ queries: Query[] }>('/api/site/queries')
+export const setQueries = (queries: string[]) => put<{ queries: Query[] }>('/api/site/queries', { queries })
+export const getCompetitors = () => call<{ competitors: string[] }>('/api/site/competitors')
+export const setCompetitors = (competitors: string[]) => put<{ competitors: string[] }>('/api/site/competitors', { competitors })
 export const createSite = (body: { slug: string } | { domain: string }) =>
   post<{ site: Me['site'] }>('/api/site', body)
 export const signup = (email: string, password: string) => post('/api/auth/signup', { email, password })
