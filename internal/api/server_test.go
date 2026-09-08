@@ -29,7 +29,11 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 	if err != nil {
 		t.Skipf("postgres not available: %v", err)
 	}
-	d.Exec(ctx, "TRUNCATE free_ratings, jobs")
+	// free_ratings is referenced by sites, so a plain TRUNCATE fails; ignoring
+	// that error once leaked jobs between tests and cost an afternoon.
+	if _, err := d.Exec(ctx, "TRUNCATE free_ratings, jobs, users, magic_links, stripe_events CASCADE"); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(d.Close)
 	s := &Server{DB: d, Limits: db.Limits{PerEmail: 3, PerIPPerDay: 5, DailyCap: 50}, HashSalt: "test"}
 	srv := httptest.NewServer(s.Handler())

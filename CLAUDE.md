@@ -12,6 +12,7 @@ Read `PRD.md` and the step spec in `spec/` before changing anything.
 
 ## Rules
 - `make test` before claiming anything works. DB tests need `docker compose up -d`.
+- DB-touching packages share one database and truncate the same tables, so tests must run with `go test -p 1 ./...` (what `make test` does); plain `go test ./...` fails intermittently.
 - Frontend is React + MUI + Motion by explicit decision (2026-09-07); no templ/htmx. `make frontend` before `go build`/`go test`.
 - MUI 9 has no system props: put `fontWeight`, `alignItems`, `color` etc. in `sx`, never as direct props.
 - TypeScript runs with `erasableSyntaxOnly`: no parameter properties in constructors.
