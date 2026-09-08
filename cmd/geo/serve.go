@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"geo/internal/api"
+	"geo/internal/billing"
 	"geo/internal/db"
 	"geo/internal/mail"
 	"geo/internal/rating"
@@ -41,6 +42,7 @@ func serve() error {
 	s := &api.Server{
 		DB:         d,
 		Mail:       mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
+		Billing:    billing.New(os.Getenv("STRIPE_SECRET_KEY"), os.Getenv("STRIPE_WEBHOOK_SECRET"), os.Getenv("STRIPE_PRICE_ID")),
 		BaseURL:    strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
 		Limits:     db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
 		HashSalt:   salt,

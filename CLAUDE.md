@@ -33,4 +33,5 @@ Read `PRD.md` and the step spec in `spec/` before changing anything.
 - A `motion.*` element wrapped in a MUI component (`Stack component={motion.span}`) loses its animation props and is invisible to `AnimatePresence`, which then never unmounts exited children. Animated children are bare motion elements.
 - MUI `sx` multiplies unitless `borderRadius` by the 8px shape unit, so `borderRadius: 3` is 24px. Radii are written as pixel strings.
 - Never chain a commit after a piped test run: `go test ... | grep` exits with grep's status, so a red suite still commits. Run the tests as their own command, or `set -o pipefail`, before any `git commit`.
+- `make test` and any `go test` of api or db truncate the local database, accounts and sessions included. Do browser checks before running tests, or recreate the local account after; a login that suddenly 401s after a test run is this, not a bug.
 - The dev backend is a compiled binary. After a Go change, `go build` and restart `geo serve`, or the browser keeps talking to the old code while tests pass against the new.

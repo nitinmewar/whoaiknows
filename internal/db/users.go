@@ -137,3 +137,73 @@ func (d *DB) PurgeExpired(ctx context.Context) error {
 	_, err := d.Exec(ctx, `DELETE FROM magic_links WHERE expires_at < now() - interval '1 day'`)
 	return err
 }
+
+func (d *DB) UserByStripeCustomer(ctx context.Context, customerID string) (User, error) {
+	return scanUser(d.QueryRow(ctx, `SELECT `+userCols+` FROM users u WHERE u.stripe_customer_id = $1`, customerID))
+}
+
+// RecordStripeEvent notes an event id. False means it was seen before, so
+// the caller acknowledges it and applies nothing.
+func (d *DB) RecordStripeEvent(ctx context.Context, id, typ string) (bool, error) {
+	tag, err := d.Exec(ctx, `INSERT INTO stripe_events (id, type) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, id, typ)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// recordEvent is RecordStripeEvent inside a transaction, so the id and the
+// change it carries land together or not at all.
+func recordEvent(ctx context.Context, tx pgx.Tx, id, typ string) (bool, error) {
+	tag, err := tx.Exec(ctx, `INSERT INTO stripe_events (id, type) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, id, typ)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// ApplyCheckout stores the customer and subscription a completed Checkout
+// created. It does not touch the plan: the subscription event does that,
+// and it carries the period end this one lacks.
+func (d *DB) ApplyCheckout(ctx context.Context, eventID, typ string, userID int64, customerID, subID string) (bool, error) {
+	tx, err := d.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	fresh, err := recordEvent(ctx, tx, eventID, typ)
+	if err != nil || !fresh {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE users SET stripe_customer_id = nullif($2, ''), stripe_sub_id = nullif($3, '') WHERE id = $1`,
+		userID, customerID, subID); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+// ApplySubscription sets the plan from a subscription event, once per event
+// id. periodEnd nil clears the date, which is what a deleted subscription
+// carries.
+func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID int64, customerID, subID, planStatus string, periodEnd *time.Time, cancelAtPeriodEnd bool) (bool, error) {
+	tx, err := d.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	fresh, err := recordEvent(ctx, tx, eventID, typ)
+	if err != nil || !fresh {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE users SET
+		  stripe_customer_id = coalesce(nullif($2, ''), stripe_customer_id),
+		  stripe_sub_id = coalesce(nullif($3, ''), stripe_sub_id),
+		  plan_status = $4, period_end = $5, cancel_at_period_end = $6
+		WHERE id = $1`,
+		userID, customerID, subID, planStatus, periodEnd, cancelAtPeriodEnd); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
