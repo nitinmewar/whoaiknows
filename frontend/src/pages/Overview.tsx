@@ -1,17 +1,17 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded'
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
 import { useApp, useSiteRating } from '../AppLayout'
-import { Donut } from '../components/Chart'
+import Chart, { Donut, Legend, type Line } from '../components/Chart'
 import { EngineLogo, EngineName } from '../components/EngineLogo'
 import {
   BrandMark, BrandRow, Card, CardHead, FilterChip, IconButtonSquare, MetricCell, MetricTabs, OpenIcon,
   RankBadge, Tag, VerdictLine, tabular,
 } from '../components/ui'
-import { ApiError, band, categoryLabel, createSite, sourceTypeLabel, type Rating } from '../api'
+import { ApiError, band, categoryLabel, createSite, engineShort, getTrend, sourceTypeLabel, type Rating, type TrendPoint } from '../api'
 import { seriesColor, useTokens, type Tone } from '../theme'
 import { bandTone } from '../components/ResultView'
 
@@ -86,9 +86,29 @@ export default function Overview() {
   return <Dashboard r={row.rating} slug={slug} ranAt={row.created_at} />
 }
 
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+
+// The trend needs two points to be a line. Until then the card shows this
+// run's per-engine bars and says so.
+function trendLines(points: TrendPoint[]): { lines: Line[]; labels: string[] } {
+  const engines = [...new Set(points.flatMap((p) => Object.keys(p.engines)))]
+  const lines: Line[] = [
+    { name: 'Overall', index: 0, own: true, values: points.map((p) => p.score) },
+    ...engines.map((e, i) => ({ name: engineShort[e] ?? e, index: i + 1, values: points.map((p) => p.engines[e] ?? null) })),
+  ]
+  return { lines, labels: points.map((p) => shortDate(p.at)) }
+}
+
 function Dashboard({ r, slug, ranAt }: { r: Rating; slug: string; ranAt?: string }) {
   const t = useTokens()
   const [metric, setMetric] = useState<'score' | 'visibility'>('score')
+  const [trend, setTrend] = useState<TrendPoint[]>([])
+  useEffect(() => {
+    let cancelled = false
+    getTrend().then((x) => { if (!cancelled) setTrend(x.runs) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+  const hasTrend = trend.length >= 2
   const b = band(r.Overall.Score)
   const engines = r.PerEngine.filter((e) => e.Attempted > 0)
 
@@ -145,6 +165,16 @@ function Dashboard({ r, slug, ranAt }: { r: Rating; slug: string; ranAt?: string
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 1.5 }}>
         <Card sx={{ gridColumn: { lg: 'span 7' }, p: 2.5 }}>
+          {hasTrend ? (() => {
+            const { lines, labels } = trendLines(trend)
+            return (
+              <>
+                <CardHead title="Score over time" sub={`${trend.length} runs, overall and by engine`} />
+                <Chart lines={lines} labels={labels} />
+                <Legend lines={lines} />
+              </>
+            )
+          })() : (<>
           <CardHead
             tabs={<MetricTabs value={metric} onChange={setMetric} options={[{ value: 'score', label: 'Score' }, { value: 'visibility', label: 'Visibility' }]} />}
             action={<Typography variant="caption" color="text.secondary">By engine, this run</Typography>}
@@ -168,6 +198,7 @@ function Dashboard({ r, slug, ranAt }: { r: Rating; slug: string; ranAt?: string
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
             A trend line appears once there is a second run to compare against.
           </Typography>
+          </>)}
         </Card>
 
         <Card sx={{ gridColumn: { lg: 'span 5' } }}>

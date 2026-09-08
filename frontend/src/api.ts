@@ -102,7 +102,7 @@ export const me = () => call<Me>('/api/me')
 // The tracked lists. A PUT sends the whole list and gets the stored list back;
 // the plan caps mirror db.MaxQueries and db.MaxCompetitors.
 export type Query = { id: number; text: string; source: 'auto' | 'user' }
-export const MAX_QUERIES = 50
+export const MAX_QUERIES = 100
 export const MAX_COMPETITORS = 5
 const put = <T,>(path: string, body: unknown) => call<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 export const getQueries = () => call<{ queries: Query[] }>('/api/site/queries')
@@ -119,8 +119,14 @@ export type Run = {
   created_at: string
   finished_at: string | null
   score: number | null
+  error?: string
 }
 export const getRuns = () => call<{ runs: Run[] }>('/api/site/runs')
+export const startRun = () => post<{ run: Run }>('/api/site/runs')
+
+// One point per finished run, oldest first, the free rating included.
+export type TrendPoint = { id: number; kind: 'free' | 'weekly'; at: string; score: number; engines: Record<string, number> }
+export const getTrend = () => call<{ runs: TrendPoint[] }>('/api/site/trend')
 export const setCompetitors = (competitors: string[]) => put<{ competitors: string[] }>('/api/site/competitors', { competitors })
 export const createSite = (body: { slug: string } | { domain: string }) =>
   post<{ site: Me['site'] }>('/api/site', body)
@@ -136,9 +142,9 @@ export const getFullRating = (slug: string) => call<RatingRow>(`/api/r/${encodeU
 
 export const engineLabel: Record<string, string> = {
   chatgpt: 'ChatGPT', gemini: 'Gemini', perplexity: 'Perplexity', aio: 'Google AI Overviews', claude: 'Claude',
-  grok: 'Grok', meta: 'Meta AI', deepseek: 'DeepSeek', copilot: 'Microsoft Copilot',
+  grok: 'Grok',
 }
-export const engineShort: Record<string, string> = { ...engineLabel, aio: 'AI Overviews', copilot: 'Copilot' }
+export const engineShort: Record<string, string> = { ...engineLabel, aio: 'AI Overviews' }
 
 export const categoryLabel: Record<string, string> = {
   technical: 'Technical signal', entity: 'Entity clarity', content: 'Missing content', presence: 'Third-party presence', accuracy: 'Accuracy',

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -82,6 +83,10 @@ func worker(ctx context.Context, d *db.DB, deps rating.Deps) {
 }
 
 func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job) {
+	if job.Kind == "weekly_run" {
+		runWeekly(ctx, d, deps, job)
+		return
+	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	r, err := rating.Run(jctx, deps, job.Payload.Domain, rating.Options{})
@@ -107,4 +112,100 @@ func envInt(k string, def int) int {
 		return v
 	}
 	return def
+}
+
+// runMaxUSD is the cost cap per tracked run. Ten dollars covers 100 queries on
+// four engines at the spike's measured prices with room to spare.
+func runMaxUSD() float64 {
+	if v, err := strconv.ParseFloat(os.Getenv("GEO_RUN_MAX_USD"), 64); err == nil && v > 0 {
+		return v
+	}
+	return 10
+}
+
+// runWeekly is a tracked run: the free-rating pipeline on the site's own
+// queries and competitors, under a cost cap, with the plan re-checked before
+// a cent is spent. The run row was created when the job was queued.
+func runWeekly(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job) {
+	runID, siteID := job.Payload.RunID, job.Payload.SiteID
+	jctx, cancel := context.WithTimeout(ctx, 25*time.Minute)
+	defer cancel()
+	fail := func(err error) {
+		log.Printf("run %d site %d attempt %d: %v", runID, siteID, job.Attempts, err)
+		if job.Attempts >= 3 {
+			d.FinishRun(ctx, runID, nil, 0, err.Error())
+		}
+		d.FinishJob(ctx, job.ID, err)
+	}
+	site, err := d.SiteByID(jctx, siteID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	user, err := d.UserByID(jctx, site.UserID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	if !user.Paid() {
+		// Not an error to retry: the account stopped paying between queueing and running.
+		d.FinishRun(ctx, runID, nil, 0, "plan not active")
+		d.FinishJob(ctx, job.ID, nil)
+		return
+	}
+	qs, err := d.Queries(jctx, site.ID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	fixed := make([]string, 0, len(qs))
+	for _, q := range qs {
+		fixed = append(fixed, q.Text)
+	}
+	comps, err := d.Competitors(jctx, site.ID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	cap := runMaxUSD()
+	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
+		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap,
+	})
+	if err != nil {
+		fail(err)
+		return
+	}
+	raw, _ := json.Marshal(r)
+	if rating.BudgetHit(r) {
+		d.FinishRun(ctx, runID, raw, r.CostUSD, fmt.Sprintf("cost cap of $%.2f reached at $%.2f", cap, r.CostUSD))
+		d.FinishJob(ctx, job.ID, nil)
+		return
+	}
+	// Anything the generator added to a short list becomes a suggestion the
+	// customer can keep or delete.
+	if extra := newQueries(r.Queries, fixed); len(extra) > 0 {
+		if err := d.AddQueries(ctx, site.ID, extra); err != nil {
+			log.Printf("run %d: add queries: %v", runID, err)
+		}
+	}
+	if err := d.FinishRun(ctx, runID, raw, r.CostUSD, ""); err != nil {
+		d.FinishJob(ctx, job.ID, err)
+		return
+	}
+	log.Printf("run %d %s: score %d in %s, $%.3f", runID, site.Domain, r.Overall.Score, r.Duration.Round(time.Second), r.CostUSD)
+	d.FinishJob(ctx, job.ID, nil)
+}
+
+func newQueries(all, fixed []string) []string {
+	have := map[string]bool{}
+	for _, q := range fixed {
+		have[strings.ToLower(strings.TrimSpace(q))] = true
+	}
+	var out []string
+	for _, q := range all {
+		if !have[strings.ToLower(strings.TrimSpace(q))] {
+			out = append(out, q)
+		}
+	}
+	return out
 }

@@ -23,7 +23,7 @@ type Query struct {
 
 // MaxQueries and MaxCompetitors are the plan limits.
 const (
-	MaxQueries     = 50
+	MaxQueries     = 100
 	MaxCompetitors = 5
 )
 
@@ -33,6 +33,19 @@ func (d *DB) SiteByUser(ctx context.Context, userID int64) (Site, error) {
 		SELECT s.id, s.user_id, s.domain, COALESCE(f.slug, '')
 		FROM sites s LEFT JOIN free_ratings f ON f.id = s.free_rating_id
 		WHERE s.user_id = $1`, userID).
+		Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrNotFound
+	}
+	return s, err
+}
+
+func (d *DB) SiteByID(ctx context.Context, id int64) (Site, error) {
+	var s Site
+	err := d.QueryRow(ctx, `
+		SELECT s.id, s.user_id, s.domain, COALESCE(f.slug, '')
+		FROM sites s LEFT JOIN free_ratings f ON f.id = s.free_rating_id
+		WHERE s.id = $1`, id).
 		Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound

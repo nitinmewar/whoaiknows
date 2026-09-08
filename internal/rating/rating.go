@@ -36,6 +36,19 @@ type Options struct {
 	// Competitors the customer tracks. They stay on the board and in share of
 	// voice even in a week where no engine names them.
 	Competitors []string
+	// MaxUSD stops the engine calls once the run has spent this much; zero
+	// means no cap. Free ratings run uncapped because their size is fixed.
+	MaxUSD float64
+}
+
+// BudgetHit reports whether the run stopped asking engines at its cost cap.
+func BudgetHit(r *Rating) bool {
+	for _, a := range r.Answers {
+		if a.Err == engine.BudgetExceeded {
+			return true
+		}
+	}
+	return false
 }
 
 type Result struct {
@@ -118,7 +131,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		return nil, fmt.Errorf("queries: %w", err)
 	}
 
-	r.Answers = engine.Run(ctx, d.Engines, r.Queries, d.Concurrency)
+	r.Answers = engine.RunBudget(ctx, d.Engines, r.Queries, d.Concurrency, o.MaxUSD)
 	for _, a := range r.Answers {
 		r.CostUSD += a.CostUSD
 	}

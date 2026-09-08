@@ -4,7 +4,7 @@ import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, Table
 import { useApp } from '../AppLayout'
 import { Card, MetricCell, Tag, tabular } from '../components/ui'
 import { NoSite } from './Lists'
-import { band, getRuns, type Run } from '../api'
+import { ApiError, band, getRuns, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
 
 const statusTone: Record<Run['status'], Tone> = { pending: 'blue', done: 'green', failed: 'red' }
@@ -16,6 +16,21 @@ export default function RunsPage() {
   const { me } = useApp()
   const [runs, setRuns] = useState<Run[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const paid = me.user.plan_status === 'active' || me.user.plan_status === 'past_due'
+
+  async function runNow() {
+    setBusy(true)
+    setErr(null)
+    try {
+      await startRun()
+      setRuns((await getRuns()).runs)
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : 'Could not start a run. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!me.site) return
@@ -27,20 +42,29 @@ export default function RunsPage() {
   }, [me.site])
 
   if (!me.site) return <NoSite />
-  if (err) return <Alert severity="error">{err}</Alert>
+  if (err && !runs) return <Alert severity="error">{err}</Alert>
   if (!runs) return <Skeleton variant="rounded" height={320} />
 
   const weekly = runs.filter((r) => r.kind === 'weekly').length
+  const pending = runs.some((r) => r.status === 'pending')
   return (
     <Stack sx={{ gap: 2, maxWidth: 880 }}>
-      <Box>
-        <Typography variant="h3" component="h1">Runs</Typography>
-        <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '64ch' }}>
-          Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1.
-        </Typography>
-      </Box>
+      <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
+        <Box>
+          <Typography variant="h3" component="h1">Runs</Typography>
+          <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '64ch' }}>
+            Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1. Weekly runs happen on their own; this starts one now.
+          </Typography>
+        </Box>
+        {paid && (
+          <Button variant="contained" onClick={runNow} disabled={busy || pending} sx={{ flex: 'none' }}>
+            {pending ? 'Run in progress' : busy ? 'Starting' : 'Run now'}
+          </Button>
+        )}
+      </Stack>
+      {err && <Alert severity="error">{err}</Alert>}
 
-      {weekly === 0 && (
+      {!paid && weekly === 0 && (
         <Alert severity="info" action={<Button component={RouterLink} to="/#pricing" size="small" variant="contained" sx={{ flex: 'none' }}>See the plan</Button>}>
           Weekly runs start with a plan. Each one re-asks every engine every tracked query and adds a point to your trend.
         </Alert>
@@ -64,7 +88,12 @@ export default function RunsPage() {
                 <TableCell sx={{ color: 'text.disabled', ...tabular }}>{runs.length - i}</TableCell>
                 <TableCell sx={tabular}>{when(r.created_at)}</TableCell>
                 <TableCell><Tag tone={r.kind === 'free' ? 'grey' : 'violet'}>{r.kind === 'free' ? 'Free rating' : 'Weekly'}</Tag></TableCell>
-                <TableCell><Tag tone={statusTone[r.status]}>{statusLabel[r.status]}</Tag></TableCell>
+                <TableCell>
+                  <Stack sx={{ alignItems: 'flex-start', gap: 0.25 }}>
+                    <Tag tone={statusTone[r.status]}>{statusLabel[r.status]}</Tag>
+                    {r.error && <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'normal', maxWidth: 260 }}>{r.error}</Typography>}
+                  </Stack>
+                </TableCell>
                 <TableCell align="right">
                   {r.score == null
                     ? <Box component="span" sx={{ color: 'text.disabled' }}>–</Box>

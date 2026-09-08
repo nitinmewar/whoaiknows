@@ -170,8 +170,10 @@ func (d *DB) FinishRating(ctx context.Context, id int64, result []byte, cost flo
 }
 
 type Payload struct {
-	RatingID int64  `json:"rating_id"`
-	Domain   string `json:"domain"`
+	RatingID int64  `json:"rating_id,omitempty"` // free_rating
+	Domain   string `json:"domain,omitempty"`
+	SiteID   int64  `json:"site_id,omitempty"` // weekly_run
+	RunID    int64  `json:"run_id,omitempty"`
 }
 
 type Job struct {
