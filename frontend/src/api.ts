@@ -46,7 +46,7 @@ export type Rating = {
   Answers?: Answer[] | null // full report only
   CostUSD?: number
 }
-export type RatingRow = { slug: string; domain: string; status: 'pending' | 'done' | 'failed'; rating?: Rating }
+export type RatingRow = { slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating }
 
 export class ApiError extends Error {
   status: number
@@ -85,7 +85,8 @@ export const createRating = (domain: string, email: string) =>
   post<{ slug: string; existing: boolean }>('/api/rate', { domain, email })
 
 export type Me = {
-  site: { id: number; domain: string } | null
+  // slug is the free rating the site was claimed from; empty for a bare site.
+  site: { id: number; domain: string; slug: string } | null
   claimable: { slug: string; domain: string } | null
   user: {
     email: string
@@ -97,6 +98,8 @@ export type Me = {
 }
 
 export const me = () => call<Me>('/api/me')
+export const createSite = (body: { slug: string } | { domain: string }) =>
+  post<{ site: Me['site'] }>('/api/site', body)
 export const signup = (email: string, password: string) => post('/api/auth/signup', { email, password })
 export const login = (email: string, password: string) => post('/api/auth/login', { email, password })
 export const magic = (email: string, next: string) => post('/api/auth/magic', { email, next })

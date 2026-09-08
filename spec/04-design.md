@@ -208,6 +208,11 @@ Sidebar left, content right with TopBar, VerdictLine, then the grid. Under
 900px the sidebar becomes a top scroller of chips and the grid is one column.
 
 ### Overview (the dashboard)
+Rendered from the site's own rating (`GET /api/r/{slug}`, the slug carried on
+`me.site`), never from example data. Before a site exists the page is one
+card: the claim card when a rating is waiting for this email, otherwise a
+prompt to run one. With a single run there is no trend, so the chart card
+shows per-engine bars and says a trend line appears after the second run.
 Twelve columns, 12px gap.
 - Row 1: chart card, columns 1 to 7 (MetricTabs: Score, Visibility, Position,
   Sentiment; line/bar toggle top right). Competitor table card, columns 8 to 12

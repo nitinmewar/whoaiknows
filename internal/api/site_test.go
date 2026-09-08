@@ -50,6 +50,11 @@ func TestClaimSeedsTheAccountFromTheFreeRating(t *testing.T) {
 	if st != 201 || out["site"].(map[string]any)["domain"] != "acme.com" {
 		t.Fatalf("claim: %d %v", st, out)
 	}
+	// The dashboard renders the rating the site was claimed from, so the site
+	// must say which one that is.
+	if out["site"].(map[string]any)["slug"] != slug {
+		t.Fatalf("claimed site does not carry its rating slug: %v", out["site"])
+	}
 	site, err := s.DB.SiteByUser(context.Background(), mustUser(t, s, "owner@b.co").ID)
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +71,9 @@ func TestClaimSeedsTheAccountFromTheFreeRating(t *testing.T) {
 	_, out = c.get("/api/me")
 	if out["claimable"] != nil || out["site"] == nil {
 		t.Fatalf("after claiming: %v", out)
+	}
+	if out["site"].(map[string]any)["slug"] != slug {
+		t.Fatalf("me.site must carry the rating slug: %v", out["site"])
 	}
 }
 
@@ -96,8 +104,13 @@ func TestCreateSiteFromADomain(t *testing.T) {
 	if st, out := c.post("/api/site", map[string]string{"domain": "localhost"}, true); st != 422 || out["field"] != "domain" {
 		t.Fatalf("bad domain: %d %v", st, out)
 	}
-	if st, out := c.post("/api/site", map[string]string{"domain": "Example.com"}, true); st != 201 || out["site"].(map[string]any)["domain"] != "example.com" {
+	st, out := c.post("/api/site", map[string]string{"domain": "Example.com"}, true)
+	if st != 201 || out["site"].(map[string]any)["domain"] != "example.com" {
 		t.Fatalf("%d %v", st, out)
+	}
+	// A site started from nothing has no rating behind it yet.
+	if out["site"].(map[string]any)["slug"] != "" {
+		t.Fatalf("a bare site must have an empty slug: %v", out["site"])
 	}
 }
 
