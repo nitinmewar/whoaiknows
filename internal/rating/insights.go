@@ -106,11 +106,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			Detail:  "A plain third-person page stating what you do, for whom, where, since when, and how you differ gives engines a citable entity source.",
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.EntityPage = true })})
 	}
-	if !r.Signals.LLMsTxt {
-		add(Fix{Category: "technical", Title: "Publish /llms.txt", Artifact: "llms_txt",
-			Detail:  "A short markdown summary of your business and key pages at /llms.txt is read by AI crawlers as a site guide.",
-			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.LLMsTxt = true })})
-	}
+	// llms.txt carries no weight (spec/03), so it is never a fix; the artifact stays as an optional extra.
 
 	// Presence: hosts cited in answers that do not name us, one fix per host.
 	// Competitor-owned hosts are skipped: nobody gets listed on a rival's site.

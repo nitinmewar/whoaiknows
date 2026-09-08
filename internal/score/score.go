@@ -10,8 +10,9 @@ type Result struct {
 	Accuracy  string // ok|partial|wrong, only when Mentioned
 }
 
-// Signals are the AI-readability checks from the crawl. Fraction still
-// averages the original four; weighting lands with the score change.
+// Signals are the AI-readability checks from the crawl, weighted by the
+// evidence in spec/03-signals.md. llms.txt is reported but carries no weight:
+// Google states Search ignores it and no major engine consumes it.
 type Signals struct {
 	JSONLD, LLMsTxt, EntityPage, AICrawlersAllowed bool
 	ServerRendered                                 bool // homepage text readable without JavaScript
@@ -20,14 +21,49 @@ type Signals struct {
 	CitableBlock                                   bool // a self-contained paragraph of 100 to 170 words
 }
 
+// SignalWeights sum to 15, matching the 15% the signals carry in the score.
+var SignalWeights = []struct {
+	Key    string
+	Weight float64
+}{
+	{"AICrawlersAllowed", 3}, {"ServerRendered", 3},
+	{"Definition", 2}, {"EntityPage", 2}, {"JSONLD", 2},
+	{"QuestionHeadings", 1.5}, {"CitableBlock", 1.5},
+	{"LLMsTxt", 0},
+}
+
+func (s Signals) get(key string) bool {
+	switch key {
+	case "AICrawlersAllowed":
+		return s.AICrawlersAllowed
+	case "ServerRendered":
+		return s.ServerRendered
+	case "Definition":
+		return s.Definition
+	case "EntityPage":
+		return s.EntityPage
+	case "JSONLD":
+		return s.JSONLD
+	case "QuestionHeadings":
+		return s.QuestionHeadings
+	case "CitableBlock":
+		return s.CitableBlock
+	case "LLMsTxt":
+		return s.LLMsTxt
+	}
+	return false
+}
+
+// Fraction is the weighted share of signals present, 0 to 1.
 func (s Signals) Fraction() float64 {
-	n := 0.0
-	for _, b := range []bool{s.JSONLD, s.LLMsTxt, s.EntityPage, s.AICrawlersAllowed} {
-		if b {
-			n++
+	var got, total float64
+	for _, w := range SignalWeights {
+		total += w.Weight
+		if s.get(w.Key) {
+			got += w.Weight
 		}
 	}
-	return n / 4
+	return got / total
 }
 
 type Breakdown struct {
