@@ -1,0 +1,66 @@
+import type { Rating, Result } from './api'
+
+// Illustrative data rendered through the real result component on the landing page.
+const queries = [
+  'best road bike shop in portland',
+  'where to get a bike fitted near me',
+  'halden bikes vs river city bicycles',
+  'custom gravel bike builders in oregon',
+]
+const engines = ['chatgpt', 'gemini', 'perplexity', 'aio']
+const hits: Record<string, number> = {
+  'chatgpt|0': 3, 'chatgpt|2': 1, 'gemini|2': 2, 'perplexity|0': 2, 'perplexity|1': 1, 'perplexity|2': 1, 'aio|2': 1,
+}
+
+const results: Result[] = queries.flatMap((q, i) =>
+  engines.map((e) => {
+    const pos = hits[`${e}|${i}`]
+    return { Engine: e, Query: q, Missing: false, Mentioned: !!pos, Position: pos ?? 0, Sentiment: 'neutral', Accuracy: pos ? 'ok' : '', Brands: null }
+  }),
+)
+
+function breakdown(rs: Result[]) {
+  const mentioned = rs.filter((r) => r.Mentioned)
+  const posW = (p: number) => ({ 1: 1, 2: 0.75, 3: 0.5 } as Record<number, number>)[p] ?? 0.25
+  const mr = mentioned.length / rs.length
+  const pos = mentioned.length ? mentioned.reduce((a, r) => a + posW(r.Position), 0) / mentioned.length : 0
+  const acc = mentioned.length ? 1 : 0
+  const sig = 0.75
+  return {
+    Score: Math.round(100 * (0.5 * mr + 0.2 * pos + 0.15 * acc + 0.15 * sig)),
+    MentionRate: mr, Position: pos, Accuracy: acc, Signals: sig, Attempted: rs.length, Mentioned: mentioned.length, Unreliable: false,
+  }
+}
+
+export const sample: Rating = {
+  Domain: 'haldenbikes.com',
+  Profile: { name: 'Halden Bikes', what: 'Independent bike shop and custom builder in Portland', category: 'bike shop', location: 'Portland, OR', competitors: null },
+  Queries: queries,
+  Results: results,
+  Overall: breakdown(results),
+  PerEngine: engines.map((e) => ({ Engine: e, ...breakdown(results.filter((r) => r.Engine === e)) })),
+  Competitors: [
+    { Name: 'River City Bicycles', Mentions: 11 },
+    { Name: 'Western Bikeworks', Mentions: 7 },
+    { Name: 'Sellwood Cycle Repair', Mentions: 4 },
+  ],
+  Sources: [
+    { Host: 'yelp.com', Count: 9, Own: false, Type: 'review_site', Action: 'Claim and complete the Yelp listing.' },
+    { Host: 'reddit.com', Count: 6, Own: false, Type: 'forum', Action: 'Answer the r/Portland bike shop threads.' },
+    { Host: 'bikeportland.org', Count: 5, Own: false, Type: 'news', Action: 'Pitch a shop profile to BikePortland.' },
+    { Host: 'haldenbikes.com', Count: 3, Own: true, Type: '', Action: '' },
+  ],
+  Headline: 'Halden wins comparison and custom-build queries but loses every "near me" fitting query to River City Bicycles, which engines pull from Yelp and Reddit.',
+  Diagnoses: null,
+  Fixes: [
+    { ID: 1, Category: 'presence', Title: 'Get listed on Yelp and the r/Portland bike threads', Detail: '', Queries: [queries[1], queries[3]], Sources: ['yelp.com', 'reddit.com'], Displaces: '', EstGain: 14, Artifact: '' },
+    { ID: 2, Category: 'content', Title: 'Publish a bike fitting FAQ page', Detail: '', Queries: [queries[1]], Sources: null, Displaces: '', EstGain: 9, Artifact: 'faq_page' },
+    { ID: 3, Category: 'technical', Title: 'Publish /llms.txt', Detail: '', Queries: null, Sources: null, Displaces: '', EstGain: 4, Artifact: 'llms_txt' },
+  ],
+  Artifacts: null,
+  Claims: null,
+  ShareOfVoice: null,
+  Signals: { JSONLD: true, LLMsTxt: false, EntityPage: true, AICrawlersAllowed: true },
+  BlockedAIBots: null,
+  Duration: 97e9,
+}
