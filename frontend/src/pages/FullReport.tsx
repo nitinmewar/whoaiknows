@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import {
-  Accordion, AccordionDetails, AccordionSummary, Box, Button, Chip, Divider, Link, Paper, Skeleton, Stack, Tab, Tabs,
+  Accordion, AccordionDetails, AccordionSummary, Box, Button, Divider, Link, Paper, Skeleton, Stack, Tab, Tabs,
   Table, TableBody, TableCell, TableHead, TableRow, Typography,
 } from '@mui/material'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
@@ -9,11 +9,13 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import {
-  ApiError, band, categoryLabel, engineLabel, engineShort, getFullRating, signalRows, sourceTypeLabel,
+  ApiError, band, categoryLabel, engineShort, getFullRating, signalRows, sourceTypeLabel,
   type Answer, type Artifact, type Rating, type RatingRow, type Result,
 } from '../api'
-import { EngineStrip, Gain, QueryGrid, ScoreRing } from '../components/ResultView'
-import { mono } from '../theme'
+import { EngineStrip, Gain, QueryGrid, ScoreRing, bandTone } from '../components/ResultView'
+import { EngineName } from '../components/EngineLogo'
+import { Card, Stat, StatRow, Tag, tabular } from '../components/ui'
+import { mono, useTokens } from '../theme'
 
 const sections = [
   ['verdict', 'Verdict'], ['lose', 'Where you lose'], ['fixes', 'Fixes'], ['artifacts', 'Ready to paste'],
@@ -32,8 +34,8 @@ const artifactHint: Record<string, string> = {
 function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: ReactNode }) {
   return (
     <Box component="section" id={id} sx={{ scrollMarginTop: 72 }}>
-      <Typography variant="h2" sx={{ mb: lead ? 0.5 : 2.5 }}>{title}</Typography>
-      {lead && <Typography color="text.secondary" sx={{ mb: 2.5, maxWidth: '70ch' }}>{lead}</Typography>}
+      <Typography variant="h3" component="h2" sx={{ mb: lead ? 0.75 : 2 }}>{title}</Typography>
+      {lead && <Typography color="text.secondary" sx={{ mb: 2, maxWidth: '70ch' }}>{lead}</Typography>}
       {children}
     </Box>
   )
@@ -53,15 +55,6 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
-  return (
-    <Box>
-      <Typography sx={{ fontFamily: mono, fontSize: 26, fontWeight: 600, lineHeight: 1.1, color: tone ?? 'text.primary' }}>{value}</Typography>
-      <Typography variant="body2" color="text.secondary">{label}</Typography>
-    </Box>
-  )
-}
-
 function Signal({ ok, label, note, weight }: { ok: boolean; label: string; note: string; weight: number }) {
   return (
     <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
@@ -70,7 +63,7 @@ function Signal({ ok, label, note, weight }: { ok: boolean; label: string; note:
         <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
           <Typography sx={{ fontWeight: 600 }}>{label}</Typography>
           {!ok && weight > 0 && (
-            <Typography sx={{ fontFamily: mono, fontSize: 12, color: 'text.secondary' }}>worth {weight}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={tabular}>worth {weight}</Typography>
           )}
         </Stack>
         <Typography variant="body2" color="text.secondary">{note}</Typography>
@@ -82,7 +75,7 @@ function Signal({ ok, label, note, weight }: { ok: boolean; label: string; note:
 function ArtifactTabs({ artifacts, selected, onSelect }: { artifacts: Artifact[]; selected: number; onSelect: (i: number) => void }) {
   const a = artifacts[Math.min(selected, artifacts.length - 1)]
   return (
-    <Paper sx={{ borderRadius: 3, overflow: 'hidden' }}>
+    <Paper sx={{ overflow: 'hidden' }}>
       <Tabs value={Math.min(selected, artifacts.length - 1)} onChange={(_, v) => onSelect(v)} variant="scrollable" scrollButtons="auto" sx={{ borderBottom: 1, borderColor: 'divider', px: 1 }}>
         {artifacts.map((x) => <Tab key={x.Kind} label={x.Title} sx={{ minHeight: 48 }} />)}
       </Tabs>
@@ -104,17 +97,17 @@ function AnswerBlock({ a, res }: { a: Answer; res?: Result }) {
   return (
     <Box sx={{ py: 2 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 1 }}>
-        <Typography sx={{ fontWeight: 600, mr: 1 }}>{engineLabel[a.engine] ?? a.engine}</Typography>
+        <Box sx={{ mr: 1 }}><EngineName engine={a.engine} size={16} bold /></Box>
         {a.err ? (
-          <Chip size="small" label="no result" />
+          <Tag tone="grey">no result</Tag>
         ) : res?.Mentioned ? (
           <>
-            <Chip size="small" color="success" variant="outlined" label={`named, position ${res.Position}`} />
-            {res.Sentiment && res.Sentiment !== 'neutral' && <Chip size="small" variant="outlined" label={res.Sentiment} />}
-            {res.Accuracy && res.Accuracy !== 'ok' && <Chip size="small" color="warning" variant="outlined" label={`accuracy: ${res.Accuracy}`} />}
+            <Tag tone="green">named, position {res.Position}</Tag>
+            {res.Sentiment && res.Sentiment !== 'neutral' && <Tag tone="grey">{res.Sentiment}</Tag>}
+            {res.Accuracy && res.Accuracy !== 'ok' && <Tag tone="orange">accuracy: {res.Accuracy}</Tag>}
           </>
         ) : (
-          <Chip size="small" color="error" variant="outlined" label="not named" />
+          <Tag tone="red">not named</Tag>
         )}
       </Stack>
       {a.err ? (
@@ -143,6 +136,7 @@ function AnswerBlock({ a, res }: { a: Answer; res?: Result }) {
 }
 
 function Report({ r, slug }: { r: Rating; slug: string }) {
+  const t = useTokens()
   const [artifact, setArtifact] = useState(0)
   const resultFor = (e: string, q: string) => r.Results.find((x) => x.Engine === e && x.Query === q)
   const answersFor = (q: string) => (r.Answers ?? []).filter((a) => a.query === q)
@@ -152,7 +146,7 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
   const sov = r.ShareOfVoice ?? []
   const sovMax = Math.max(1, ...sov.flatMap((row) => engines.map((e) => row.ByEngine[e] ?? 0)))
   const aheadOfYou = sov.filter((row) => !row.Own && row.Total > (sov[0]?.Total ?? 0)).length
-  const totalGain = (r.Fixes ?? []).reduce((a, f) => a + f.EstGain, 0)
+  const totalGain = (r.Fixes ?? []).reduce((a, f) => a + (f.EstGain || 0), 0)
   const artifacts = r.Artifacts ?? []
   const openArtifact = (kind: string) => {
     const i = artifacts.findIndex((a) => a.Kind === kind)
@@ -160,13 +154,16 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
   }
 
   return (
-    <Stack spacing={9}>
+    <Stack sx={{ gap: 6 }}>
       <Box component="nav" sx={{
-        position: 'sticky', top: 0, zIndex: 2, mx: -2, px: 2, py: 1.25, bgcolor: 'background.default',
-        borderBottom: 1, borderColor: 'divider', display: 'flex', gap: 3, overflowX: 'auto', whiteSpace: 'nowrap',
+        position: 'sticky', top: 0, zIndex: 2, mx: -2, px: 2, py: 1, bgcolor: 'background.default',
+        borderBottom: 1, borderColor: 'divider', display: 'flex', gap: 0.5, overflowX: 'auto', whiteSpace: 'nowrap',
       }}>
         {sections.map(([id, label]) => (
-          <Link key={id} href={`#${id}`} underline="hover" color="text.secondary" variant="body2" sx={{ fontWeight: 500 }}>{label}</Link>
+          <Link key={id} href={`#${id}`} underline="none" color="text.secondary" variant="body2" sx={{
+            fontWeight: 500, px: 1.25, py: 0.75, borderRadius: '999px',
+            '&:hover': { color: 'text.primary', bgcolor: t.sunken },
+          }}>{label}</Link>
         ))}
       </Box>
 
@@ -175,36 +172,38 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'auto 1fr' }, gap: { xs: 3, md: 5 }, alignItems: 'center', mt: 2 }}>
           <ScoreRing value={r.Overall.Score} size={160} />
           <Box sx={{ minWidth: 0 }}>
-            <Typography variant="body2" sx={{ color: `${b.color}.main`, fontWeight: 600 }}>{b.label}</Typography>
-            <Typography variant="h1" component="h1" sx={{ fontSize: 'clamp(1.6rem, 3vw, 2.4rem)', mt: 0.5 }}>{r.Domain}</Typography>
-            <Typography sx={{ fontSize: { xs: 17, md: 20 }, lineHeight: 1.45, mt: 1.5, maxWidth: '62ch', fontWeight: 500 }}>{r.Headline}</Typography>
+            <Tag tone={bandTone[b.color]}>{b.label}</Tag>
+            <Typography variant="h1" component="h1" sx={{ fontSize: 'clamp(1.6rem, 3vw, 2.25rem)', mt: 1 }}>{r.Domain}</Typography>
+            <Typography sx={{ fontSize: 16, lineHeight: 1.5, mt: 1.5, maxWidth: '62ch' }}>{r.Headline}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
               {(r.Profile?.what || r.Profile?.name || r.Domain).replace(/\.$/, '')}. {r.Queries.length} buyer queries on {engines.length} engines, {secs} seconds.
             </Typography>
           </Box>
         </Box>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 3, mt: 5, pt: 4, borderTop: 1, borderColor: 'divider' }}>
-          <Stat label="answers name you" value={`${r.Overall.Mentioned}/${r.Overall.Attempted}`} tone={`${b.color}.main`} />
-          <Stat label={aheadOfYou === 1 ? 'competitor named more than you' : 'competitors named more than you'} value={String(aheadOfYou)} tone={aheadOfYou ? 'error.main' : 'success.main'} />
-          <Stat label="points available from fixes" value={`+${totalGain}`} />
-          <Stat label={r.Claims?.length === 1 ? 'wrong claim about you' : 'wrong claims about you'} value={String(r.Claims?.length ?? 0)} tone={r.Claims?.length ? 'warning.main' : 'success.main'} />
+        <Box sx={{ mt: 4, pt: 3, borderTop: 1, borderColor: 'divider' }}>
+          <StatRow>
+            <Stat label="answers name you" value={`${r.Overall.Mentioned}/${r.Overall.Attempted}`} tone={`${b.color}.main`} />
+            <Stat label={aheadOfYou === 1 ? 'competitor named more' : 'competitors named more'} value={String(aheadOfYou)} tone={aheadOfYou ? 'error.main' : 'success.main'} />
+            <Stat label="points available from fixes" value={`+${totalGain}`} />
+            <Stat label={r.Claims?.length === 1 ? 'wrong claim about you' : 'wrong claims about you'} value={String(r.Claims?.length ?? 0)} tone={r.Claims?.length ? 'warning.main' : 'success.main'} />
+          </StatRow>
         </Box>
-        <Box sx={{ mt: 5 }}><EngineStrip r={r} /></Box>
+        <Card sx={{ mt: 3, p: 0, overflow: 'hidden' }}><EngineStrip r={r} /></Card>
       </Box>
 
       <Section id="lose" title="Where you lose" lead="Every query at least one engine answered without naming you: who took the slot and what the engine read.">
         {r.Diagnoses?.length ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
             {r.Diagnoses.map((d) => (
-              <Paper key={d.Query} sx={{ p: 2.5, borderRadius: 2.5, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+              <Paper key={d.Query} sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
                 <Stack direction="row" spacing={2} sx={{ alignItems: 'baseline', justifyContent: 'space-between' }}>
                   <Typography sx={{ fontWeight: 600 }}>{d.Query}</Typography>
-                  <Typography sx={{ fontFamily: mono, fontSize: 13, whiteSpace: 'nowrap', color: d.Named ? 'warning.main' : 'error.main' }}>{d.Named}/{d.Attempted} named</Typography>
+                  <Typography variant="body2" sx={{ whiteSpace: 'nowrap', color: d.Named ? 'warning.main' : 'error.main', ...tabular }}>{d.Named}/{d.Attempted} named</Typography>
                 </Stack>
                 <Typography variant="body2">{d.Why}</Typography>
                 <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
-                  {(d.Winners ?? []).map((w) => <Chip key={w} size="small" label={w} />)}
-                  {(d.Hosts ?? []).map((h) => <Chip key={h} size="small" variant="outlined" label={h} />)}
+                  {(d.Winners ?? []).map((w) => <Tag key={w} tone="violet">{w}</Tag>)}
+                  {(d.Hosts ?? []).map((h) => <Tag key={h} tone="grey">{h}</Tag>)}
                 </Stack>
               </Paper>
             ))}
@@ -213,8 +212,8 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
           <Typography color="text.secondary">Every engine named you on every query. Nothing to diagnose.</Typography>
         )}
         <Box sx={{ mt: 4 }}>
-          <Typography variant="h3" sx={{ mb: 1.5 }}>Mention grid</Typography>
-          <QueryGrid r={r} />
+          <Typography variant="h4" component="h3" sx={{ mb: 1.5 }}>Mention grid</Typography>
+          <Card sx={{ p: 0, overflow: 'hidden' }}><QueryGrid r={r} /></Card>
         </Box>
       </Section>
 
@@ -224,22 +223,22 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
             {r.Fixes.map((f, i) => {
               const art = f.Artifact ? artifacts.find((a) => a.Kind === f.Artifact) : undefined
               return (
-                <Paper key={f.ID} sx={{ p: { xs: 2, md: 3 }, borderRadius: 3, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'auto 1fr' }, gap: { xs: 1.5, sm: 3 } }}>
+                <Paper key={f.ID} sx={{ p: { xs: 2, md: 3 }, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'auto 1fr' }, gap: { xs: 1.5, sm: 3 } }}>
                   <Box sx={{ display: 'flex', flexDirection: { xs: 'row', sm: 'column' }, gap: 1, alignItems: { xs: 'center', sm: 'flex-start' }, minWidth: 96 }}>
-                    <Typography sx={{ fontFamily: mono, color: 'text.secondary' }}>{String(i + 1).padStart(2, '0')}</Typography>
+                    <Typography color="text.secondary" sx={tabular}>{String(i + 1).padStart(2, '0')}</Typography>
                     <Gain points={f.EstGain} />
                   </Box>
                   <Box sx={{ minWidth: 0 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-                      <Typography variant="h3" component="h3">{f.Title}</Typography>
-                      <Chip size="small" label={categoryLabel[f.Category] ?? f.Category} />
+                      <Typography variant="h4" component="h3" sx={{ fontSize: 16 }}>{f.Title}</Typography>
+                      <Tag tone="grey">{categoryLabel[f.Category] ?? f.Category}</Tag>
                     </Stack>
                     <Typography sx={{ mt: 1, maxWidth: '75ch' }}>{f.Detail}</Typography>
                     {(f.Queries?.length || f.Sources?.length || f.Displaces) ? (
                       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 1.5 }}>
-                        {f.Displaces && <Chip size="small" color="error" variant="outlined" label={`displaces ${f.Displaces}`} />}
-                        {(f.Sources ?? []).map((s) => <Chip key={s} size="small" color="primary" variant="outlined" label={s} />)}
-                        {(f.Queries ?? []).map((q) => <Chip key={q} size="small" variant="outlined" label={q} />)}
+                        {f.Displaces && <Tag tone="red">displaces {f.Displaces}</Tag>}
+                        {(f.Sources ?? []).map((s) => <Tag key={s} tone="blue">{s}</Tag>)}
+                        {(f.Queries ?? []).map((q) => <Tag key={q} tone="grey">{q}</Tag>)}
                       </Stack>
                     ) : null}
                     {art && (
@@ -256,7 +255,7 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
           <Typography color="text.secondary">Nothing obvious to fix.</Typography>
         )}
         <Box sx={{ mt: 5 }}>
-          <Typography variant="h3" sx={{ mb: 0.5 }}>AI-readable signals</Typography>
+          <Typography variant="h4" component="h3" sx={{ mb: 0.5 }}>AI-readable signals</Typography>
           <Typography color="text.secondary" variant="body2" sx={{ mb: 2.5 }}>
             Fifteen of the hundred points. Heaviest first; the number is what each one is worth.
           </Typography>
@@ -272,7 +271,7 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
 
       <Section id="accuracy" title="What engines get wrong" lead="Statements about you that contradict your own site. Each one is a fact to state more plainly.">
         {r.Claims?.length ? (
-          <Stack divider={<Divider />} sx={{ border: 1, borderColor: 'divider', borderRadius: 2.5, bgcolor: 'background.paper' }}>
+          <Stack divider={<Divider />} sx={{ border: 1, borderColor: 'divider', borderRadius: '12px', bgcolor: 'background.paper' }}>
             {r.Claims.map((c, i) => (
               <Box key={i} sx={{ p: 2, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '120px 1fr 1fr' }, gap: { xs: 0.5, md: 3 } }}>
                 <Typography variant="body2" color="text.secondary">{engineShort[c.Engine] ?? c.Engine}</Typography>
@@ -289,12 +288,12 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
       <Section id="competitors" title="Share of voice" lead="How many answers per engine name each brand. You are the first row.">
         {sov.length ? (
           <Box sx={{ overflowX: 'auto' }}>
-            <Table size="small" sx={{ '& td, & th': { borderColor: 'divider' } }}>
+            <Table size="small">
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ color: 'text.secondary', fontWeight: 500 }}>Brand</TableCell>
-                  {engines.map((e) => <TableCell key={e} sx={{ color: 'text.secondary', fontWeight: 500, minWidth: 110 }}>{engineShort[e] ?? e}</TableCell>)}
-                  <TableCell align="right" sx={{ color: 'text.secondary', fontWeight: 500 }}>Total</TableCell>
+                  <TableCell >Brand</TableCell>
+                  {engines.map((e) => <TableCell key={e} sx={{ minWidth: 110 }}>{engineShort[e] ?? e}</TableCell>)}
+                  <TableCell align="right" >Total</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -306,11 +305,11 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
                       return (
                         <TableCell key={e} sx={{ position: 'relative' }}>
                           <Box sx={{ position: 'absolute', left: 0, top: 6, bottom: 6, width: `${(100 * n) / sovMax}%`, bgcolor: row.Own ? 'primary.main' : 'text.primary', opacity: row.Own ? 0.18 : 0.08, borderRadius: 1 }} />
-                          <Typography component="span" sx={{ fontFamily: mono, fontSize: 13, position: 'relative' }}>{n}</Typography>
+                          <Typography component="span" variant="body2" sx={{ position: 'relative', ...tabular }}>{n}</Typography>
                         </TableCell>
                       )
                     })}
-                    <TableCell align="right" sx={{ fontFamily: mono, fontWeight: row.Own ? 600 : 400 }}>{row.Total}</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: row.Own ? 600 : 400 }}>{row.Total}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -324,21 +323,21 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
       <Section id="sources" title="Where engines get their answers" lead="Every site the engines cited, most cited first, with what kind of site it is and the move that gets you onto it.">
         {r.Sources?.length ? (
           <Box sx={{ overflowX: 'auto' }}>
-            <Table size="small" sx={{ '& td, & th': { borderColor: 'divider' } }}>
+            <Table size="small">
               <TableHead>
                 <TableRow>
-                  <TableCell sx={{ color: 'text.secondary', fontWeight: 500 }}>Site</TableCell>
-                  <TableCell align="right" sx={{ color: 'text.secondary', fontWeight: 500 }}>Cited</TableCell>
-                  <TableCell sx={{ color: 'text.secondary', fontWeight: 500 }}>Type</TableCell>
-                  <TableCell sx={{ color: 'text.secondary', fontWeight: 500 }}>Your move</TableCell>
+                  <TableCell >Site</TableCell>
+                  <TableCell align="right" >Cited</TableCell>
+                  <TableCell >Type</TableCell>
+                  <TableCell >Your move</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {r.Sources.slice(0, 25).map((s) => (
                   <TableRow key={s.Host}>
                     <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: s.Own ? 600 : 400 }}>{s.Host}{s.Own ? ' (you)' : ''}</TableCell>
-                    <TableCell align="right" sx={{ fontFamily: mono }}>{s.Count}</TableCell>
-                    <TableCell>{s.Own ? <Chip size="small" color="success" variant="outlined" label="Yours" /> : s.Type ? <Chip size="small" variant="outlined" label={sourceTypeLabel[s.Type] ?? s.Type} /> : null}</TableCell>
+                    <TableCell align="right">{s.Count}</TableCell>
+                    <TableCell>{s.Own ? <Tag tone="green">Yours</Tag> : s.Type ? <Tag tone={s.Type === 'competitor' ? 'violet' : s.Type === 'forum' ? 'blue' : 'orange'}>{sourceTypeLabel[s.Type] ?? s.Type}</Tag> : null}</TableCell>
                     <TableCell sx={{ color: 'text.secondary' }}>{s.Own ? 'Already citing you. Keep those pages current.' : s.Action}</TableCell>
                   </TableRow>
                 ))}
@@ -362,7 +361,7 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
               <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}>
                 <Stack direction="row" spacing={2} sx={{ alignItems: 'center', width: '100%', pr: 1 }}>
                   <Typography sx={{ flex: 1 }}>{q}</Typography>
-                  <Typography variant="body2" sx={{ fontFamily: mono, color: named ? 'success.main' : 'error.main', whiteSpace: 'nowrap' }}>{named}/{attemptedQ} named</Typography>
+                  <Typography variant="body2" sx={{ color: named ? 'success.main' : 'error.main', whiteSpace: 'nowrap', ...tabular }}>{named}/{attemptedQ} named</Typography>
                 </Stack>
               </AccordionSummary>
               <AccordionDetails sx={{ pt: 0 }}>
@@ -384,7 +383,13 @@ export default function FullReportPage() {
   const [err, setErr] = useState<string | null>(null)
 
   useEffect(() => {
-    getFullRating(slug).then(setRow).catch((x) => setErr(x instanceof ApiError && x.status === 404 ? 'There is no rating at this address.' : 'Could not load the report.'))
+    getFullRating(slug)
+      .then(setRow)
+      .catch((x) => {
+        if (!(x instanceof ApiError)) return setErr('Could not load the report.')
+        if (x.status === 404) return setErr('There is no rating at this address.')
+        return setErr(x.message)
+      })
   }, [slug])
 
   useEffect(() => {
