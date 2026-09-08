@@ -19,6 +19,7 @@ import (
 	"geo/internal/db"
 	"geo/internal/mail"
 	"geo/internal/rating"
+	"geo/internal/report"
 )
 
 func serve() error {
@@ -49,7 +50,7 @@ func serve() error {
 		TrustProxy: os.Getenv("GEO_TRUST_PROXY") == "1",
 		Secure:     os.Getenv("GEO_SECURE") == "1",
 	}
-	go worker(ctx, d, deps())
+	go worker(ctx, d, deps(), s.Mail, s.BaseURL)
 
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
 	go func() {
@@ -67,7 +68,7 @@ func serve() error {
 
 // worker runs queued free ratings one at a time in this process.
 // ponytail: single in-process worker; split into its own Cloud Run service if runs queue up.
-func worker(ctx context.Context, d *db.DB, deps rating.Deps) {
+func worker(ctx context.Context, d *db.DB, deps rating.Deps, mailer *mail.Mailer, baseURL string) {
 	for ctx.Err() == nil {
 		job, err := d.ClaimJob(ctx)
 		if err != nil {
@@ -80,13 +81,13 @@ func worker(ctx context.Context, d *db.DB, deps rating.Deps) {
 			}
 			continue
 		}
-		runJob(ctx, d, deps, job)
+		runJob(ctx, d, deps, job, mailer, baseURL)
 	}
 }
 
-func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job) {
+func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer *mail.Mailer, baseURL string) {
 	if job.Kind == "weekly_run" {
-		runWeekly(ctx, d, deps, job)
+		runWeekly(ctx, d, deps, job, mailer, baseURL)
 		return
 	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
@@ -128,7 +129,7 @@ func runMaxUSD() float64 {
 // runWeekly is a tracked run: the free-rating pipeline on the site's own
 // queries and competitors, under a cost cap, with the plan re-checked before
 // a cent is spent. The run row was created when the job was queued.
-func runWeekly(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job) {
+func runWeekly(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer *mail.Mailer, baseURL string) {
 	runID, siteID := job.Payload.RunID, job.Payload.SiteID
 	jctx, cancel := context.WithTimeout(ctx, 25*time.Minute)
 	defer cancel()
@@ -190,12 +191,44 @@ func runWeekly(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job) {
 			log.Printf("run %d: add queries: %v", runID, err)
 		}
 	}
+	prev := previousRating(ctx, d, site, runID)
 	if err := d.FinishRun(ctx, runID, raw, r.CostUSD, ""); err != nil {
 		d.FinishJob(ctx, job.ID, err)
 		return
 	}
 	log.Printf("run %d %s: score %d in %s, $%.3f", runID, site.Domain, r.Overall.Score, r.Duration.Round(time.Second), r.CostUSD)
 	d.FinishJob(ctx, job.ID, nil)
+
+	// The weekly report is the one message a customer gets from us. A mail
+	// failure is logged, never retried into a second run.
+	subject, body := report.Weekly(r, prev, baseURL+"/app")
+	if err := mailer.Send(ctx, user.Email, subject, body); err != nil {
+		log.Printf("run %d: report mail: %v", runID, err)
+	}
+}
+
+// previousRating is the run before this one, or the free rating the site was
+// claimed from, or nil for a first run with no history at all.
+func previousRating(ctx context.Context, d *db.DB, site db.Site, runID int64) *rating.Rating {
+	if runs, err := d.Runs(ctx, site.ID); err == nil {
+		for _, x := range runs {
+			if x.ID != runID && x.Status == "done" && len(x.Result) > 0 {
+				var r rating.Rating
+				if json.Unmarshal(x.Result, &r) == nil {
+					return &r
+				}
+			}
+		}
+	}
+	if site.Slug != "" {
+		if fr, err := d.Rating(ctx, site.Slug); err == nil && fr.Status == "done" {
+			var r rating.Rating
+			if json.Unmarshal(fr.Result, &r) == nil {
+				return &r
+			}
+		}
+	}
+	return nil
 }
 
 func newQueries(all, fixed []string) []string {
