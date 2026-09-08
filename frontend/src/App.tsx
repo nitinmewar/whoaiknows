@@ -19,7 +19,7 @@ export default function App() {
       <Box component="header" sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
         <Container maxWidth="lg" sx={{ height: 64, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Link component={RouterLink} to="/" underline="none" color="text.primary" sx={{ fontWeight: 600 }}>
-            GEO Rating
+            Who AI Knows
           </Link>
           <Stack direction="row" spacing={3}>
             <Link component={RouterLink} to="/#pricing" underline="hover" color="text.secondary" variant="body2">
@@ -47,7 +47,7 @@ export default function App() {
       <Box component="footer" sx={{ borderTop: 1, borderColor: 'divider', py: 3 }}>
         <Container maxWidth="lg">
           <Typography variant="body2" color="text.secondary">
-            GEO Rating measures AI-engine visibility. Public result pages show only the domain and the score.
+            Who AI Knows measures how AI engines answer your buyers. Public result pages show only the domain and the score.
           </Typography>
         </Container>
       </Box>

@@ -8,7 +8,7 @@ import ResultView from '../components/ResultView'
 import { mono } from '../theme'
 
 const weights = [
-  { label: 'Mention rate', pct: 50, note: 'How often you are named at all.' },
+  { label: 'Visibility', pct: 50, note: 'How often you are named at all.' },
   { label: 'Position', pct: 20, note: 'Whether you come first or last among the brands named.' },
   { label: 'Accuracy', pct: 15, note: 'Whether what engines say about you is true.' },
   { label: 'AI-readable signals', pct: 15, note: 'Schema, llms.txt, an entity page, crawlers not blocked.' },

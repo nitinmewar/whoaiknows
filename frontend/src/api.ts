@@ -85,6 +85,8 @@ export const createRating = (domain: string, email: string) =>
   post<{ slug: string; existing: boolean }>('/api/rate', { domain, email })
 
 export type Me = {
+  site: { id: number; domain: string } | null
+  claimable: { slug: string; domain: string } | null
   user: {
     email: string
     plan_status: 'none' | 'active' | 'past_due' | 'canceled'
