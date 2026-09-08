@@ -106,6 +106,16 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			Detail:  "A plain third-person page stating what you do, for whom, where, since when, and how you differ gives engines a citable entity source.",
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.EntityPage = true })})
 	}
+	if !r.Signals.ServerRendered {
+		add(Fix{Category: "technical", Title: "Serve your main content as HTML, not client-side JavaScript",
+			Detail:  fmt.Sprintf("AI crawlers do not run JavaScript. They read %d words on your homepage, so most of what a buyer sees is invisible to them. Server-render or pre-render your key pages.", r.Detail.Words),
+			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.ServerRendered = true })})
+	}
+	if !r.Signals.Definition {
+		add(Fix{Category: "entity", Title: "Open your homepage with a one-sentence definition", Artifact: "entity_page",
+			Detail:  fmt.Sprintf("Engines lift the first plain statement of what a company is. Open with %q and the rest of the sentence, before any marketing copy.", r.Profile.Name+" is"),
+			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.Definition = true })})
+	}
 	// llms.txt carries no weight (spec/03), so it is never a fix; the artifact stays as an optional extra.
 
 	// Presence: hosts cited in answers that do not name us, one fix per host.
@@ -169,10 +179,28 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			unnamedIdx = append(unnamedIdx, idx...)
 		}
 	}
-	if len(unnamedIdx) > 0 {
+	// One FAQ page answers the missing questions and fixes the missing question
+	// headings and quotable blocks, so those are one fix, not two.
+	unstructured := !r.Signals.QuestionHeadings || !r.Signals.CitableBlock
+	structure := " Use the buyer's question as the heading and keep each answer a self-contained 100 to 170 words, the length engines quote."
+	switch {
+	case len(unnamedIdx) > 0:
+		detail := "A FAQ page that answers these buyer questions directly gives every engine text it can quote with your name in it."
+		if unstructured {
+			detail += structure
+		}
 		add(Fix{Category: "content", Title: "Publish answers to the questions no engine names you for", Artifact: "faq_page", Queries: queriesOf(unnamedIdx),
-			Detail:  "A FAQ page that answers these buyer questions directly gives every engine text it can quote with your name in it.",
-			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) { flip(rs, unnamedIdx) })})
+			Detail: detail,
+			EstGain: r.gain(func(rs []score.Result, s *score.Signals) {
+				flip(rs, unnamedIdx)
+				if unstructured {
+					s.QuestionHeadings, s.CitableBlock = true, true
+				}
+			})})
+	case unstructured:
+		add(Fix{Category: "content", Title: "Add question headings with quotable answers under them", Artifact: "faq_page",
+			Detail:  "Engines quote self-contained passages of roughly 100 to 170 words sitting under a heading phrased the way a buyer asks it." + structure,
+			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.QuestionHeadings, s.CitableBlock = true, true })})
 	}
 
 	// Comparison: "vs" queries where a competitor is named ahead of us.
