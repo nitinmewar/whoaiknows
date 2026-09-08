@@ -1,0 +1,135 @@
+// Package engine asks AI engines a query and returns a uniform Answer.
+package engine
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"geo/internal/llm"
+)
+
+type Answer struct {
+	Engine    string    `json:"engine"`
+	Query     string    `json:"query"`
+	Text      string    `json:"text"`
+	CitedURLs []string  `json:"cited_urls"`
+	RanAt     time.Time `json:"ran_at"`
+	CostUSD   float64   `json:"cost_usd"`
+	Err       string    `json:"err,omitempty"` // non-empty means missing result
+}
+
+type Engine interface {
+	Name() string
+	Ask(ctx context.Context, query string) (Answer, error)
+}
+
+// LLMEngine is any OpenRouter model with the provider's native web search.
+type LLMEngine struct {
+	name, model string
+	c           *llm.Client
+}
+
+// Perplexity's Sonar models always search and reject the explicit plugin flag.
+func (e *LLMEngine) needsPlugin() bool { return !strings.HasPrefix(e.model, "perplexity/") }
+
+func (e *LLMEngine) Name() string { return e.name }
+
+func (e *LLMEngine) Ask(ctx context.Context, q string) (Answer, error) {
+	res, err := e.c.Chat(ctx, e.model, []llm.Msg{{Role: "user", Content: q}}, llm.Opts{WebSearch: e.needsPlugin(), MaxTokens: 1500})
+	if err != nil {
+		return Answer{}, err
+	}
+	return Answer{Engine: e.name, Query: q, Text: res.Text, CitedURLs: res.Citations, RanAt: time.Now().UTC(), CostUSD: res.CostUSD}, nil
+}
+
+// Models are the per-engine OpenRouter slugs, overridable by env.
+var Models = map[string]string{
+	"chatgpt":    env("GEO_MODEL_CHATGPT", "openai/gpt-5.4"),
+	"gemini":     env("GEO_MODEL_GEMINI", "google/gemini-3.5-flash-lite"),
+	"perplexity": env("GEO_MODEL_PERPLEXITY", "perplexity/sonar"),
+	"claude":     env("GEO_MODEL_CLAUDE", "anthropic/claude-sonnet-5"),
+}
+
+// Default returns the engines for a free rating: the PRD's four. Claude is
+// defined but off by default (cost); GEO_ENGINES overrides the list.
+func Default(c *llm.Client, serperKey string) []Engine {
+	names := []string{"chatgpt", "gemini", "perplexity", "aio"}
+	if v := os.Getenv("GEO_ENGINES"); v != "" {
+		names = splitComma(v)
+	}
+	var out []Engine
+	for _, n := range names {
+		if n == "aio" {
+			out = append(out, &SerperEngine{key: serperKey, http: c.HTTP})
+			continue
+		}
+		if m, ok := Models[n]; ok {
+			out = append(out, &LLMEngine{name: n, model: m, c: c})
+		}
+	}
+	return out
+}
+
+// Run asks every engine every query with bounded concurrency. Each failure is
+// retried once, then recorded as a missing result. It never blocks on one engine.
+func Run(ctx context.Context, engines []Engine, queries []string, concurrency int) []Answer {
+	type job struct {
+		e Engine
+		q string
+	}
+	var jobs []job
+	for _, e := range engines {
+		for _, q := range queries {
+			jobs = append(jobs, job{e, q})
+		}
+	}
+	out := make([]Answer, len(jobs))
+	sem := make(chan struct{}, concurrency)
+	var wg sync.WaitGroup
+	for i, j := range jobs {
+		wg.Add(1)
+		go func(i int, j job) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			a, err := j.e.Ask(ctx, j.q)
+			if err != nil {
+				a, err = j.e.Ask(ctx, j.q)
+			}
+			if err != nil {
+				a = Answer{Engine: j.e.Name(), Query: j.q, RanAt: time.Now().UTC(), Err: err.Error()}
+			}
+			out[i] = a
+		}(i, j)
+	}
+	wg.Wait()
+	return out
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func splitComma(s string) []string {
+	var out []string
+	for _, p := range splitTrim(s) {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// NewLLM builds an OpenRouter-backed engine; used by the CLI's single-query command and tests.
+func NewLLM(name, model string, c *llm.Client) *LLMEngine {
+	return &LLMEngine{name: name, model: model, c: c}
+}
+
+func NewSerper(key string, h *http.Client) *SerperEngine { return &SerperEngine{key: key, http: h} }
