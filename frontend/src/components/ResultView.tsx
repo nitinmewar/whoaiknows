@@ -66,7 +66,7 @@ export function EngineStrip({ r }: { r: Rating }) {
           ) : (
             <>
               <Typography sx={{ fontFamily: mono, fontSize: 24, fontWeight: 600, color: `${band(e.Score).color}.main` }}>{e.Score}</Typography>
-              <Typography variant="body2" color="text.secondary">{e.Mentioned}/{e.Attempted} mentions</Typography>
+              <Typography variant="body2" color="text.secondary">visible in {e.Mentioned}/{e.Attempted}</Typography>
             </>
           )}
         </Box>
