@@ -109,8 +109,9 @@ export const getFullRating = (slug: string) => call<RatingRow>(`/api/r/${encodeU
 
 export const engineLabel: Record<string, string> = {
   chatgpt: 'ChatGPT', gemini: 'Gemini', perplexity: 'Perplexity', aio: 'Google AI Overviews', claude: 'Claude',
+  grok: 'Grok', meta: 'Meta AI', deepseek: 'DeepSeek', copilot: 'Microsoft Copilot',
 }
-export const engineShort: Record<string, string> = { ...engineLabel, aio: 'AI Overviews' }
+export const engineShort: Record<string, string> = { ...engineLabel, aio: 'AI Overviews', copilot: 'Copilot' }
 
 export const categoryLabel: Record<string, string> = {
   technical: 'Technical signal', entity: 'Entity clarity', content: 'Missing content', presence: 'Third-party presence', accuracy: 'Accuracy',

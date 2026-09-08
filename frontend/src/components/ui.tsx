@@ -1,39 +1,114 @@
 import type { ReactNode } from 'react'
-import { Box, Paper, Stack, Typography, useTheme } from '@mui/material'
+import { Box, Paper, Stack, Typography } from '@mui/material'
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded'
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
-import { mono, seriesColor } from '../theme'
+import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRounded'
+import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded'
+import NorthEastRoundedIcon from '@mui/icons-material/NorthEastRounded'
+import { seriesColor, useTokens, type Tone } from '../theme'
+
+export const tabular = { fontVariantNumeric: 'tabular-nums' } as const
 
 export function Card({ children, sx, ...rest }: React.ComponentProps<typeof Paper>) {
-  return <Paper {...rest} sx={{ borderRadius: 3, p: { xs: 2, md: 2.5 }, ...sx }}>{children}</Paper>
+  return <Paper {...rest} sx={{ p: 2, minWidth: 0, ...sx }}>{children}</Paper>
+}
+
+export function CardHead({ title, sub, action, tabs }: { title?: string; sub?: string; action?: ReactNode; tabs?: ReactNode }) {
+  return (
+    <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, mb: 1.5, flexWrap: 'wrap' }}>
+      {tabs ?? (
+        <Box sx={{ minWidth: 0 }}>
+          <Typography variant="h4" component="h2">{title}</Typography>
+          {sub && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{sub}</Typography>}
+        </Box>
+      )}
+      {action}
+    </Stack>
+  )
 }
 
 export function SectionHeader({ title, lead, action }: { title: string; lead?: string; action?: ReactNode }) {
   return (
-    <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: lead ? 2 : 1.5 }}>
+    <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: lead ? 2.5 : 2 }}>
       <Box sx={{ minWidth: 0 }}>
         <Typography variant="h2" component="h2">{title}</Typography>
-        {lead && <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '70ch' }}>{lead}</Typography>}
+        {lead && <Typography color="text.secondary" sx={{ mt: 0.75, maxWidth: '70ch' }}>{lead}</Typography>}
       </Box>
       {action}
     </Stack>
   )
 }
 
-// Delta is the only place besides pass/fail state where green and red appear.
-export function Delta({ value, suffix = '', size = 13 }: { value: number | null | undefined; suffix?: string; size?: number }) {
+export function Eyebrow({ children }: { children: ReactNode }) {
+  return <Typography variant="overline" component="p" color="text.secondary">{children}</Typography>
+}
+
+// Tag is the only coloured fill in the interface: source type, fix category,
+// verdict band, state. Never a border, never a call to action.
+export function Tag({ tone = 'grey', children }: { tone?: Tone; children: ReactNode }) {
+  const t = useTokens()
+  const [bg, fg] = t.tag[tone]
+  return (
+    <Box component="span" sx={{
+      display: 'inline-flex', alignItems: 'center', height: 22, px: 1, borderRadius: '999px',
+      bgcolor: bg, color: fg, fontSize: 12, fontWeight: 500, lineHeight: 1, whiteSpace: 'nowrap',
+    }}>
+      {children}
+    </Box>
+  )
+}
+
+// Delta and the pass/fail states are the only places green and red appear.
+export function Delta({ value, suffix = '', size = 12 }: { value: number | null | undefined; suffix?: string; size?: number }) {
   if (value == null || value === 0) {
-    return <Typography component="span" sx={{ fontFamily: mono, fontSize: size, color: 'text.disabled' }}>–</Typography>
+    return <Box component="span" sx={{ fontSize: size, color: 'text.disabled', ...tabular }}>–</Box>
   }
   const up = value > 0
   const Icon = up ? ArrowUpwardRoundedIcon : ArrowDownwardRoundedIcon
   return (
-    <Typography component="span" sx={{
-      fontFamily: mono, fontSize: size, color: up ? 'success.main' : 'error.main',
-      display: 'inline-flex', alignItems: 'center', gap: 0.25, whiteSpace: 'nowrap',
+    <Box component="span" sx={{
+      fontSize: size, fontWeight: 500, color: up ? 'success.main' : 'error.main',
+      display: 'inline-flex', alignItems: 'center', gap: 0.25, whiteSpace: 'nowrap', ...tabular,
     }}>
-      <Icon sx={{ fontSize: size }} />{Math.abs(value)}{suffix}
-    </Typography>
+      <Icon sx={{ fontSize: size - 1 }} />{Math.abs(value)}{suffix}
+    </Box>
+  )
+}
+
+// MetricCell is the one way a number appears in a table. `kind` picks the
+// affordance: a series dot for a score, a hash for a position, a colour bar for
+// sentiment, nothing for a plain count.
+export function MetricCell({ value, delta, deltaSuffix, kind = 'plain', color, tone }: {
+  value: ReactNode
+  delta?: number | null
+  deltaSuffix?: string
+  kind?: 'plain' | 'dot' | 'position' | 'bar'
+  color?: string
+  tone?: string
+}) {
+  return (
+    <Stack direction="row" component="span" sx={{ alignItems: 'center', gap: 1, whiteSpace: 'nowrap', ...tabular }}>
+      {kind === 'dot' && color && <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: color, flex: 'none' }} />}
+      {kind === 'bar' && color && <Box component="span" sx={{ width: 2, height: 12, borderRadius: 0.5, bgcolor: color, flex: 'none' }} />}
+      <Box component="span" sx={{ color: tone }}>
+        {kind === 'position' && <Box component="span" sx={{ color: 'text.disabled', mr: 0.25 }}>#</Box>}
+        {value}
+      </Box>
+      {delta !== undefined && <Delta value={delta} suffix={deltaSuffix} />}
+    </Stack>
+  )
+}
+
+// Rank within the tracked set says more than a raw score: "3rd of 6" is the
+// thing a customer repeats to their boss.
+export function RankBadge({ label, rank, of, up }: { label: string; rank: number; of: number; up?: boolean | null }) {
+  const Icon = up ? KeyboardArrowUpRoundedIcon : KeyboardArrowDownRoundedIcon
+  return (
+    <Stack direction="row" component="span" sx={{ alignItems: 'center', gap: 0.75, fontSize: 13, whiteSpace: 'nowrap' }}>
+      <Box component="span" sx={{ color: 'text.secondary' }}>{label}</Box>
+      <Box component="span" sx={{ fontWeight: 600, ...tabular }}>{rank}/{of}</Box>
+      {up != null && <Icon sx={{ fontSize: 14, color: up ? 'success.main' : 'error.main' }} />}
+    </Stack>
   )
 }
 
@@ -42,13 +117,28 @@ export function Stat({ label, value, delta, deltaSuffix, tone }: {
 }) {
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1 }}>
-        <Typography sx={{ fontFamily: mono, fontSize: 26, fontWeight: 600, lineHeight: 1.1, color: tone ?? 'text.primary' }}>
+      <Typography variant="body2" color="text.secondary" noWrap>{label}</Typography>
+      <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1, mt: 0.25 }}>
+        <Typography sx={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.1, color: tone ?? 'text.primary', ...tabular }}>
           {value}
         </Typography>
         {delta !== undefined && <Delta value={delta} suffix={deltaSuffix} />}
       </Stack>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{label}</Typography>
+    </Box>
+  )
+}
+
+// Stats sit in a row divided by hairlines, not in boxes: they are one reading,
+// not four cards.
+export function StatRow({ children }: { children: ReactNode }) {
+  return (
+    <Box sx={{
+      display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0, 1fr))' }, rowGap: 2.5,
+      '& > *': { px: { xs: 0, md: 2.5 }, borderLeft: { md: 1 }, borderColor: { md: 'divider' } },
+      '& > *:first-of-type': { pl: 0, borderLeft: 0 },
+      '& > *:nth-of-type(3)': { pl: { xs: 0, md: 2.5 }, borderLeft: { xs: 0, md: 1 } },
+    }}>
+      {children}
     </Box>
   )
 }
@@ -56,21 +146,28 @@ export function Stat({ label, value, delta, deltaSuffix, tone }: {
 // BrandMark is a monogram, not a favicon. Real logos would mean sending every
 // competitor domain a customer tracks to a third-party icon service on page
 // load; a monogram leaks nothing and needs no CSP exception.
-export function BrandMark({ name, size = 22, index }: { name: string; size?: number; index?: number }) {
-  const theme = useTheme()
-  const dark = theme.palette.mode === 'dark'
+export function BrandMark({ name, size = 20, index }: { name: string; size?: number; index?: number }) {
+  const { dark } = useTokens()
   const slot = index ?? hash(name)
-  const letters = name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?'
+  const letters = initials(name)
   return (
     <Box aria-hidden sx={{
-      width: size, height: size, flex: 'none', borderRadius: '50%',
+      width: size, height: size, flex: 'none', borderRadius: size > 24 ? '8px' : '6px',
       display: 'grid', placeItems: 'center',
       bgcolor: seriesColor(dark, slot), color: '#fff',
-      fontSize: size * 0.42, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1,
+      fontSize: size * 0.46, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1,
     }}>
       {letters}
     </Box>
   )
+}
+
+function initials(name: string): string {
+  const clean = name.trim().replace(/^www\./, '')
+  const host = clean.split('.')[0] ?? clean
+  const words = clean.includes('.') ? [host] : clean.split(/\s+/).slice(0, 2)
+  const out = words.map((w) => w[0]).join('').toUpperCase()
+  return out || '?'
 }
 
 function hash(s: string): number {
@@ -79,12 +176,122 @@ function hash(s: string): number {
   return Math.abs(h)
 }
 
-export function BrandRow({ name, index, bold, suffix }: { name: string; index?: number; bold?: boolean; suffix?: ReactNode }) {
+export function BrandRow({ name, index, bold, size, suffix }: { name: string; index?: number; bold?: boolean; size?: number; suffix?: ReactNode }) {
   return (
-    <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, minWidth: 0 }}>
-      <BrandMark name={name} index={index} />
-      <Typography noWrap sx={{ fontWeight: bold ? 600 : 400 }}>{name}</Typography>
+    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+      <BrandMark name={name} index={index} size={size} />
+      <Typography noWrap sx={{ fontWeight: bold ? 600 : 'inherit', fontSize: 'inherit' }}>{name}</Typography>
       {suffix}
+    </Stack>
+  )
+}
+
+export function FilterChip({ icon, children, selected, onClick }: {
+  icon?: ReactNode; children: ReactNode; selected?: boolean; onClick?: () => void
+}) {
+  const t = useTokens()
+  return (
+    <Box
+      component={onClick ? 'button' : 'div'}
+      type={onClick ? 'button' : undefined}
+      onClick={onClick}
+      sx={{
+        display: 'inline-flex', alignItems: 'center', gap: 0.75, height: 32, px: 1.25, borderRadius: '999px',
+        border: 1, borderColor: selected ? t.borderStrong : 'divider',
+        bgcolor: selected ? t.sunken : 'background.paper',
+        color: 'text.primary', font: 'inherit', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap',
+        cursor: onClick ? 'pointer' : 'default',
+        '&:hover': onClick ? { borderColor: t.borderStrong } : undefined,
+      }}
+    >
+      {icon}
+      {children}
+    </Box>
+  )
+}
+
+// A segmented control, not MUI Tabs: the selected tab is a white pill on a
+// sunken track, which is what keeps the chart card quiet.
+export function MetricTabs<T extends string>({ value, onChange, options, size = 'md' }: {
+  value: T
+  onChange: (v: T) => void
+  options: { value: T; label?: string; icon?: ReactNode; title?: string }[]
+  size?: 'sm' | 'md'
+}) {
+  const t = useTokens()
+  return (
+    <Box sx={{ display: 'inline-flex', bgcolor: t.sunken, borderRadius: '999px', p: '3px', gap: '2px', maxWidth: '100%', overflowX: 'auto' }}>
+      {options.map((o) => {
+        const on = o.value === value
+        return (
+          <Box
+            key={o.value}
+            component="button"
+            type="button"
+            title={o.title}
+            aria-label={o.title ?? o.label}
+            aria-pressed={on}
+            onClick={() => onChange(o.value)}
+            sx={{
+              display: 'inline-flex', alignItems: 'center', gap: 0.75,
+              height: size === 'sm' ? 24 : 28, px: o.label ? 1.5 : 1, borderRadius: '999px',
+              border: 1, borderColor: on ? 'divider' : 'transparent',
+              bgcolor: on ? 'background.paper' : 'transparent',
+              color: on ? 'text.primary' : 'text.secondary',
+              font: 'inherit', fontSize: 13, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap',
+              transition: 'background 200ms, color 200ms, border-color 200ms',
+              '&:hover': { color: 'text.primary' },
+            }}
+          >
+            {o.icon}
+            {o.label}
+          </Box>
+        )
+      })}
+    </Box>
+  )
+}
+
+export function IconButtonSquare({ children, onClick, label, href }: {
+  children: ReactNode; onClick?: () => void; label: string; href?: string
+}) {
+  const t = useTokens()
+  return (
+    <Box
+      component={href ? 'a' : 'button'}
+      href={href}
+      type={href ? undefined : 'button'}
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      sx={{
+        width: 28, height: 28, flex: 'none', display: 'inline-grid', placeItems: 'center', borderRadius: '8px',
+        border: 1, borderColor: 'divider', bgcolor: 'background.paper', color: 'text.secondary', cursor: 'pointer',
+        '&:hover': { color: 'text.primary', borderColor: t.borderStrong },
+        '& svg': { fontSize: 15 },
+      }}
+    >
+      {children}
+    </Box>
+  )
+}
+
+export function OpenIcon() {
+  return <NorthEastRoundedIcon />
+}
+
+// One sentence of plain language above the grid, and the three ranks that
+// sentence is about.
+export function VerdictLine({ prefix, children, ranks }: { prefix: string; children: ReactNode; ranks?: ReactNode }) {
+  return (
+    <Stack direction={{ xs: 'column', lg: 'row' }} sx={{
+      alignItems: { lg: 'center' }, justifyContent: 'space-between', gap: 1.5, py: 1.5,
+    }}>
+      <Typography sx={{ minWidth: 0 }}>
+        <Box component="span" sx={{ color: 'text.secondary' }}>{prefix} · </Box>
+        {children}
+      </Typography>
+      {ranks && <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>{ranks}</Stack>}
     </Stack>
   )
 }
