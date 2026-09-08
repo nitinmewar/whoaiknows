@@ -33,7 +33,7 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 	}
 	// free_ratings is referenced by sites, so a plain TRUNCATE fails; ignoring
 	// that error once leaked jobs between tests and cost an afternoon.
-	if _, err := d.Exec(ctx, "TRUNCATE free_ratings, jobs, users, magic_links, stripe_events CASCADE"); err != nil {
+	if _, err := d.Exec(ctx, "TRUNCATE free_ratings, jobs, users, magic_links, stripe_events, sites CASCADE"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
@@ -165,11 +165,10 @@ func TestResultPayloadAndSPAFallback(t *testing.T) {
 	if _, has := out["email"]; has {
 		t.Fatal("email must never be in the public payload")
 	}
-	// The full report keeps answers and citations.
-	st, full := c.get("/api/r/" + slug + "/full")
-	fr := full["rating"].(map[string]any)
-	if st != 200 || fr["Answers"] == nil || fr["Answers"].([]any)[0].(map[string]any)["text"] != "Acme is great" {
-		t.Fatalf("full report: %d %v", st, fr["Answers"])
+	// The full report is the paid one, so it needs a session; the gate itself
+	// is covered in TestFullReportGate.
+	if st, _ := c.get("/api/r/" + slug + "/full"); st != 401 {
+		t.Fatalf("anonymous full report: %d", st)
 	}
 	if st, _ := c.get("/api/r/nope/full"); st != 404 {
 		t.Fatalf("full 404: %d", st)

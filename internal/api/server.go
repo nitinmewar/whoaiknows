@@ -63,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/magic/verify", s.magicVerify)
 	mux.HandleFunc("POST /api/auth/password", s.authed(s.setPassword))
 	mux.HandleFunc("GET /api/me", s.authed(s.me))
+	mux.HandleFunc("POST /api/site", s.authed(s.createSite))
 	mux.HandleFunc("GET /api/r/{slug}", s.result)
 	mux.HandleFunc("GET /api/r/{slug}/full", s.full)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
@@ -196,11 +197,22 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 }
 
 // full returns the unstripped rating: answer texts, citations, judge output.
-// ponytail: no auth or plan gate yet; this is the paid report and gets gated
-// behind an account when Stripe lands (PRD step 4).
+// This is the paid report, so it needs a signed-in owner with a live plan.
 func (s *Server) full(w http.ResponseWriter, r *http.Request) {
 	row, ok := s.load(w, r)
 	if !ok {
+		return
+	}
+	u, signedIn := s.user(r)
+	switch {
+	case !signedIn:
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in to see the full report"})
+		return
+	case !strings.EqualFold(u.Email, row.Email):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this report belongs to another account"})
+		return
+	case u.PlanStatus == "none":
+		writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "subscription required"})
 		return
 	}
 	out := map[string]any{"slug": row.Slug, "domain": row.Domain, "status": row.Status, "created_at": row.CreatedAt}
