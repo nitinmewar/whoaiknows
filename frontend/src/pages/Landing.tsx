@@ -205,7 +205,7 @@ export default function Landing() {
         <FeatureRow
           eyebrow="Measure"
           title="Your score against theirs, every week"
-          body="The same fifty queries on the same engines, for you and five competitors. One line per brand, and the verdict written out in plain language above it."
+          body="The same hundred queries on the same engines, for you and five competitors. One line per brand, and the verdict written out in plain language above it."
         >
           <Card sx={{ p: 2.5 }}>
             <Chart lines={lines} labels={weeks} height={200} />
@@ -262,7 +262,7 @@ export default function Landing() {
         <Eyebrow>Pricing</Eyebrow>
         <Typography variant="h2" sx={{ mt: 1, mb: 1 }}>Track it weekly, get every fix</Typography>
         <Typography color="text.secondary" sx={{ maxWidth: '62ch', mb: 3.5 }}>
-          One plan. Fifty tracked queries, five competitors, every engine, a weekly run, and the full fix list with code you can paste.
+          One plan. One hundred tracked queries, five competitors, four engines of your choice, a weekly run, and the full fix list with code you can paste.
         </Typography>
         <Paper sx={{ p: { xs: 2.5, md: 4 }, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '2fr 1fr' }, gap: { xs: 3, md: 5 } }}>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 3 }}>

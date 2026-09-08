@@ -18,9 +18,9 @@ const (
 	maxCompetitorLen = 80
 )
 
-// A full list of 50 queries at 200 characters is bigger than the 8KB the
+// A full list of 100 queries at 200 characters is bigger than the 8KB the
 // other endpoints allow, so the list editors get a limit of their own.
-const listBodyLimit = 16 << 10
+const listBodyLimit = 32 << 10
 
 // siteFor loads the account's site or answers 404. Ownership comes from the
 // session, so a request can never name somebody else's site.
@@ -99,7 +99,7 @@ func (s *Server) putQueries(w http.ResponseWriter, r *http.Request, u db.User) {
 	list, ok := cleanList(req.Queries, db.MaxQueries, maxQueryLen)
 	if !ok {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
-			"error": "Up to 50 queries of 200 characters each.", "field": "queries"})
+			"error": "Up to 100 queries of 200 characters each.", "field": "queries"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

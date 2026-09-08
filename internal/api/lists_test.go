@@ -87,24 +87,24 @@ func TestListsRejectOverTheCapAndLeaveTheStoredListAlone(t *testing.T) {
 
 	// A full list at both caps must fit: it is bigger than the 8KB the other
 	// endpoints allow, which is why the editors have their own limit.
-	full := make([]string, 50)
+	full := make([]string, 100)
 	for i := range full {
 		// Each one distinct, or the unique index folds them and the count lies.
 		full[i] = strings.Repeat("q", 190) + fmt.Sprintf("%03d", i)
 	}
-	if st, out := c.put("/api/site/queries", map[string]any{"queries": full}, true); st != 200 || len(out["queries"].([]any)) != 50 {
-		t.Fatalf("50 queries of 200 chars must be accepted: %d %v", st, out["error"])
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": full}, true); st != 200 || len(out["queries"].([]any)) != 100 {
+		t.Fatalf("100 queries of 200 chars must be accepted: %d %v", st, out["error"])
 	}
 	if st, _ := c.put("/api/site/queries", map[string]any{"queries": []string{"best widgets", "widgets for teams"}}, true); st != 200 {
 		t.Fatalf("restore: %d", st)
 	}
 
-	tooMany := make([]string, 51)
+	tooMany := make([]string, 101)
 	for i := range tooMany {
 		tooMany[i] = "query " + strings.Repeat("x", i%7+1)
 	}
 	if st, out := c.put("/api/site/queries", map[string]any{"queries": tooMany}, true); st != 422 || out["field"] != "queries" {
-		t.Fatalf("51 queries: %d %v", st, out)
+		t.Fatalf("101 queries: %d %v", st, out)
 	}
 	if st, out := c.put("/api/site/queries", map[string]any{"queries": []string{strings.Repeat("q", 201)}}, true); st != 422 || out["field"] != "queries" {
 		t.Fatalf("201-char query: %d %v", st, out)

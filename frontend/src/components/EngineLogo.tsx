@@ -7,16 +7,13 @@ import perplexity from '../assets/engines/perplexity.svg?raw'
 import aio from '../assets/engines/aio.svg?raw'
 import claude from '../assets/engines/claude.svg?raw'
 import grok from '../assets/engines/grok.svg?raw'
-import meta from '../assets/engines/meta.svg?raw'
-import deepseek from '../assets/engines/deepseek.svg?raw'
-import copilot from '../assets/engines/copilot.svg?raw'
 
 // The vendors' own marks, from lobe-icons 1.95.0 (MIT), kept as SVG files in
 // src/assets/engines so any one can be swapped by replacing the file. The
 // monochrome marks (OpenAI, Grok) are filled with currentColor and take the
 // engine ink, which is what turns Grok's black mark white on the dark ground.
 // The colour marks keep their vendor's gradients.
-const raw: Record<string, string> = { chatgpt, gemini, perplexity, aio, claude, grok, meta, deepseek, copilot }
+const raw: Record<string, string> = { chatgpt, gemini, perplexity, aio, claude, grok }
 
 // Each file ships with its own size and a <title>. Both go, once, at module
 // load: the wrapper controls the size, and a mark must not tooltip its name.
@@ -37,9 +34,6 @@ const ink: Record<string, [string, string]> = {
   aio: ['#366dc8', '#4285f4'],
   claude: ['#a55a42', '#d97757'],
   grok: ['#111113', '#f4f4f5'],
-  meta: ['#764ef5', '#865fff'],
-  deepseek: ['#4762ea', '#516efe'],
-  copilot: ['#0470cb', '#0588f7'],
 }
 
 export function useEngineInk(engine: string): string | undefined {
@@ -78,6 +72,8 @@ export function EngineName({ engine, size = 18, bold }: { engine: string; size?:
   )
 }
 
-// Every engine the interface knows how to draw. Which of these a run actually
-// queries is decided by the backend's engine list, not by this array.
-export const engineOrder = ['chatgpt', 'gemini', 'perplexity', 'aio', 'claude', 'grok', 'meta', 'deepseek', 'copilot']
+// Every engine we can measure honestly: each answers through its own native
+// web search, so what we score is what the product tells real users. Meta AI,
+// DeepSeek and Copilot are absent because they cannot be reached that way.
+// Which four of these a run queries is the backend's engine list.
+export const engineOrder = ['chatgpt', 'gemini', 'perplexity', 'aio', 'claude', 'grok']
