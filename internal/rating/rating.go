@@ -216,7 +216,9 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 			}
 			comps = append(comps, c.Name)
 		}
-		arts, wErr = d.LLM.WriteArtifacts(ctx, r.Profile, pages, r.Queries, comps, r.Profile.Facts)
+		// The FAQ answers the queries we lose first: those are the ones a
+		// citable passage can win back.
+		arts, wErr = d.LLM.WriteArtifacts(ctx, r.Profile, pages, losingFirst(r.Queries, r.Diagnoses), comps, r.Profile.Facts)
 	}()
 	wg.Wait()
 	r.CostUSD += analysis.CostUSD + arts.CostUSD
@@ -412,5 +414,30 @@ func sources(as []engine.Answer, m *match.Matcher) []Source {
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Count > out[j].Count || out[i].Count == out[j].Count && out[i].Host < out[j].Host
 	})
+	return out
+}
+
+// losingFirst orders the tracked queries so the ones at least one engine
+// answered without naming us come first, in diagnosis order, then the rest
+// in their own order. Nothing is added or dropped.
+func losingFirst(queries []string, diagnoses []Diagnosis) []string {
+	tracked := map[string]bool{}
+	for _, q := range queries {
+		tracked[q] = true
+	}
+	out := make([]string, 0, len(queries))
+	seen := map[string]bool{}
+	for _, d := range diagnoses {
+		if tracked[d.Query] && !seen[d.Query] {
+			seen[d.Query] = true
+			out = append(out, d.Query)
+		}
+	}
+	for _, q := range queries {
+		if !seen[q] {
+			seen[q] = true
+			out = append(out, q)
+		}
+	}
 	return out
 }
