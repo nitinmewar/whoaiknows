@@ -29,3 +29,7 @@ Read `PRD.md` and the step spec in `spec/` before changing anything.
 - Fix gains are computed, never estimated by the LLM: mutate a copy of the score inputs and recompute (`rating.gain`). The LLM only writes copy for Go-built candidates and every LLM field has a Go fallback.
 - The judge model lists unverifiable statements as wrong claims no matter how the prompt is worded; the structural fix is a per-claim kind label plus `llm.unverifiedRe`. Prefer enumerated labels over negative instructions.
 - Motion `whileInView` reveals leave sections invisible in full-page screenshots and add nothing here; keep motion to the score ring.
+- Never gate content on an animation: a block that starts at `opacity: 0` and waits for JS stays invisible whenever a frame does not land (throttled tab, screenshot, thumbnail). Content is readable at rest; motion is additive.
+- A `motion.*` element wrapped in a MUI component (`Stack component={motion.span}`) loses its animation props and is invisible to `AnimatePresence`, which then never unmounts exited children. Animated children are bare motion elements.
+- MUI `sx` multiplies unitless `borderRadius` by the 8px shape unit, so `borderRadius: 3` is 24px. Radii are written as pixel strings.
+- The dev backend is a compiled binary. After a Go change, `go build` and restart `geo serve`, or the browser keeps talking to the old code while tests pass against the new.

@@ -1,64 +1,143 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded'
-import ShowChartRoundedIcon from '@mui/icons-material/ShowChartRounded'
-import BarChartRoundedIcon from '@mui/icons-material/BarChartRounded'
-import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
+import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
 import { useApp } from '../AppLayout'
-import Chart, { Donut, Legend, type Line } from '../components/Chart'
-import { EngineLogo } from '../components/EngineLogo'
+import { Donut } from '../components/Chart'
+import { EngineLogo, EngineName } from '../components/EngineLogo'
 import {
   BrandMark, BrandRow, Card, CardHead, FilterChip, IconButtonSquare, MetricCell, MetricTabs, OpenIcon,
   RankBadge, Tag, VerdictLine, tabular,
 } from '../components/ui'
-import { seriesColor, useTokens } from '../theme'
-import { brands, fixes, metrics, previewDomain, sourceTypes, sources, weeks, type MetricKey } from '../preview'
+import { ApiError, band, categoryLabel, createSite, getRating, sourceTypeLabel, type Rating, type RatingRow } from '../api'
+import { seriesColor, useTokens, type Tone } from '../theme'
+import { bandTone } from '../components/ResultView'
 
-const engines = ['chatgpt', 'gemini', 'perplexity', 'aio']
+const sourceTone: Record<string, Tone> = {
+  review_site: 'orange', listicle: 'orange', news: 'orange', forum: 'blue', competitor: 'violet', docs: 'green', directory: 'grey', other: 'grey',
+}
+const categoryTone: Record<string, Tone> = { technical: 'grey', entity: 'grey', content: 'orange', presence: 'blue', accuracy: 'red' }
 
-const last = (a: number[]) => a[a.length - 1]
-const change = (a: number[]) => last(a) - a[a.length - 2]
+const when = (iso?: string) =>
+  iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+
+// Claiming attaches the free rating to the account and seeds queries and
+// competitors from it. The server checks the email matches; the button only
+// appears when it already told us the rating is on offer.
+function ClaimCard({ slug, domain, onClaimed }: { slug: string; domain: string; onClaimed: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  async function claim() {
+    setBusy(true)
+    setErr(null)
+    try {
+      await createSite({ slug })
+      await onClaimed()
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : 'Could not claim the rating. Try again.')
+      setBusy(false)
+    }
+  }
+  return (
+    <Card sx={{ p: 3, maxWidth: 560 }}>
+      <Typography variant="h3" component="h1">Your rating for {domain} is ready</Typography>
+      <Typography color="text.secondary" sx={{ mt: 1 }}>
+        Attach it to this account to see the score, the competitors that beat you, the sources engines read, and the fixes.
+        We copy its queries and competitors in so tracking starts from work already done.
+      </Typography>
+      {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
+      <Stack direction="row" sx={{ gap: 1, mt: 2.5 }}>
+        <Button variant="contained" onClick={claim} disabled={busy}>{busy ? 'Attaching' : `Use ${domain}`}</Button>
+        <Button component={RouterLink} to={`/r/${slug}`} variant="outlined">See the public page</Button>
+      </Stack>
+    </Card>
+  )
+}
+
+function Empty({ title, body, cta, to }: { title: string; body: string; cta: string; to: string }) {
+  return (
+    <Card sx={{ p: 3, maxWidth: 560 }}>
+      <Typography variant="h3" component="h1">{title}</Typography>
+      <Typography color="text.secondary" sx={{ mt: 1 }}>{body}</Typography>
+      <Button component={RouterLink} to={to} variant="contained" sx={{ mt: 2.5 }}>{cta}</Button>
+    </Card>
+  )
+}
 
 export default function Overview() {
-  const { me } = useApp()
-  const t = useTokens()
-  const [metric, setMetric] = useState<MetricKey>('score')
-  const [shape, setShape] = useState<'line' | 'bar'>('line')
+  const { me, reload } = useApp()
+  const slug = me.site?.slug ?? ''
+  const [row, setRow] = useState<RatingRow | null>(null)
+  const [err, setErr] = useState<string | null>(null)
 
-  const suffix = metrics.find((m) => m.key === metric)?.suffix ?? ''
-  const lines: Line[] = brands.map((b) => ({ name: b.name, index: b.index, own: b.own, values: b[metric] }))
-  const ranked = [...brands].sort((a, b) => last(b.score) - last(a.score))
-  const you = brands.find((b) => b.own)!
-  const rankOf = (key: 'score' | 'visibility' | 'position') =>
-    [...brands].sort((a, b) => last(b[key]) - last(a[key])).findIndex((b) => b.own) + 1
+  useEffect(() => {
+    if (!slug) return
+    let cancelled = false
+    getRating(slug)
+      .then((r) => { if (!cancelled) setRow(r) })
+      .catch(() => { if (!cancelled) setErr('Could not load your rating. Try again in a moment.') })
+    return () => { cancelled = true }
+  }, [slug])
+
+  if (!me.site) {
+    return me.claimable
+      ? <ClaimCard slug={me.claimable.slug} domain={me.claimable.domain} onClaimed={reload} />
+      : <Empty title="No site yet" body="Run a free rating for your domain with this email address and it will appear here to attach." cta="Rate my site" to="/" />
+  }
+  if (!slug) {
+    return <Empty title={`No run yet for ${me.site.domain}`} body="Weekly tracking has not run for this site. Run a free rating to get the first scores." cta="Rate my site" to="/" />
+  }
+  if (err) return <Alert severity="error">{err}</Alert>
+  if (!row) return <Skeleton variant="rounded" height={520} />
+  if (row.status !== 'done' || !row.rating) {
+    return <Empty title={`The rating for ${row.domain} is not finished`} body="It usually takes about two minutes. Check the public page for progress." cta="Open the rating" to={`/r/${slug}`} />
+  }
+  return <Dashboard r={row.rating} slug={slug} ranAt={row.created_at} />
+}
+
+function Dashboard({ r, slug, ranAt }: { r: Rating; slug: string; ranAt?: string }) {
+  const t = useTokens()
+  const [metric, setMetric] = useState<'score' | 'visibility'>('score')
+  const b = band(r.Overall.Score)
+  const engines = r.PerEngine.filter((e) => e.Attempted > 0)
+
+  const sov = [...(r.ShareOfVoice ?? [])].sort((a, c) => c.Total - a.Total)
+  const sovTotal = sov.reduce((a, x) => a + x.Total, 0) || 1
+  const ownRank = sov.findIndex((x) => x.Own) + 1
+
+  const sources = r.Sources ?? []
+  const byType = new Map<string, number>()
+  for (const s of sources) byType.set(s.Own ? 'yours' : s.Type || 'other', (byType.get(s.Own ? 'yours' : s.Type || 'other') ?? 0) + s.Count)
+  const typeTotal = [...byType.values()].reduce((a, v) => a + v, 0) || 1
+  const types = [...byType.entries()].sort((a, c) => c[1] - a[1]).map(([type, n]) => ({
+    type, n, pct: Math.round((100 * n) / typeTotal),
+    label: type === 'yours' ? 'Yours' : sourceTypeLabel[type] ?? type,
+    tone: (type === 'yours' ? 'green' : sourceTone[type] ?? 'grey') as Tone,
+  }))
+  const ownCites = sources.filter((s) => s.Own).reduce((a, s) => a + s.Count, 0)
+
+  const fixes = (r.Fixes ?? []).slice(0, 3)
+  const full = `/r/${slug}/full`
 
   return (
     <Stack sx={{ gap: 1 }}>
-      <Alert
-        severity="info"
-        action={<Button component={RouterLink} to="/#pricing" size="small" variant="contained" sx={{ whiteSpace: 'nowrap', flex: 'none' }}>Start tracking</Button>}
-      >
-        <strong>Example data.</strong> Weekly tracking is not running on {me.site?.domain ?? 'your site'} yet, so this dashboard shows a
-        worked example for {previewDomain}. None of these figures are yours.
-      </Alert>
-
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1.5, minHeight: 44, flexWrap: 'wrap' }}>
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-          <FilterChip icon={<BrandMark name={previewDomain} index={0} size={16} />}>{previewDomain}</FilterChip>
-          <FilterChip icon={<CalendarTodayRoundedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />}>Last 8 weeks</FilterChip>
+          <FilterChip icon={<BrandMark name={r.Domain} index={0} size={16} />}>{r.Domain}</FilterChip>
+          <FilterChip icon={<CalendarTodayRoundedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />}>Run 1 · {when(ranAt)}</FilterChip>
           <FilterChip icon={
             <Stack direction="row" sx={{ '& > *': { mr: '-3px' } }}>
-              {engines.map((e) => <EngineLogo key={e} engine={e} size={15} />)}
+              {engines.map((e) => <EngineLogo key={e.Engine} engine={e.Engine} size={15} />)}
             </Stack>
           }>
-            All engines
+            {engines.length} engines
           </FilterChip>
         </Stack>
         <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
-          <IconButtonSquare label="How these metrics are defined"><HelpOutlineRoundedIcon /></IconButtonSquare>
-          <Button variant="outlined" size="small" startIcon={<FileDownloadOutlinedIcon />} disabled>Export</Button>
+          <IconButtonSquare label="How the score works" href="/#how"><HelpOutlineRoundedIcon /></IconButtonSquare>
+          <Button component={RouterLink} to={full} variant="outlined" size="small" startIcon={<OpenInNewRoundedIcon />}>Full report</Button>
         </Stack>
       </Stack>
 
@@ -66,159 +145,157 @@ export default function Overview() {
         prefix="Overview"
         ranks={
           <>
-            <RankBadge label="Score" rank={rankOf('score')} of={brands.length} up={change(you.score) > 0} />
-            <RankBadge label="Visibility" rank={rankOf('visibility')} of={brands.length} up={change(you.visibility) > 0} />
-            <RankBadge label="Position" rank={rankOf('position')} of={brands.length} up={change(you.position) > 0} />
+            <RankBadge label="Score" rank={r.Overall.Score} of={100} />
+            {ownRank > 0 && <RankBadge label="Share of voice" rank={ownRank} of={sov.length} />}
+            <Tag tone={bandTone[b.color]}>{b.label}</Tag>
           </>
         }
       >
-        Score up {change(you.score)} points this week, the fourth rise in a row, but still {last(ranked[0].score) - last(you.score)} behind River City Bicycles.
+        {r.Headline || `Named in ${r.Overall.Mentioned} of ${r.Overall.Attempted} answers across ${engines.length} engines.`}
       </VerdictLine>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 1.5 }}>
         <Card sx={{ gridColumn: { lg: 'span 7' }, p: 2.5 }}>
           <CardHead
-            tabs={
-              <MetricTabs
-                value={metric}
-                onChange={setMetric}
-                options={metrics.map((m) => ({ value: m.key, label: m.label }))}
-              />
-            }
-            action={
-              <MetricTabs
-                value={shape}
-                onChange={setShape}
-                size="sm"
-                options={[
-                  { value: 'line', title: 'Line', icon: <ShowChartRoundedIcon sx={{ fontSize: 14 }} /> },
-                  { value: 'bar', title: 'Latest run', icon: <BarChartRoundedIcon sx={{ fontSize: 14 }} /> },
-                ]}
-              />
-            }
+            tabs={<MetricTabs value={metric} onChange={setMetric} options={[{ value: 'score', label: 'Score' }, { value: 'visibility', label: 'Visibility' }]} />}
+            action={<Typography variant="caption" color="text.secondary">By engine, this run</Typography>}
           />
-          {shape === 'line' ? (
-            <Chart lines={lines} labels={weeks} suffix={suffix} />
-          ) : (
-            <Stack sx={{ gap: 1.5, py: 1.5 }}>
-              {ranked.map((b) => (
-                <Stack key={b.name} direction="row" sx={{ alignItems: 'center', gap: 1.5 }}>
-                  <Typography variant="body2" noWrap sx={{ width: 170, flex: 'none', fontWeight: b.own ? 600 : 400 }}>{b.name}</Typography>
+          <Stack sx={{ gap: 1.5, py: 1 }}>
+            {engines.map((e) => {
+              const v = metric === 'score' ? e.Score : Math.round((100 * e.Mentioned) / e.Attempted)
+              return (
+                <Stack key={e.Engine} direction="row" sx={{ alignItems: 'center', gap: 1.5 }}>
+                  <Box sx={{ width: 150, flex: 'none', fontSize: 13, fontWeight: 600 }}><EngineName engine={e.Engine} size={16} /></Box>
                   <Box sx={{ flex: 1, height: 12, bgcolor: t.sunken, borderRadius: 0.5, overflow: 'hidden' }}>
-                    <Box sx={{ width: `${last(b[metric])}%`, height: 1, bgcolor: seriesColor(t.dark, b.index), borderRadius: 0.5 }} />
+                    <Box sx={{ width: `${v}%`, height: 1, bgcolor: `${band(e.Score).color}.main`, borderRadius: 0.5, transition: 'width 500ms' }} />
                   </Box>
-                  <Typography variant="body2" sx={{ width: 44, textAlign: 'right', fontWeight: 600, ...tabular }}>{last(b[metric])}{suffix}</Typography>
+                  <Typography variant="body2" sx={{ width: 56, textAlign: 'right', fontWeight: 600, ...tabular }}>
+                    {metric === 'score' ? v : `${e.Mentioned}/${e.Attempted}`}
+                  </Typography>
                 </Stack>
-              ))}
-            </Stack>
-          )}
-          {shape === 'line' && <Legend lines={lines} />}
+              )
+            })}
+          </Stack>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+            A trend line appears once there is a second run to compare against.
+          </Typography>
         </Card>
 
         <Card sx={{ gridColumn: { lg: 'span 5' } }}>
-          <CardHead title="Competitors" sub="Same queries, same engines" action={<IconButtonSquare label="Open competitors"><OpenIcon /></IconButtonSquare>} />
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell sx={{ width: 28 }}>#</TableCell>
-                <TableCell sx={{ width: '100%' }}>Brand</TableCell>
-                <TableCell align="right">Score</TableCell>
-                <TableCell align="right">Visibility</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {ranked.map((b, i) => (
-                <TableRow key={b.name} sx={b.own ? { bgcolor: t.sunken } : undefined}>
-                  <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                  <TableCell sx={{ fontWeight: b.own ? 600 : 400, maxWidth: 0 }}>
-                    <BrandRow name={b.name} index={b.index} />
-                  </TableCell>
-                  <TableCell align="right">
-                    <MetricCell kind="dot" color={seriesColor(t.dark, b.index)} value={last(b.score)} delta={change(b.score)} />
-                  </TableCell>
-                  <TableCell align="right" sx={tabular}>{last(b.visibility)}%</TableCell>
+          <CardHead title="Share of voice" sub="Answers that name each brand, across every engine" action={<IconButtonSquare label="Open in the full report" href={`${full}#competitors`}><OpenIcon /></IconButtonSquare>} />
+          {sov.length ? (
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ width: 28 }}>#</TableCell>
+                  <TableCell sx={{ width: '100%' }}>Brand</TableCell>
+                  <TableCell align="right">Answers</TableCell>
+                  <TableCell align="right">Share</TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHead>
+              <TableBody>
+                {sov.slice(0, 6).map((row, i) => (
+                  <TableRow key={row.Brand} sx={row.Own ? { bgcolor: t.sunken } : undefined}>
+                    <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
+                    <TableCell sx={{ fontWeight: row.Own ? 600 : 400, maxWidth: 0 }}>
+                      <BrandRow name={row.Brand} index={row.Own ? 0 : i + 1} suffix={row.Own ? <Tag tone="green">you</Tag> : undefined} />
+                    </TableCell>
+                    <TableCell align="right">
+                      <MetricCell kind="dot" color={seriesColor(t.dark, row.Own ? 0 : i + 1)} value={row.Total} />
+                    </TableCell>
+                    <TableCell align="right" sx={tabular}>{Math.round((100 * row.Total) / sovTotal)}%</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <Typography color="text.secondary">No brands were named in these answers.</Typography>
+          )}
         </Card>
 
         <Card sx={{ gridColumn: { lg: 'span 7' } }}>
-          <CardHead title="Where engines get their answers" sub="Cited when answering your tracked queries" action={<IconButtonSquare label="Open sources"><OpenIcon /></IconButtonSquare>} />
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell sx={{ width: 28 }}>#</TableCell>
-                <TableCell>Domain</TableCell>
-                <TableCell>Type</TableCell>
-                <TableCell align="right">Used</TableCell>
-                <TableCell align="right">Of citations</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {sources.map((s, i) => (
-                <TableRow key={s.host} sx={s.own ? { bgcolor: t.sunken } : undefined}>
-                  <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                  <TableCell sx={{ fontWeight: s.own ? 600 : 400, width: '100%', maxWidth: 0 }}>
-                    <BrandRow name={s.host} index={s.own ? 0 : i + 3} />
-                  </TableCell>
-                  <TableCell><Tag tone={s.tone}>{s.type}</Tag></TableCell>
-                  <TableCell align="right" sx={tabular}>{s.used}%</TableCell>
-                  <TableCell align="right" sx={tabular}>{s.cited}%</TableCell>
+          <CardHead title="Where engines get their answers" sub="Every site cited, most cited first" action={<IconButtonSquare label="Open in the full report" href={`${full}#sources`}><OpenIcon /></IconButtonSquare>} />
+          {sources.length ? (
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ width: 28 }}>#</TableCell>
+                  <TableCell sx={{ width: '100%' }}>Domain</TableCell>
+                  <TableCell>Type</TableCell>
+                  <TableCell align="right">Cited</TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHead>
+              <TableBody>
+                {sources.slice(0, 6).map((s, i) => (
+                  <TableRow key={s.Host} sx={s.Own ? { bgcolor: t.sunken } : undefined}>
+                    <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
+                    <TableCell sx={{ fontWeight: s.Own ? 600 : 400, maxWidth: 0 }}><BrandRow name={s.Host} index={s.Own ? 0 : i + 3} /></TableCell>
+                    <TableCell><Tag tone={s.Own ? 'green' : sourceTone[s.Type] ?? 'grey'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
+                    <TableCell align="right" sx={tabular}>{s.Count}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <Typography color="text.secondary">No sources were cited.</Typography>
+          )}
         </Card>
 
         <Card sx={{ gridColumn: { lg: 'span 5' } }}>
           <CardHead title="Sources by type" sub="What kind of page engines read about your category" />
-          <Stack direction="row" sx={{ alignItems: 'center', gap: 2.5, mt: 1 }}>
-            <Donut
-              parts={sourceTypes.map((s) => ({ label: s.label, value: s.value, color: t.tag[s.tone][1] }))}
-              centre="11%"
-              note="cite you"
-              size={140}
-            />
-            <Stack sx={{ gap: 1, flex: 1, minWidth: 0 }}>
-              {sourceTypes.map((s) => (
-                <Stack key={s.label} direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
-                    <Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: t.tag[s.tone][1], flex: 'none' }} />
-                    <Typography variant="body2" noWrap>{s.label}</Typography>
+          {types.length ? (
+            <Stack direction="row" sx={{ alignItems: 'center', gap: 2.5, mt: 1 }}>
+              <Donut
+                parts={types.map((x) => ({ label: x.label, value: x.n, color: t.tag[x.tone][1] }))}
+                centre={`${Math.round((100 * ownCites) / typeTotal)}%`}
+                note="cite you"
+                size={140}
+              />
+              <Stack sx={{ gap: 1, flex: 1, minWidth: 0 }}>
+                {types.map((x) => (
+                  <Stack key={x.type} direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+                      <Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: t.tag[x.tone][1], flex: 'none' }} />
+                      <Typography variant="body2" noWrap>{x.label}</Typography>
+                    </Stack>
+                    <Typography variant="body2" sx={{ fontWeight: 600, ...tabular }}>{x.pct}%</Typography>
                   </Stack>
-                  <Typography variant="body2" sx={{ fontWeight: 600, ...tabular }}>{s.value}%</Typography>
-                </Stack>
-              ))}
+                ))}
+              </Stack>
             </Stack>
-          </Stack>
+          ) : (
+            <Typography color="text.secondary">No sources were cited.</Typography>
+          )}
         </Card>
 
         <Card sx={{ gridColumn: { lg: 'span 12' } }}>
           <CardHead
             title="Fixes, ranked by expected gain"
-            sub="Each gain is the score recomputed with that fix applied, so the order is the order to work in"
-            action={<Button size="small" variant="text" disabled>All fixes</Button>}
+            sub="Each gain is your score recomputed with that fix applied, so the order is the order to work in"
+            action={<Button component={RouterLink} to={`${full}#fixes`} size="small" variant="text">All fixes and paste-ready code</Button>}
           />
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5 }}>
-            {fixes.map((f) => (
-              <Stack key={f.title} sx={{ gap: 1, p: 1.75, border: 1, borderColor: 'divider', borderRadius: '10px' }}>
-                <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                  <Tag tone={f.tone}>{f.category}</Tag>
-                  <Typography variant="body2" sx={{ fontWeight: 600, color: 'success.main', ...tabular }}>+{f.gain} pts</Typography>
+          {fixes.length ? (
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: `repeat(${fixes.length}, minmax(0, 1fr))` }, gap: 1.5 }}>
+              {fixes.map((f) => (
+                <Stack key={f.ID} sx={{ gap: 1, p: 1.75, border: 1, borderColor: 'divider', borderRadius: '10px' }}>
+                  <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                    <Tag tone={categoryTone[f.Category] ?? 'grey'}>{categoryLabel[f.Category] ?? f.Category}</Tag>
+                    <Typography variant="body2" sx={{ fontWeight: 600, color: 'success.main', ...tabular }}>+{f.EstGain || 0} pts</Typography>
+                  </Stack>
+                  <Typography sx={{ fontWeight: 600, lineHeight: 1.35 }}>{f.Title}</Typography>
+                  {f.Queries?.length ? (
+                    <Typography variant="body2" color="text.secondary">
+                      Affects {f.Queries.length} {f.Queries.length === 1 ? 'query' : 'queries'}. Detail and code are in the full report.
+                    </Typography>
+                  ) : null}
                 </Stack>
-                <Typography sx={{ fontWeight: 600, lineHeight: 1.35 }}>{f.title}</Typography>
-                <Typography variant="body2" color="text.secondary">{f.detail}</Typography>
-              </Stack>
-            ))}
-          </Box>
+              ))}
+            </Box>
+          ) : (
+            <Typography color="text.secondary">Nothing obvious to fix. Track weekly to keep it that way.</Typography>
+          )}
         </Card>
       </Box>
-
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        Signed in as {me.user.email}.{' '}
-        {me.claimable && <>Your rating for {me.claimable.domain} is ready: <RouterLink to={`/r/${me.claimable.slug}`}>open it</RouterLink>.</>}
-      </Typography>
     </Stack>
   )
 }
