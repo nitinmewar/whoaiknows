@@ -1,0 +1,61 @@
+# GEO Engine
+
+Shows a business whether AI engines (ChatGPT, Gemini, Perplexity, Google AI
+Overviews) recommend it for the questions its customers ask, and what to fix.
+Spec: `PRD.md`, per-step specs in `spec/`.
+
+## Run locally
+
+```sh
+docker compose up -d                      # Postgres on :5433
+(cd frontend && npm install)              # once
+export OPENROUTER_API_KEY=...             # all LLM and engine calls
+export SERPER_API_KEY=...                 # optional; Google AI Overviews
+make run                                  # builds the React app, then http://localhost:8080
+```
+
+Frontend dev loop: `make dev` starts Vite on :5173 and proxies `/api` to the Go server on :8090
+(`PORT=8090 make run` in another shell). The Go binary embeds `internal/api/dist`, so
+`make frontend` must run before `go build` or `go test`.
+
+CLI (no database needed):
+
+```sh
+go build -o geo ./cmd/geo
+./geo crawl example.com                   # profile + AI-readiness signals
+./geo query -engine chatgpt "best crm for small teams"
+./geo rate example.com                    # full free rating, prints score, cost, fixes
+```
+
+Record real API calls once, replay them for free: `GEO_FIXTURES=testdata/fixtures GEO_RECORD=1 ./geo rate example.com`,
+then drop `GEO_RECORD` (and the key) to replay.
+
+## Env
+
+| var | default | purpose |
+|---|---|---|
+| `OPENROUTER_API_KEY` | | required for ratings |
+| `SERPER_API_KEY` | | Google AI Overviews; missing = engine reported as n/a |
+| `GEO_JUDGE_MODEL` | `openai/gpt-5.4-mini` | profile, queries, judging |
+| `GEO_MODEL_CHATGPT` etc. | see `internal/engine` | per-engine model slugs |
+| `GEO_ENGINES` | `chatgpt,gemini,perplexity,aio` | add `claude` to enable it |
+| `DATABASE_URL` | | Postgres DSN for `serve` |
+| `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 100 | free-rating limits |
+| `GEO_HASH_SALT` | | salt for IP hashing (set in prod) |
+| `GEO_TRUST_PROXY`, `GEO_SECURE` | | set to `1` behind Cloud Run |
+
+## What a rating produces
+
+Score and per-engine breakdown, a one-sentence verdict, per-query diagnoses, fixes
+ranked by computed score gain, paste-ready artifacts (Organization JSON-LD,
+llms.txt, entity page, FAQ page with FAQPage JSON-LD, comparison outline), wrong
+claims with corrections, share of voice per engine, and typed cited sources with a
+suggested move. See `spec/02-report.md`.
+
+## Stack
+
+Go API + worker in one binary, PostgreSQL job queue, React 19 + Material UI + Motion (Vite) served from the same binary.
+
+## Tests
+
+`make test`. Database tests skip when Postgres is not reachable.

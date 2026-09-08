@@ -1,0 +1,6 @@
+/geo
+.env
+internal/api/dist/*
+!internal/api/dist/.gitkeep
+frontend/node_modules
+.gstack/
