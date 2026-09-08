@@ -204,10 +204,23 @@ func (s *Server) setPassword(w http.ResponseWriter, r *http.Request, u db.User) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// me is what the SPA loads on boot to decide what to render.
+// me is what the SPA loads on boot to decide what to render: who you are, what
+// you track, and whether a finished free rating is waiting to be claimed.
 func (s *Server) me(w http.ResponseWriter, r *http.Request, u db.User) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	out := map[string]any{"user": userView(u), "site": nil, "claimable": nil}
+	if site, err := s.DB.SiteByUser(ctx, u.ID); err == nil {
+		out["site"] = siteView(site)
+	} else if !errors.Is(err, db.ErrNotFound) {
+		log.Printf("me site: %v", err)
+	} else if row, err := s.DB.ClaimableRating(ctx, u.Email); err == nil {
+		out["claimable"] = map[string]any{"slug": row.Slug, "domain": row.Domain}
+	} else if !errors.Is(err, db.ErrNotFound) {
+		log.Printf("me claimable: %v", err)
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"user": userView(u)})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func userView(u db.User) map[string]any {
