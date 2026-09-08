@@ -56,8 +56,11 @@ func TestFixCandidatesHaveGainAndEvidence(t *testing.T) {
 	if _, ok := byCat["technical/jsonld_org"]; !ok {
 		t.Fatalf("missing jsonld fix: %+v", fixes)
 	}
-	if f, ok := byCat["technical/llms_txt"]; !ok || f.EstGain < 3 || f.EstGain > 5 {
-		t.Fatalf("llms.txt gain should be ~4 points (15%% x 1/4): %+v", f)
+	if _, ok := byCat["technical/llms_txt"]; ok {
+		t.Fatal("llms.txt must not be a fix: it carries no weight")
+	}
+	if f := byCat["technical/jsonld_org"]; f.EstGain != 2 {
+		t.Fatalf("jsonld gain should be 2 points (2/15 of 15%%): %+v", f)
 	}
 	pres, ok := byCat["presence/"]
 	if !ok || pres.Sources[0] != "reviews.example" || len(pres.Queries) != 3 || pres.EstGain < 20 {

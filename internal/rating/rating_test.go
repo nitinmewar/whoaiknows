@@ -96,9 +96,9 @@ func TestRun(t *testing.T) {
 		t.Fatalf("profile=%+v queries=%d answers=%d", r.Profile, len(r.Queries), len(r.Answers))
 	}
 	// chatgpt: 3 mentioned at position 2, partial. perplexity: 3 not mentioned. aio: 3 missing.
-	// mr = 3/6 = 0.5, pos = 0.75, acc = 0.5, signals: entity page only (about) = 0.25
-	// 100*(0.25 + 0.15 + 0.075 + 0.0375) = 51.25 -> 51
-	if r.Overall.Score != 51 || r.Overall.Unreliable {
+	// mr = 3/6 = 0.5, pos = 0.75, acc = 0.5, signals: entity page only (about) = 2/15
+	// 100*(0.25 + 0.15 + 0.075 + 0.02) = 49.5 -> 50
+	if r.Overall.Score != 50 || r.Overall.Unreliable {
 		t.Fatalf("overall %+v", r.Overall)
 	}
 	pe := map[string]int{}
