@@ -14,12 +14,14 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/mail"
+	netmail "net/mail"
 	"strings"
+	"sync"
 	"time"
 
 	"geo/internal/crawl"
 	"geo/internal/db"
+	"geo/internal/mail"
 	"geo/internal/rating"
 )
 
@@ -28,15 +30,37 @@ var dist embed.FS
 
 type Server struct {
 	DB         *db.DB
+	Mail       *mail.Mailer
 	Limits     db.Limits
 	HashSalt   string
-	TrustProxy bool // Cloud Run: take client IP from X-Forwarded-For
-	Secure     bool // set Secure cookies (prod)
+	BaseURL    string // absolute, for links in email
+	TrustProxy bool   // take the client IP from X-Forwarded-For
+	Secure     bool   // set Secure cookies (prod)
+
+	once                                               sync.Once
+	loginIP, loginEmail, signupIP, magicEmail, magicIP *limiter
+}
+
+// initLimits runs from Handler, so a Server built in a test needs no extra setup.
+func (s *Server) initLimits() {
+	s.once.Do(func() {
+		s.loginIP = newLimiter(20, 15*time.Minute)
+		s.loginEmail = newLimiter(5, 15*time.Minute)
+		s.signupIP = newLimiter(5, time.Hour)
+		s.magicEmail = newLimiter(3, 15*time.Minute)
+		s.magicIP = newLimiter(10, time.Hour)
+	})
 }
 
 func (s *Server) Handler() http.Handler {
+	s.initLimits()
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/rate", s.rate)
+	mux.HandleFunc("POST /api/auth/signup", s.signup)
+	mux.HandleFunc("POST /api/auth/login", s.login)
+	mux.HandleFunc("POST /api/auth/logout", s.logout)
+	mux.HandleFunc("POST /api/auth/password", s.authed(s.setPassword))
+	mux.HandleFunc("GET /api/me", s.authed(s.me))
 	mux.HandleFunc("GET /api/r/{slug}", s.result)
 	mux.HandleFunc("GET /api/r/{slug}/full", s.full)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
@@ -96,7 +120,9 @@ func (s *Server) csrf(next http.Handler) http.Handler {
 			token = randHex(16)
 			http.SetCookie(w, &http.Cookie{Name: "csrf", Value: token, Path: "/", Secure: s.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 86400})
 		}
-		if r.Method == http.MethodPost && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(token)) != 1 {
+		// Every state-changing method, not just POST: PUT arrives with the editors.
+		unsafe := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
+		if unsafe && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(token)) != 1 {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid form token, please reload and try again"})
 			return
 		}
@@ -215,7 +241,7 @@ func validEmail(s string) (string, bool) {
 	if len(s) > 254 || len(s) < 6 {
 		return "", false
 	}
-	a, err := mail.ParseAddress(s)
+	a, err := netmail.ParseAddress(s)
 	if err != nil || a.Address != s {
 		return "", false
 	}

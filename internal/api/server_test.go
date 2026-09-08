@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -42,13 +44,20 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 }
 
 type client struct {
-	t   *testing.T
-	url string
-	tok string
+	t    *testing.T
+	url  string
+	tok  string
+	http *http.Client
+	jar  []*http.Cookie
 }
 
 func newClient(t *testing.T, srv *httptest.Server) *client {
-	res, err := http.Get(srv.URL + "/healthz")
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := hc.Get(srv.URL + "/healthz")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,34 +67,43 @@ func newClient(t *testing.T, srv *httptest.Server) *client {
 	if res.Header.Get("Content-Security-Policy") == "" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal("security headers missing")
 	}
-	return &client{t, srv.URL, res.Cookies()[0].Value}
+	u, _ := url.Parse(srv.URL)
+	return &client{t: t, url: srv.URL, tok: res.Cookies()[0].Value, http: hc, jar: jar.Cookies(u)}
+}
+
+func (c *client) do(req *http.Request) (int, map[string]any) {
+	res, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	u, _ := url.Parse(c.url)
+	c.jar = c.http.Jar.Cookies(u)
+	// Cookies with MaxAge<0 are dropped by the jar, but the response still
+	// carries them; tests assert on flags, so record what was actually sent.
+	for _, ck := range res.Cookies() {
+		if ck.MaxAge >= 0 {
+			c.jar = append(c.jar, ck)
+		}
+	}
+	var out map[string]any
+	json.NewDecoder(res.Body).Decode(&out)
+	return res.StatusCode, out
 }
 
 func (c *client) post(path string, body any, withToken bool) (int, map[string]any) {
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequest("POST", c.url+path, bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: "csrf", Value: c.tok})
 	if withToken {
 		req.Header.Set("X-CSRF-Token", c.tok)
 	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		c.t.Fatal(err)
-	}
-	var out map[string]any
-	json.NewDecoder(res.Body).Decode(&out)
-	return res.StatusCode, out
+	return c.do(req)
 }
 
 func (c *client) get(path string) (int, map[string]any) {
-	res, err := http.Get(c.url + path)
-	if err != nil {
-		c.t.Fatal(err)
-	}
-	var out map[string]any
-	json.NewDecoder(res.Body).Decode(&out)
-	return res.StatusCode, out
+	req, _ := http.NewRequest("GET", c.url+path, nil)
+	return c.do(req)
 }
 
 func TestRateFlow(t *testing.T) {
