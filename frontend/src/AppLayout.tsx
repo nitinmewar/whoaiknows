@@ -10,7 +10,7 @@ import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import CreditCardRoundedIcon from '@mui/icons-material/CreditCardRounded'
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined'
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
-import { ApiError, me as fetchMe, type Me } from './api'
+import { ApiError, getRating, me as fetchMe, type Me, type RatingRow } from './api'
 import { BrandMark, Tag } from './components/ui'
 import { useThemeMode, useTokens } from './theme'
 
@@ -25,6 +25,25 @@ export function useApp(): Ctx {
   return ctx
 }
 
+// useSiteRating loads the rating the site was claimed from, which every
+// detail page renders. slug is empty for a bare site and row is null while
+// loading, so callers branch on those two before touching the rating.
+export function useSiteRating(): { slug: string; row: RatingRow | null; err: string | null } {
+  const { me } = useApp()
+  const slug = me.site?.slug ?? ''
+  const [row, setRow] = useState<RatingRow | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => {
+    if (!slug) return
+    let cancelled = false
+    getRating(slug)
+      .then((r) => { if (!cancelled) setRow(r) })
+      .catch(() => { if (!cancelled) setErr('Could not load your rating. Try again in a moment.') })
+    return () => { cancelled = true }
+  }, [slug])
+  return { slug, row, err }
+}
+
 // Items without a route are shown so the shape of the product is visible, but
 // they are not links: a nav item that lands on a blank page is worse than one
 // that says it is not ready.
@@ -35,10 +54,10 @@ const groups: { label: string; items: { label: string; to?: string; icon: ReactN
       { label: 'Overview', to: '/app', end: true, icon: <GridViewRoundedIcon /> },
       { label: 'Queries', to: '/app/queries', icon: <FormatListBulletedRoundedIcon /> },
       { label: 'Competitors', to: '/app/competitors', icon: <GroupsRoundedIcon /> },
-      { label: 'Sources', icon: <PublicRoundedIcon /> },
+      { label: 'Sources', to: '/app/sources', icon: <PublicRoundedIcon /> },
     ],
   },
-  { label: 'Optimize', items: [{ label: 'Fixes', icon: <BoltRoundedIcon /> }, { label: 'Runs', icon: <HistoryRoundedIcon /> }] },
+  { label: 'Optimize', items: [{ label: 'Fixes', to: '/app/fixes', icon: <BoltRoundedIcon /> }, { label: 'Runs', to: '/app/runs', icon: <HistoryRoundedIcon /> }] },
   { label: 'Account', items: [{ label: 'Billing', icon: <CreditCardRoundedIcon /> }] },
 ]
 

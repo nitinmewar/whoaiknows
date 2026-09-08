@@ -126,7 +126,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, load, save }:
   )
 }
 
-function NoSite() {
+export function NoSite() {
   return (
     <Card sx={{ p: 3, maxWidth: 560 }}>
       <Typography variant="h3" component="h1">No site yet</Typography>

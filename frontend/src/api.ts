@@ -108,6 +108,19 @@ const put = <T,>(path: string, body: unknown) => call<T>(path, { method: 'PUT', 
 export const getQueries = () => call<{ queries: Query[] }>('/api/site/queries')
 export const setQueries = (queries: string[]) => put<{ queries: Query[] }>('/api/site/queries', { queries })
 export const getCompetitors = () => call<{ competitors: string[] }>('/api/site/competitors')
+
+// Every run the site has had, newest first. The free rating it was claimed
+// from is one of them and carries its public slug.
+export type Run = {
+  id: number
+  kind: 'free' | 'weekly'
+  slug?: string
+  status: 'pending' | 'done' | 'failed'
+  created_at: string
+  finished_at: string | null
+  score: number | null
+}
+export const getRuns = () => call<{ runs: Run[] }>('/api/site/runs')
 export const setCompetitors = (competitors: string[]) => put<{ competitors: string[] }>('/api/site/competitors', { competitors })
 export const createSite = (body: { slug: string } | { domain: string }) =>
   post<{ site: Me['site'] }>('/api/site', body)
