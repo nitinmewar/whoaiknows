@@ -1,3 +1,5 @@
+.PHONY: frontend build test run dev
+
 frontend:
 	cd frontend && npm run build
 

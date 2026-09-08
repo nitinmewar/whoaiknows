@@ -52,6 +52,13 @@ var Models = map[string]string{
 	"gemini":     env("GEO_MODEL_GEMINI", "google/gemini-3.5-flash-lite"),
 	"perplexity": env("GEO_MODEL_PERPLEXITY", "perplexity/sonar"),
 	"claude":     env("GEO_MODEL_CLAUDE", "anthropic/claude-sonnet-5"),
+	// Reachable through the same OpenRouter adapter, off by default like
+	// Claude. The ids below are unverified against OpenRouter's catalogue;
+	// check one with `geo query` before putting any of these in GEO_ENGINES.
+	// Microsoft Copilot has no OpenRouter model, so it has no entry here.
+	"grok":     env("GEO_MODEL_GROK", "x-ai/grok-4"),
+	"meta":     env("GEO_MODEL_META", "meta-llama/llama-4-maverick"),
+	"deepseek": env("GEO_MODEL_DEEPSEEK", "deepseek/deepseek-chat"),
 }
 
 // Default returns the engines for a free rating: the PRD's four. Claude is

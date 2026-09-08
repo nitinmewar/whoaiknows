@@ -1,8 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, CircularProgress, Container, Stack, Typography } from '@mui/material'
+import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded'
+import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
+import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
+import PublicRoundedIcon from '@mui/icons-material/PublicRounded'
+import BoltRoundedIcon from '@mui/icons-material/BoltRounded'
+import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
+import CreditCardRoundedIcon from '@mui/icons-material/CreditCardRounded'
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined'
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
 import { ApiError, me as fetchMe, type Me } from './api'
-import { BrandMark } from './components/ui'
+import { BrandMark, Tag } from './components/ui'
+import { useThemeMode, useTokens } from './theme'
 
 type Ctx = { me: Me; reload: () => Promise<void> }
 const AppCtx = createContext<Ctx | null>(null)
@@ -15,61 +25,97 @@ export function useApp(): Ctx {
   return ctx
 }
 
-const sections = [
-  { to: '/app', label: 'Overview', end: true },
-  { to: '/app/queries', label: 'Queries' },
-  { to: '/app/competitors', label: 'Competitors' },
-  { to: '/app/runs', label: 'Runs' },
-  { to: '/app/billing', label: 'Billing' },
+// Only Overview has a route today. The rest are shown so the shape of the
+// product is visible, but they are not links: a nav item that lands on a blank
+// page is worse than one that says it is not ready.
+const groups: { label: string; items: { label: string; to?: string; icon: ReactNode; end?: boolean }[] }[] = [
+  {
+    label: 'General',
+    items: [
+      { label: 'Overview', to: '/app', end: true, icon: <GridViewRoundedIcon /> },
+      { label: 'Queries', icon: <FormatListBulletedRoundedIcon /> },
+      { label: 'Competitors', icon: <GroupsRoundedIcon /> },
+      { label: 'Sources', icon: <PublicRoundedIcon /> },
+    ],
+  },
+  { label: 'Optimize', items: [{ label: 'Fixes', icon: <BoltRoundedIcon /> }, { label: 'Runs', icon: <HistoryRoundedIcon /> }] },
+  { label: 'Account', items: [{ label: 'Billing', icon: <CreditCardRoundedIcon /> }] },
 ]
 
 function PlanBanner({ me }: { me: Me }) {
   const { plan_status, period_end, cancel_at_period_end } = me.user
   const on = period_end ? new Date(period_end).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''
   if (plan_status === 'canceled') {
-    return <Alert severity="info" variant="outlined" sx={{ mb: 3 }}>Your plan has ended{on && ` on ${on}`}. Your reports stay available; weekly tracking is paused until you subscribe again.</Alert>
+    return <Alert severity="info" sx={{ mb: 2 }}>Your plan has ended{on && ` on ${on}`}. Your reports stay available; weekly tracking is paused until you subscribe again.</Alert>
   }
   if (plan_status === 'past_due') {
-    return <Alert severity="warning" variant="outlined" sx={{ mb: 3 }}>Your last payment did not go through. Update your card in Billing to keep weekly tracking running.</Alert>
+    return <Alert severity="warning" sx={{ mb: 2 }}>Your last payment did not go through. Update your card in Billing to keep weekly tracking running.</Alert>
   }
   if (cancel_at_period_end && on) {
-    return <Alert severity="info" variant="outlined" sx={{ mb: 3 }}>Your plan ends on {on}. Tracking continues until then.</Alert>
+    return <Alert severity="info" sx={{ mb: 2 }}>Your plan ends on {on}. Tracking continues until then.</Alert>
   }
   return null
 }
 
+const itemSx = {
+  display: 'flex', alignItems: 'center', gap: 1, height: 32, px: 1, borderRadius: '8px',
+  border: 1, borderColor: 'transparent', color: 'text.secondary', fontSize: 14, whiteSpace: 'nowrap',
+  '& svg': { fontSize: 16 },
+}
+
 function Sidebar({ me }: { me: Me }) {
-  const site = me.site
+  const t = useTokens()
+  const { dark, toggle } = useThemeMode()
   return (
     <Box component="nav" sx={{
       display: 'flex', flexDirection: { xs: 'row', md: 'column' }, gap: { xs: 0.5, md: 0.25 },
       alignItems: { xs: 'center', md: 'stretch' },
-      overflowX: 'auto', whiteSpace: 'nowrap',
-      borderBottom: { xs: 1, md: 0 }, borderRight: { md: 1 }, borderColor: { xs: 'divider', md: 'divider' },
-      px: { xs: 0, md: 0 }, pr: { md: 3 }, pb: { xs: 1, md: 0 },
-      position: { md: 'sticky' }, top: { md: 24 }, alignSelf: { md: 'flex-start' },
+      overflowX: { xs: 'auto', md: 'visible' }, whiteSpace: 'nowrap',
+      borderBottom: { xs: 1, md: 0 }, borderColor: 'divider',
+      pb: { xs: 1, md: 0 }, pr: { md: 1 },
+      position: { md: 'sticky' }, top: { md: 12 }, alignSelf: { md: 'flex-start' },
     }}>
-      {site && (
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, mb: { xs: 0, md: 2.5 }, mr: { xs: 2, md: 0 }, minWidth: 0 }}>
-          <BrandMark name={site.domain} index={0} size={24} />
-          <Typography noWrap sx={{ fontWeight: 600, display: { xs: 'none', md: 'block' } }}>{site.domain}</Typography>
+      {me.site && (
+        <Stack direction="row" sx={{ alignItems: 'center', gap: 1, px: 1, py: 0.75, mb: { xs: 0, md: 1.5 }, mr: { xs: 1.5, md: 0 }, minWidth: 0 }}>
+          <BrandMark name={me.site.domain} index={0} />
+          <Typography noWrap sx={{ fontWeight: 600, display: { xs: 'none', md: 'block' } }}>{me.site.domain}</Typography>
         </Stack>
       )}
-      {sections.map((s) => (
-        <NavLink key={s.to} to={s.to} end={s.end} style={{ textDecoration: 'none' }}>
-          {({ isActive }) => (
-            <Box sx={{
-              px: { xs: 1.25, md: 1.5 }, py: 0.75, borderRadius: 2,
-              bgcolor: isActive ? 'action.selected' : 'transparent',
-              '&:hover': { bgcolor: 'action.hover' },
-            }}>
-              <Typography variant="body2" sx={{ fontWeight: isActive ? 600 : 400, color: isActive ? 'text.primary' : 'text.secondary' }}>
-                {s.label}
-              </Typography>
+      {groups.map((g) => (
+        <Box key={g.label} sx={{ display: 'contents' }}>
+          <Typography variant="overline" component="p" sx={{ px: 1, pt: 1.5, pb: 0.5, display: { xs: 'none', md: 'block' } }}>{g.label}</Typography>
+          {g.items.map((item) => item.to ? (
+            <NavLink key={item.label} to={item.to} end={item.end} style={{ textDecoration: 'none' }}>
+              {({ isActive }) => (
+                <Box sx={{
+                  ...itemSx,
+                  bgcolor: isActive ? 'background.paper' : 'transparent',
+                  borderColor: isActive ? 'divider' : 'transparent',
+                  color: isActive ? 'text.primary' : 'text.secondary',
+                  fontWeight: isActive ? 500 : 400,
+                  '&:hover': { color: 'text.primary', bgcolor: isActive ? 'background.paper' : t.sunken },
+                }}>
+                  {item.icon}{item.label}
+                </Box>
+              )}
+            </NavLink>
+          ) : (
+            <Box key={item.label} sx={{ ...itemSx, color: 'text.disabled', justifyContent: 'space-between', display: { xs: 'none', md: 'flex' } }}>
+              <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>{item.icon}{item.label}</Stack>
+              <Tag>soon</Tag>
             </Box>
-          )}
-        </NavLink>
+          ))}
+        </Box>
       ))}
+      <Box
+        component="button"
+        type="button"
+        onClick={toggle}
+        sx={{ ...itemSx, mt: { md: 2 }, bgcolor: 'transparent', cursor: 'pointer', font: 'inherit', fontSize: 14, '&:hover': { color: 'text.primary', bgcolor: t.sunken } }}
+      >
+        {dark ? <LightModeOutlinedIcon /> : <DarkModeOutlinedIcon />}
+        <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>{dark ? 'Light' : 'Dark'}</Box>
+      </Box>
     </Box>
   )
 }
@@ -97,23 +143,29 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
 
   if (failed) {
     return (
-      <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
-        <Typography variant="h2" component="h1">We could not load your account</Typography>
-        <Button variant="contained" onClick={() => { setFailed(false); load() }}>Try again</Button>
-      </Stack>
+      <Container maxWidth={false} sx={{ maxWidth: 1280, py: 6 }}>
+        <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+          <Typography variant="h3" component="h1">We could not load your account</Typography>
+          <Button variant="contained" onClick={() => { setFailed(false); load() }}>Try again</Button>
+        </Stack>
+      </Container>
     )
   }
-  if (!me) return <Stack sx={{ alignItems: 'center', py: 8 }}><CircularProgress /></Stack>
+  if (!me) {
+    return <Stack sx={{ alignItems: 'center', py: 10 }}><CircularProgress size={22} /></Stack>
+  }
 
   return (
     <AppCtx.Provider value={{ me, reload: load }}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '200px minmax(0, 1fr)' }, gap: { xs: 3, md: 5 } }}>
-        <Sidebar me={me} />
-        <Box sx={{ minWidth: 0 }}>
-          <PlanBanner me={me} />
-          {children ?? <Outlet />}
+      <Container maxWidth={false} sx={{ maxWidth: 1280, py: { xs: 2, md: 1.5 } }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '220px minmax(0, 1fr)' }, gap: { xs: 2, md: 3 } }}>
+          <Sidebar me={me} />
+          <Box sx={{ minWidth: 0 }}>
+            <PlanBanner me={me} />
+            {children ?? <Outlet />}
+          </Box>
         </Box>
-      </Box>
+      </Container>
     </AppCtx.Provider>
   )
 }

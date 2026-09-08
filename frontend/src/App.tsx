@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
-import { Route, Routes, Link as RouterLink } from 'react-router-dom'
-import { ThemeProvider, CssBaseline, Container, Box, Link, Stack, Typography, useMediaQuery } from '@mui/material'
-import { makeTheme } from './theme'
+import { useCallback, useMemo, useState } from 'react'
+import { Outlet, Route, Routes, Link as RouterLink, useLocation } from 'react-router-dom'
+import { ThemeProvider, CssBaseline, Box, Button, Container, Link, Stack, Typography } from '@mui/material'
+import { ThemeModeCtx, makeTheme, readStoredMode, storeMode } from './theme'
+import { EngineName, engineOrder } from './components/EngineLogo'
 import Landing from './pages/Landing'
 import ResultPage from './pages/Result'
 import FullReportPage from './pages/FullReport'
@@ -10,47 +11,122 @@ import MagicVerifyPage from './pages/MagicVerify'
 import AppLayout from './AppLayout'
 import Overview from './pages/Overview'
 
-export default function App() {
-  const dark = useMediaQuery('(prefers-color-scheme: dark)')
-  const theme = useMemo(() => makeTheme(dark), [dark])
+const MAX = 1120
+
+function Wordmark({ size = 15 }: { size?: number }) {
   return (
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
-      <Box component="header" sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
-        <Container maxWidth="lg" sx={{ height: 64, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Link component={RouterLink} to="/" underline="none" color="text.primary" sx={{ fontWeight: 600 }}>
-            Who AI Knows
-          </Link>
-          <Stack direction="row" spacing={3}>
-            <Link component={RouterLink} to="/#pricing" underline="hover" color="text.secondary" variant="body2">
-              Pricing
-            </Link>
-            <Link component={RouterLink} to="/app" underline="hover" color="text.secondary" variant="body2">
-              Dashboard
-            </Link>
+    <Link component={RouterLink} to="/" underline="none" color="text.primary" sx={{ fontWeight: 600, fontSize: size, letterSpacing: '-0.01em' }}>
+      Who AI Knows
+    </Link>
+  )
+}
+
+function PublicShell() {
+  return (
+    <>
+      <Container maxWidth={false} sx={{ maxWidth: MAX }}>
+        <Stack direction="row" component="header" sx={{ alignItems: 'center', justifyContent: 'space-between', height: 64, gap: 3 }}>
+          <Wordmark />
+          <Stack direction="row" sx={{ gap: 3, display: { xs: 'none', md: 'flex' } }}>
+            <Link component={RouterLink} to="/#how" color="text.secondary" variant="body1">How it works</Link>
+            <Link component={RouterLink} to="/#pricing" color="text.secondary" variant="body1">Pricing</Link>
+            <Link component={RouterLink} to="/#sample" color="text.secondary" variant="body1">Sample report</Link>
           </Stack>
-        </Container>
-      </Box>
-      <Container component="main" maxWidth="lg" sx={{ py: { xs: 5, md: 8 } }}>
+          <Stack direction="row" sx={{ gap: 1 }}>
+            <Button component={RouterLink} to="/login" variant="outlined" size="small">Log in</Button>
+            <Button component={RouterLink} to="/" variant="contained" size="small">Rate my site</Button>
+          </Stack>
+        </Stack>
+      </Container>
+      <Container component="main" maxWidth={false} sx={{ maxWidth: MAX, py: { xs: 5, md: 7 } }}>
+        <Outlet />
+      </Container>
+      <PublicFooter />
+    </>
+  )
+}
+
+const footerCols = [
+  { label: 'Product', links: [['Free rating', '/'], ['Pricing', '/#pricing'], ['Sample report', '/#sample'], ['How the score works', '/#how']] },
+  { label: 'Account', links: [['Log in', '/login'], ['Create an account', '/signup'], ['Dashboard', '/app']] },
+]
+
+function PublicFooter() {
+  return (
+    <Box component="footer" sx={{ borderTop: 1, borderColor: 'divider', mt: { xs: 6, md: 10 }, overflow: 'hidden' }}>
+      <Container maxWidth={false} sx={{ maxWidth: MAX, pt: 6 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: '2fr 1fr 1fr 1.2fr' }, gap: 4 }}>
+          <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
+            <Wordmark />
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: '34ch' }}>
+              Measures how AI engines answer your buyers. Public result pages show the domain and the score, never your email.
+            </Typography>
+          </Box>
+          {footerCols.map((c) => (
+            <Box key={c.label}>
+              <Typography variant="overline" component="p" color="text.secondary">{c.label}</Typography>
+              <Stack sx={{ gap: 1, mt: 1.25 }}>
+                {c.links.map(([label, to]) => (
+                  <Link key={label} component={RouterLink} to={to} color="text.primary" variant="body1">{label}</Link>
+                ))}
+              </Stack>
+            </Box>
+          ))}
+          <Box>
+            <Typography variant="overline" component="p" color="text.secondary">Engines we ask</Typography>
+            <Stack sx={{ gap: 1, mt: 1.25 }}>
+              {engineOrder.map((e) => (
+                <Box key={e} sx={{ fontSize: 14 }}><EngineName engine={e} size={16} /></Box>
+              ))}
+            </Stack>
+          </Box>
+        </Box>
+        <Typography
+          aria-hidden
+          sx={{
+            fontSize: 'clamp(48px, 13vw, 168px)', fontWeight: 600, letterSpacing: '-0.05em', lineHeight: 0.8,
+            opacity: 0.06, mt: 6, whiteSpace: 'nowrap', userSelect: 'none',
+            textAlign: 'center', transform: 'translateY(20%)',
+          }}
+        >
+          WHO AI KNOWS
+        </Typography>
+      </Container>
+    </Box>
+  )
+}
+
+export default function App() {
+  const isApp = useLocation().pathname.startsWith('/app')
+  const [stored, setStored] = useState(readStoredMode)
+  const toggle = useCallback(() => setStored((d) => {
+    storeMode(!d)
+    return !d
+  }), [])
+
+  // Only the signed-in app follows the stored preference; everything public is
+  // light, so a buyer never lands on a black sales page.
+  const dark = isApp && stored
+  const theme = useMemo(() => makeTheme(dark), [dark])
+
+  return (
+    <ThemeModeCtx.Provider value={{ dark: stored, toggle }}>
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
         <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route path="/r/:slug" element={<ResultPage />} />
-          <Route path="/r/:slug/full" element={<FullReportPage />} />
-          <Route path="/login" element={<AuthPage mode="login" />} />
-          <Route path="/signup" element={<AuthPage mode="signup" />} />
-          <Route path="/auth/magic" element={<MagicVerifyPage />} />
+          <Route element={<PublicShell />}>
+            <Route path="/" element={<Landing />} />
+            <Route path="/r/:slug" element={<ResultPage />} />
+            <Route path="/r/:slug/full" element={<FullReportPage />} />
+            <Route path="/login" element={<AuthPage mode="login" />} />
+            <Route path="/signup" element={<AuthPage mode="signup" />} />
+            <Route path="/auth/magic" element={<MagicVerifyPage />} />
+          </Route>
           <Route path="/app" element={<AppLayout />}>
             <Route index element={<Overview />} />
           </Route>
         </Routes>
-      </Container>
-      <Box component="footer" sx={{ borderTop: 1, borderColor: 'divider', py: 3 }}>
-        <Container maxWidth="lg">
-          <Typography variant="body2" color="text.secondary">
-            Who AI Knows measures how AI engines answer your buyers. Public result pages show only the domain and the score.
-          </Typography>
-        </Container>
-      </Box>
-    </ThemeProvider>
+      </ThemeProvider>
+    </ThemeModeCtx.Provider>
   )
 }

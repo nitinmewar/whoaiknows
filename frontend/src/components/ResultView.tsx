@@ -1,15 +1,19 @@
 import { useEffect } from 'react'
-import { Box, Button, Stack, Typography, Table, TableBody, TableCell, TableHead, TableRow, Divider, Alert } from '@mui/material'
+import { Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography, Alert } from '@mui/material'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { motion, useMotionValue, useTransform, animate, useReducedMotion } from 'motion/react'
 import { Link as RouterLink } from 'react-router-dom'
-import { band, engineShort, type Rating, type Result } from '../api'
-import { mono } from '../theme'
+import { band, type Rating, type Result } from '../api'
+import { ease, mono } from '../theme'
+import { EngineName } from './EngineLogo'
+import { Card, MetricCell, Stat, StatRow, Tag, tabular } from './ui'
+import type { Tone } from '../theme'
 
-const ease = [0.16, 1, 0.3, 1] as const
+export const bandTone: Record<string, Tone> = { success: 'green', warning: 'orange', error: 'red' }
 
-// The score ring fills once on load: the page's single state transition.
+// The score ring fills once on load: the page's single state transition, and
+// the only place mono type appears outside code.
 export function ScoreRing({ value, size = 128 }: { value: number; size?: number }) {
   const reduce = useReducedMotion()
   const mv = useMotionValue(reduce ? value : 0)
@@ -22,7 +26,7 @@ export function ScoreRing({ value, size = 128 }: { value: number; size?: number 
       mv.set(value)
       return
     }
-    const c = animate(mv, value, { duration: 1.2, ease })
+    const c = animate(mv, value, { duration: 0.7, ease })
     return () => c.stop()
   }, [value, reduce, mv])
   const color = `${band(value).color}.main`
@@ -42,12 +46,23 @@ export function ScoreRing({ value, size = 128 }: { value: number; size?: number 
 export function ScoreHeader({ r, compact = false }: { r: Rating; compact?: boolean }) {
   const b = band(r.Overall.Score)
   return (
-    <Stack direction="row" spacing={compact ? 2 : 3} sx={{ alignItems: 'center' }}>
+    <Stack direction="row" sx={{ alignItems: 'center', gap: compact ? 2.5 : 3.5 }}>
       <ScoreRing value={r.Overall.Score} size={compact ? 88 : 128} />
       <Box sx={{ minWidth: 0 }}>
-        <Typography variant={compact ? 'h3' : 'h2'} component={compact ? 'p' : 'h1'} noWrap>{r.Domain}</Typography>
-        <Typography variant="body2" sx={{ color: `${b.color}.main`, fontWeight: 600 }}>{b.label}</Typography>
-        <Typography color="text.secondary" variant="body2">
+        <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+          <Typography
+            variant={compact ? 'h3' : 'h2'}
+            component={compact ? 'p' : 'h1'}
+            sx={{ fontSize: compact ? undefined : { xs: 22, sm: 28 }, wordBreak: 'break-word', minWidth: 0 }}
+          >
+            {r.Domain}
+          </Typography>
+          <Tag tone={bandTone[b.color]}>{b.label}</Tag>
+        </Stack>
+        {r.Headline && (
+          <Typography sx={{ fontSize: compact ? 15 : 16, lineHeight: 1.5, mt: 1, maxWidth: '62ch' }}>{r.Headline}</Typography>
+        )}
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           Named in {r.Overall.Mentioned} of {r.Overall.Attempted} AI answers.
         </Typography>
       </Box>
@@ -55,34 +70,44 @@ export function ScoreHeader({ r, compact = false }: { r: Rating; compact?: boole
   )
 }
 
+// The per-engine numbers are a table, not a loose strip: same anatomy as every
+// other table in the product.
 export function EngineStrip({ r }: { r: Rating }) {
   return (
-    <Stack direction="row" divider={<Divider orientation="vertical" flexItem />} sx={{ overflowX: 'auto' }}>
-      {r.PerEngine.map((e) => (
-        <Box key={e.Engine} sx={{ flex: 1, minWidth: 120, px: 2, '&:first-of-type': { pl: 0 } }}>
-          <Typography variant="body2" color="text.secondary" noWrap>{engineShort[e.Engine] ?? e.Engine}</Typography>
-          {e.Attempted === 0 ? (
-            <Typography sx={{ fontFamily: mono, fontSize: 24, color: 'text.disabled' }}>n/a</Typography>
-          ) : (
-            <>
-              <Typography sx={{ fontFamily: mono, fontSize: 24, fontWeight: 600, color: `${band(e.Score).color}.main` }}>{e.Score}</Typography>
-              <Typography variant="body2" color="text.secondary">visible in {e.Mentioned}/{e.Attempted}</Typography>
-            </>
-          )}
-        </Box>
-      ))}
-    </Stack>
+    <Table size="small">
+      <TableHead>
+        <TableRow>
+          <TableCell>Engine</TableCell>
+          <TableCell>Score</TableCell>
+          <TableCell align="right">Visible in</TableCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {r.PerEngine.map((e) => (
+          <TableRow key={e.Engine}>
+            <TableCell><EngineName engine={e.Engine} size={18} bold /></TableCell>
+            {e.Attempted === 0 ? (
+              <TableCell colSpan={2} sx={{ color: 'text.disabled' }}>no result</TableCell>
+            ) : (
+              <>
+                <TableCell><MetricCell value={e.Score} tone={`${band(e.Score).color}.main`} /></TableCell>
+                <TableCell align="right" sx={tabular}>{e.Mentioned}/{e.Attempted}</TableCell>
+              </>
+            )}
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   )
 }
 
 export function Gain({ points, size = 'md' }: { points: number; size?: 'sm' | 'md' }) {
   return (
     <Box component="span" sx={{
-      fontFamily: mono, fontWeight: 600, fontSize: size === 'sm' ? 12 : 14, whiteSpace: 'nowrap',
-      px: 1, py: 0.25, borderRadius: 1.5, color: points >= 8 ? 'success.main' : 'text.primary',
-      bgcolor: 'action.hover', border: 1, borderColor: 'divider',
+      fontWeight: 600, fontSize: size === 'sm' ? 12 : 13, whiteSpace: 'nowrap',
+      color: points >= 8 ? 'success.main' : 'text.primary', ...tabular,
     }}>
-      +{points} pts
+      +{points || 0} pts
     </Box>
   )
 }
@@ -100,29 +125,33 @@ export function QueryGrid({ r, limit }: { r: Rating; limit?: number }) {
   const shown = limit ? rows.slice(0, limit) : rows
   return (
     <Box sx={{ overflowX: 'auto' }}>
-      <Table size="small" sx={{ '& td, & th': { borderColor: 'divider', px: limit ? 1 : 1.5 } }}>
+      <Table size="small">
         <TableHead>
           <TableRow>
-            <TableCell sx={{ color: 'text.secondary', fontWeight: 500 }}>Query</TableCell>
+            <TableCell>Query</TableCell>
             {engines.map((e) => (
-              <TableCell key={e} align="center" sx={{ color: 'text.secondary', fontWeight: 500, whiteSpace: 'nowrap' }}>{engineShort[e] ?? e}</TableCell>
+              <TableCell key={e} align="center">
+                <Stack direction="row" sx={{ justifyContent: 'center' }}>
+                  <EngineName engine={e} size={15} bold />
+                </Stack>
+              </TableCell>
             ))}
           </TableRow>
         </TableHead>
         <TableBody>
           {shown.map((cells, i) => (
             <TableRow key={i}>
-              <TableCell sx={{ minWidth: 180 }}>{r.Queries[i]}</TableCell>
+              <TableCell sx={{ minWidth: 200, whiteSpace: 'normal' }}>{r.Queries[i]}</TableCell>
               {cells.map((c) => (
-                <TableCell key={c.Engine} align="center" sx={{ fontFamily: mono, fontSize: 13 }}>
+                <TableCell key={c.Engine} align="center" sx={tabular}>
                   {c.Missing ? (
-                    <Typography component="span" color="text.disabled">-</Typography>
+                    <Box component="span" sx={{ color: 'text.disabled' }}>–</Box>
                   ) : c.Mentioned ? (
                     <Box component="span" sx={{ color: 'success.main', display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
-                      <CheckRoundedIcon fontSize="inherit" />#{c.Position}
+                      <CheckRoundedIcon sx={{ fontSize: 14 }} />#{c.Position}
                     </Box>
                   ) : (
-                    <CloseRoundedIcon fontSize="inherit" sx={{ color: 'error.main', verticalAlign: 'middle' }} />
+                    <CloseRoundedIcon sx={{ fontSize: 14, color: 'error.main', verticalAlign: 'middle' }} />
                   )}
                 </TableCell>
               ))}
@@ -131,91 +160,119 @@ export function QueryGrid({ r, limit }: { r: Rating; limit?: number }) {
         </TableBody>
       </Table>
       {limit && rows.length > limit && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>and {rows.length - limit} more queries</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>and {rows.length - limit} more queries</Typography>
       )}
     </Box>
   )
 }
 
+export function ResultStats({ r }: { r: Rating }) {
+  const b = band(r.Overall.Score)
+  const totalGain = (r.Fixes ?? []).reduce((a, f) => a + (f.EstGain || 0), 0)
+  const ahead = (r.Competitors ?? []).filter((c) => c.Mentions > r.Overall.Mentioned).length
+  const claims = r.Claims?.length ?? 0
+  return (
+    <StatRow>
+      <Stat label="answers name you" value={`${r.Overall.Mentioned}/${r.Overall.Attempted}`} tone={`${b.color}.main`} />
+      <Stat label={ahead === 1 ? 'competitor named more' : 'competitors named more'} value={String(ahead)} tone={ahead ? 'error.main' : 'success.main'} />
+      <Stat label="points available from fixes" value={`+${totalGain}`} />
+      <Stat label={claims === 1 ? 'wrong claim about you' : 'wrong claims about you'} value={String(claims)} tone={claims ? 'warning.main' : 'success.main'} />
+    </StatRow>
+  )
+}
+
 export default function ResultView({ r, compact = false, fullHref }: { r: Rating; compact?: boolean; fullHref?: string }) {
   return (
-    <Stack spacing={compact ? 3 : 6}>
+    <Stack sx={{ gap: compact ? 3 : 5 }}>
       <ScoreHeader r={r} compact={compact} />
-      {r.Headline && (
-        <Typography sx={{ fontSize: compact ? 15 : 20, lineHeight: 1.45, maxWidth: '70ch', fontWeight: 500 }}>{r.Headline}</Typography>
-      )}
+
       {r.Overall.Unreliable && !compact && (
-        <Alert severity="warning" variant="outlined">Fewer than half the engine calls succeeded, so treat this score as indicative.</Alert>
+        <Alert severity="warning">Fewer than half the engine calls succeeded, so treat this score as indicative.</Alert>
       )}
-      <EngineStrip r={r} />
+
+      {!compact && <Box sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}><ResultStats r={r} /></Box>}
+
+      <Card sx={{ p: 0, overflow: 'hidden' }}><EngineStrip r={r} /></Card>
 
       {!compact && (
         <Box>
-          <Typography variant="h3" sx={{ mb: 1.5 }}>What buyers ask, and who gets named</Typography>
-          <QueryGrid r={r} />
+          <Typography variant="h3" component="h2" sx={{ mb: 1.5 }}>What buyers ask, and who gets named</Typography>
+          <Card sx={{ p: 0, overflow: 'hidden' }}><QueryGrid r={r} /></Card>
         </Box>
       )}
 
       <Box>
-        <Typography variant="h3" sx={{ mb: 1.5 }}>{compact ? 'Top fixes' : 'Top fixes, ranked by expected score gain'}</Typography>
+        <Typography variant={compact ? 'h4' : 'h3'} component="h2" sx={{ mb: 1.5 }}>
+          {compact ? 'Top fixes' : 'Top fixes, ranked by expected score gain'}
+        </Typography>
         {r.Fixes?.length ? (
-          <Stack divider={<Divider />} sx={{ border: 1, borderColor: 'divider', borderRadius: 2.5, bgcolor: 'background.paper' }}>
+          <Stack sx={{ gap: 1 }}>
             {r.Fixes.slice(0, 3).map((f) => (
-              <Box key={f.ID} sx={{ p: compact ? 1.5 : 2, display: 'flex', gap: 2, alignItems: 'flex-start' }}>
-                <Gain points={f.EstGain} size={compact ? 'sm' : 'md'} />
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ fontWeight: 600, fontSize: compact ? 14 : 16 }}>{f.Title}</Typography>
+              <Card key={f.ID} sx={{ p: compact ? 1.5 : 2, display: 'flex', gap: 2, alignItems: 'flex-start' }}>
+                <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Typography sx={{ fontWeight: 600, fontSize: compact ? 14 : 15, lineHeight: 1.35 }}>{f.Title}</Typography>
                   {!compact && (
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                       {f.Queries?.length ? `Affects ${f.Queries.length} ${f.Queries.length === 1 ? 'query' : 'queries'}. ` : ''}
                       Full detail, affected queries and paste-ready code are in the full report.
                     </Typography>
                   )}
                 </Box>
-              </Box>
+                <Gain points={f.EstGain} size={compact ? 'sm' : 'md'} />
+              </Card>
             ))}
           </Stack>
         ) : (
           <Typography color="text.secondary">Nothing obvious to fix. Track weekly to keep it that way.</Typography>
         )}
         {!compact && (
-          <Button component={RouterLink} to={fullHref ?? '/#pricing'} variant="contained" size="large" sx={{ mt: 3 }}>
+          <Button component={RouterLink} to={fullHref ?? '/#pricing'} variant="contained" size="large" sx={{ mt: 2.5 }}>
             Get full access
           </Button>
         )}
       </Box>
 
       {!compact && (
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 4 }}>
-          <Box>
-            <Typography variant="h3" sx={{ mb: 1 }}>Who gets recommended instead</Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5 }}>
+          <Card>
+            <Typography variant="h4" component="h2" sx={{ mb: 1.5 }}>Who gets recommended instead</Typography>
             {r.Competitors?.length ? (
-              <Stack component="ol" spacing={0.5} sx={{ pl: 2.5, m: 0 }}>
-                {r.Competitors.slice(0, 3).map((c) => (
-                  <Typography component="li" key={c.Name}>
-                    {c.Name} <Typography component="span" color="text.secondary" sx={{ fontFamily: mono, fontSize: 13 }}>{c.Mentions}</Typography>
-                  </Typography>
+              <Stack sx={{ gap: 0 }}>
+                {r.Competitors.slice(0, 5).map((c, i) => (
+                  <Stack key={c.Name} direction="row" sx={{
+                    alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1,
+                    borderBottom: i < Math.min(r.Competitors!.length, 5) - 1 ? 1 : 0, borderColor: 'divider',
+                  }}>
+                    <Typography noWrap>{c.Name}</Typography>
+                    <Typography variant="body2" color="text.secondary" sx={tabular}>{c.Mentions} answers</Typography>
+                  </Stack>
                 ))}
               </Stack>
             ) : (
               <Typography color="text.secondary">No competitors were named in these answers.</Typography>
             )}
-          </Box>
-          <Box>
-            <Typography variant="h3" sx={{ mb: 1 }}>Where engines get their answers</Typography>
+          </Card>
+          <Card>
+            <Typography variant="h4" component="h2" sx={{ mb: 1.5 }}>Where engines get their answers</Typography>
             {r.Sources?.length ? (
-              <Stack component="ol" spacing={0.5} sx={{ pl: 2.5, m: 0 }}>
-                {r.Sources.slice(0, 5).map((s) => (
-                  <Typography component="li" key={s.Host}>
-                    {s.Host} <Typography component="span" color="text.secondary" sx={{ fontFamily: mono, fontSize: 13 }}>{s.Count}</Typography>
-                    {s.Own && <Typography component="span" variant="body2" color="success.main"> you</Typography>}
-                  </Typography>
+              <Stack sx={{ gap: 0 }}>
+                {r.Sources.slice(0, 5).map((s, i) => (
+                  <Stack key={s.Host} direction="row" sx={{
+                    alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1,
+                    borderBottom: i < Math.min(r.Sources!.length, 5) - 1 ? 1 : 0, borderColor: 'divider',
+                  }}>
+                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+                      <Typography noWrap>{s.Host}</Typography>
+                      {s.Own && <Tag tone="green">yours</Tag>}
+                    </Stack>
+                    <Typography variant="body2" color="text.secondary" sx={tabular}>{s.Count}</Typography>
+                  </Stack>
                 ))}
               </Stack>
             ) : (
               <Typography color="text.secondary">No sources were cited.</Typography>
             )}
-          </Box>
+          </Card>
         </Box>
       )}
     </Stack>
