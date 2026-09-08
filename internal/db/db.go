@@ -1,0 +1,227 @@
+// Package db is the Postgres layer: migrations, free ratings, job queue.
+package db
+
+import (
+	"context"
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+var ErrNotFound = errors.New("not found")
+
+// ErrLimited is a rate-limit rejection; Reason is email|ip|daily.
+type ErrLimited struct{ Reason string }
+
+func (e *ErrLimited) Error() string { return "rate limited: " + e.Reason }
+
+type DB struct{ *pgxpool.Pool }
+
+func Open(ctx context.Context, url string) (*DB, error) {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	d := &DB{pool}
+	if err := d.migrate(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+func (d *DB) migrate(ctx context.Context) error {
+	if _, err := d.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"); err != nil {
+		return err
+	}
+	entries, err := migrations.ReadDir("migrations")
+	if err != nil {
+		return err
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	for _, e := range entries {
+		var applied bool
+		if err := d.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)", e.Name()).Scan(&applied); err != nil {
+			return err
+		}
+		if applied {
+			continue
+		}
+		sql, _ := migrations.ReadFile("migrations/" + e.Name())
+		tx, err := d.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, string(sql)); err != nil {
+			tx.Rollback(ctx)
+			return fmt.Errorf("migration %s: %w", e.Name(), err)
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO schema_migrations (name) VALUES ($1)", e.Name()); err != nil {
+			tx.Rollback(ctx)
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type Limits struct {
+	PerEmail    int // per 30 days
+	PerIPPerDay int
+	DailyCap    int // global kill switch
+}
+
+type RatingRow struct {
+	ID         int64
+	Slug       string
+	Domain     string
+	Status     string
+	Result     []byte
+	Error      string
+	CreatedAt  time.Time
+	FinishedAt *time.Time
+}
+
+// CreateRating enforces the free-rating limits and enqueues the job in one
+// transaction. A domain rated in the last 30 days returns its existing slug.
+func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash string, lim Limits) (slug string, existing bool, err error) {
+	tx, err := d.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return "", false, err
+	}
+	defer tx.Rollback(ctx)
+
+	err = tx.QueryRow(ctx, "SELECT slug FROM free_ratings WHERE domain = $1 AND created_at > now() - interval '30 days' AND status <> 'failed' ORDER BY created_at DESC LIMIT 1", domain).Scan(&slug)
+	if err == nil {
+		return slug, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", false, err
+	}
+	checks := []struct {
+		reason, sql string
+		arg         any
+		max         int
+	}{
+		{"email", "SELECT count(*) FROM free_ratings WHERE email = $1 AND created_at > now() - interval '30 days'", email, lim.PerEmail},
+		{"ip", "SELECT count(*) FROM free_ratings WHERE ip_hash = $1 AND created_at > now() - interval '1 day'", ipHash, lim.PerIPPerDay},
+		{"daily", "SELECT count(*) FROM free_ratings WHERE created_at > now() - interval '1 day' AND $1::text IS NOT NULL", "", lim.DailyCap},
+	}
+	for _, c := range checks {
+		var n int
+		if err := tx.QueryRow(ctx, c.sql, c.arg).Scan(&n); err != nil {
+			return "", false, err
+		}
+		if n >= c.max {
+			return "", false, &ErrLimited{c.reason}
+		}
+	}
+	slug = strings.ReplaceAll(domain, ".", "-") + "-" + randHex(4)
+	var id int64
+	if err := tx.QueryRow(ctx, "INSERT INTO free_ratings (slug, domain, email, ip_hash) VALUES ($1, $2, $3, $4) RETURNING id", slug, domain, email, ipHash).Scan(&id); err != nil {
+		return "", false, err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO jobs (kind, payload) VALUES ('free_rating', jsonb_build_object('rating_id', $1::bigint, 'domain', $2::text))", id, domain); err != nil {
+		return "", false, err
+	}
+	return slug, false, tx.Commit(ctx)
+}
+
+func (d *DB) Rating(ctx context.Context, slug string) (RatingRow, error) {
+	var r RatingRow
+	var errText *string
+	err := d.QueryRow(ctx, "SELECT id, slug, domain, status, result, error, created_at, finished_at FROM free_ratings WHERE slug = $1", slug).
+		Scan(&r.ID, &r.Slug, &r.Domain, &r.Status, &r.Result, &errText, &r.CreatedAt, &r.FinishedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	if errText != nil {
+		r.Error = *errText
+	}
+	return r, err
+}
+
+func (d *DB) FinishRating(ctx context.Context, id int64, result []byte, cost float64, errText string) error {
+	status := "done"
+	if errText != "" {
+		status = "failed"
+	}
+	_, err := d.Exec(ctx, "UPDATE free_ratings SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), finished_at = now() WHERE id = $1",
+		id, status, result, cost, errText)
+	return err
+}
+
+type Payload struct {
+	RatingID int64  `json:"rating_id"`
+	Domain   string `json:"domain"`
+}
+
+type Job struct {
+	ID       int64
+	Kind     string
+	Payload  Payload
+	Attempts int
+}
+
+const maxAttempts = 3
+
+// ClaimJob locks one runnable job (FOR UPDATE SKIP LOCKED). Locks older than
+// 10 minutes are treated as abandoned so a crashed worker cannot strand a job.
+func (d *DB) ClaimJob(ctx context.Context) (*Job, error) {
+	var j Job
+	err := d.QueryRow(ctx, `
+		UPDATE jobs SET locked_at = now(), attempts = attempts + 1
+		WHERE id = (
+			SELECT id FROM jobs
+			WHERE done_at IS NULL AND run_after <= now() AND attempts < $1
+			  AND (locked_at IS NULL OR locked_at < now() - interval '10 minutes')
+			ORDER BY run_after
+			FOR UPDATE SKIP LOCKED
+			LIMIT 1
+		)
+		RETURNING id, kind, payload, attempts`, maxAttempts).Scan(&j.ID, &j.Kind, &j.Payload, &j.Attempts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &j, err
+}
+
+// FinishJob marks success, or schedules a retry one minute later. After the
+// last attempt the job is closed with its error kept.
+func (d *DB) FinishJob(ctx context.Context, id int64, jobErr error) error {
+	if jobErr == nil {
+		_, err := d.Exec(ctx, "UPDATE jobs SET done_at = now(), locked_at = NULL WHERE id = $1", id)
+		return err
+	}
+	msg := jobErr.Error()
+	if len(msg) > 1000 {
+		msg = msg[:1000]
+	}
+	_, err := d.Exec(ctx, `UPDATE jobs SET locked_at = NULL, last_error = $2,
+		run_after = now() + interval '1 minute',
+		done_at = CASE WHEN attempts >= $3 THEN now() ELSE NULL END WHERE id = $1`, id, msg, maxAttempts)
+	return err
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}

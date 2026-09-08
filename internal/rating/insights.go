@@ -1,0 +1,485 @@
+package rating
+
+import (
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+
+	"geo/internal/llm"
+	"geo/internal/match"
+	"geo/internal/score"
+)
+
+// Fix is an evidence-backed action with an estimated score gain.
+type Fix struct {
+	ID        int
+	Category  string // technical|entity|content|presence|accuracy
+	Title     string
+	Detail    string
+	Queries   []string // affected queries
+	Sources   []string // hosts to target
+	Displaces string   // competitor holding the slot
+	EstGain   int      // points, from recomputing the score with the fix applied
+	Artifact  string   // artifact kind that implements it, if any
+}
+
+type Diagnosis struct {
+	Query     string
+	Named     int
+	Attempted int
+	Winners   []string // brands named where we are not
+	Hosts     []string // sources cited where we are not
+	Why       string
+}
+
+type ClaimRow struct {
+	Engine, Query, Claim, Correction string
+}
+
+// SOVRow is share of voice: answers per engine in which a brand is named.
+type SOVRow struct {
+	Brand    string
+	Own      bool
+	ByEngine map[string]int
+	Total    int
+}
+
+// gain recomputes the overall score after mutate and returns the difference.
+func (r *Rating) gain(mutate func(rs []score.Result, sig *score.Signals)) int {
+	rs := toScore(r.Results, "")
+	sig := r.Signals
+	mutate(rs, &sig)
+	g := score.Compute(rs, sig).Score - r.Overall.Score
+	if g < 0 {
+		return 0
+	}
+	return g
+}
+
+func flip(rs []score.Result, idx []int) {
+	for _, i := range idx {
+		rs[i].Mentioned, rs[i].Position, rs[i].Accuracy = true, 2, "ok"
+	}
+}
+
+func host(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+}
+
+// fixCandidates builds fixes from evidence. Copy is filled by the LLM later;
+// the rule-based title and detail stay as the fallback.
+func fixCandidates(r *Rating, m *match.Matcher) []Fix {
+	var fixes []Fix
+	add := func(f Fix) {
+		f.ID = len(fixes) + 1
+		fixes = append(fixes, f)
+	}
+	queriesOf := func(idx []int) []string {
+		seen := map[string]bool{}
+		var qs []string
+		for _, i := range idx {
+			if q := r.Results[i].Query; !seen[q] {
+				seen[q] = true
+				qs = append(qs, q)
+			}
+		}
+		return qs
+	}
+
+	if len(r.BlockedAIBots) > 0 {
+		add(Fix{Category: "technical", Title: "Unblock " + strings.Join(r.BlockedAIBots, ", ") + " in robots.txt",
+			Detail:  "Your robots.txt disallows these AI crawlers, so those engines cannot read your site at all. Remove the Disallow rules for them.",
+			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.AICrawlersAllowed = true })})
+	}
+	if !r.Signals.JSONLD {
+		add(Fix{Category: "technical", Title: "Add Organization JSON-LD to your homepage", Artifact: "jsonld_org",
+			Detail:  "Structured data tells engines exactly who you are, what you sell and where. Paste the generated Organization block into <head>.",
+			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.JSONLD = true })})
+	}
+	if !r.Signals.EntityPage {
+		add(Fix{Category: "entity", Title: "Publish a 'Who is " + r.Profile.Name + "' page", Artifact: "entity_page",
+			Detail:  "A plain third-person page stating what you do, for whom, where, since when, and how you differ gives engines a citable entity source.",
+			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.EntityPage = true })})
+	}
+	if !r.Signals.LLMsTxt {
+		add(Fix{Category: "technical", Title: "Publish /llms.txt", Artifact: "llms_txt",
+			Detail:  "A short markdown summary of your business and key pages at /llms.txt is read by AI crawlers as a site guide.",
+			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.LLMsTxt = true })})
+	}
+
+	// Presence: hosts cited in answers that do not name us, one fix per host.
+	// Competitor-owned hosts are skipped: nobody gets listed on a rival's site.
+	type hostHits struct {
+		idx []int
+	}
+	byHost := map[string]*hostHits{}
+	for i, a := range r.Answers {
+		res := r.Results[i]
+		if res.Missing || res.Mentioned {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, u := range a.CitedURLs {
+			h := host(u)
+			if h == "" || seen[h] || m.Mentioned("", []string{"https://" + h + "/"}) || competitorHost(h, r.Competitors) {
+				continue
+			}
+			seen[h] = true
+			if byHost[h] == nil {
+				byHost[h] = &hostHits{}
+			}
+			byHost[h].idx = append(byHost[h].idx, i)
+		}
+	}
+	var hosts []string
+	for h := range byHost {
+		hosts = append(hosts, h)
+	}
+	sort.Slice(hosts, func(i, j int) bool {
+		a, b := len(byHost[hosts[i]].idx), len(byHost[hosts[j]].idx)
+		return a > b || a == b && hosts[i] < hosts[j]
+	})
+	for i, h := range hosts {
+		if i == 3 || len(byHost[h].idx) < 2 {
+			break
+		}
+		idx := byHost[h].idx
+		add(Fix{Category: "presence", Title: "Get mentioned on " + h, Sources: []string{h}, Queries: queriesOf(idx),
+			Detail:  "Engines read this site before answering these queries and you are not on it. Being listed or discussed there is the fastest way into those answers.",
+			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) { flip(rs, idx) })})
+	}
+
+	// Content: queries no engine names us for get a FAQ answer.
+	var unnamedIdx []int
+	for _, q := range r.Queries {
+		var idx []int
+		named := false
+		for i, res := range r.Results {
+			if res.Query != q || res.Missing {
+				continue
+			}
+			if res.Mentioned {
+				named = true
+				break
+			}
+			idx = append(idx, i)
+		}
+		if !named && len(idx) > 0 {
+			unnamedIdx = append(unnamedIdx, idx...)
+		}
+	}
+	if len(unnamedIdx) > 0 {
+		add(Fix{Category: "content", Title: "Publish answers to the questions no engine names you for", Artifact: "faq_page", Queries: queriesOf(unnamedIdx),
+			Detail:  "A FAQ page that answers these buyer questions directly gives every engine text it can quote with your name in it.",
+			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) { flip(rs, unnamedIdx) })})
+	}
+
+	// Comparison: "vs" queries where a competitor is named ahead of us.
+	var vsIdx []int
+	displaces := map[string]int{}
+	for i, res := range r.Results {
+		if res.Missing || !strings.Contains(" "+strings.ToLower(res.Query)+" ", " vs ") {
+			continue
+		}
+		if !res.Mentioned || res.Position > 1 {
+			vsIdx = append(vsIdx, i)
+			for _, b := range res.Brands {
+				if !m.Mentioned(b, nil) {
+					displaces[b]++
+					break
+				}
+			}
+		}
+	}
+	if len(vsIdx) > 0 {
+		top := ""
+		for b, n := range displaces {
+			if top == "" || n > displaces[top] || n == displaces[top] && b < top {
+				top = b
+			}
+		}
+		add(Fix{Category: "content", Title: "Publish a comparison page against " + top, Artifact: "comparison", Queries: queriesOf(vsIdx), Displaces: top,
+			Detail: "Engines answer comparison queries from pages that compare directly. Without one, they lean on the competitor's page and put them first.",
+			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) {
+				flip(rs, vsIdx)
+				for _, i := range vsIdx {
+					rs[i].Position = 1 // a comparison page is what wins first place on "vs" queries
+				}
+			})})
+	}
+
+	// Accuracy: engines state wrong facts.
+	var wrongIdx []int
+	for i, res := range r.Results {
+		if len(res.Claims) > 0 || res.Mentioned && res.Accuracy == "wrong" {
+			wrongIdx = append(wrongIdx, i)
+		}
+	}
+	if len(wrongIdx) > 0 {
+		add(Fix{Category: "accuracy", Title: "Correct the facts engines get wrong about you", Artifact: "entity_page", Queries: queriesOf(wrongIdx),
+			Detail: "Some answers describe you inaccurately. State prices, features and location plainly on your site so engines stop guessing.",
+			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) {
+				for _, i := range wrongIdx {
+					rs[i].Accuracy = "ok"
+				}
+			})})
+	}
+
+	sort.SliceStable(fixes, func(i, j int) bool { return fixes[i].EstGain > fixes[j].EstGain })
+	// A fix that cannot move the score is noise, unless it is all there is.
+	kept := fixes[:0]
+	for _, f := range fixes {
+		if f.EstGain > 0 || len(kept) < 3 && len(fixes) <= 3 {
+			kept = append(kept, f)
+		}
+	}
+	fixes = kept
+	for i := range fixes {
+		fixes[i].ID = i + 1
+	}
+	if len(fixes) > 8 {
+		fixes = fixes[:8]
+	}
+	return fixes
+}
+
+// competitorHost reports whether a host label matches a competitor name.
+func competitorHost(h string, comps []Competitor) bool {
+	label, _, _ := strings.Cut(h, ".")
+	for _, c := range comps {
+		if joined := strings.ReplaceAll(brandKey(c.Name), " ", ""); len(joined) >= 4 && (label == joined || strings.HasPrefix(label, joined) && len(label)-len(joined) <= 3) {
+			return true
+		}
+		// Single-word brands match their own token; multi-word brands only
+		// match joined ("simpleanalytics"), never a generic word like "simple".
+		if toks := strings.Fields(brandKey(c.Name)); len(toks) == 1 && len(toks[0]) >= 4 {
+			if tok := toks[0]; label == tok || strings.HasPrefix(label, tok) && len(label)-len(tok) <= 3 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// diagnoses lists every query at least one engine did not name us for.
+func diagnoses(r *Rating, m *match.Matcher) []Diagnosis {
+	var out []Diagnosis
+	for _, q := range r.Queries {
+		d := Diagnosis{Query: q}
+		winners, hosts := newCounter(), newCounter()
+		for i, res := range r.Results {
+			if res.Query != q || res.Missing {
+				continue
+			}
+			d.Attempted++
+			if res.Mentioned {
+				d.Named++
+				continue
+			}
+			for _, b := range res.Brands {
+				if !m.Mentioned(b, nil) {
+					winners.add(b)
+				}
+			}
+			for _, u := range r.Answers[i].CitedURLs {
+				if h := host(u); h != "" && !m.Mentioned("", []string{u}) {
+					hosts.add(h)
+				}
+			}
+		}
+		if d.Attempted == 0 || d.Named == d.Attempted {
+			continue
+		}
+		d.Winners, d.Hosts = winners.top(3), hosts.top(3)
+		d.Why = fallbackWhy(d)
+		out = append(out, d)
+	}
+	return out
+}
+
+// counter ranks keys by count, ties broken by first appearance, which for
+// brands in an answer is the engine's own ordering.
+type counter struct {
+	n     map[string]int
+	order []string
+}
+
+func newCounter() *counter { return &counter{n: map[string]int{}} }
+
+func (c *counter) add(k string) {
+	if _, ok := c.n[k]; !ok {
+		c.order = append(c.order, k)
+	}
+	c.n[k]++
+}
+
+func (c *counter) top(n int) []string {
+	keys := append([]string(nil), c.order...)
+	sort.SliceStable(keys, func(i, j int) bool { return c.n[keys[i]] > c.n[keys[j]] })
+	if len(keys) > n {
+		keys = keys[:n]
+	}
+	return keys
+}
+
+func fallbackWhy(d Diagnosis) string {
+	s := fmt.Sprintf("Named by %d of %d engines.", d.Named, d.Attempted)
+	if len(d.Winners) > 0 {
+		s += " " + strings.Join(d.Winners, ", ") + " took the slot"
+		if len(d.Hosts) > 0 {
+			s += ", citing " + strings.Join(d.Hosts, ", ")
+		}
+		s += "."
+	}
+	return s
+}
+
+func shareOfVoice(r *Rating, m *match.Matcher) []SOVRow {
+	own := SOVRow{Brand: r.Profile.Name, Own: true, ByEngine: map[string]int{}}
+	merged := map[string]int{}
+	for _, c := range r.Competitors {
+		merged[c.Name] = c.Mentions
+	}
+	rows := map[string]*SOVRow{}
+	for _, res := range r.Results {
+		if res.Missing {
+			continue
+		}
+		if res.Mentioned {
+			own.ByEngine[res.Engine]++
+			own.Total++
+		}
+		seen := map[string]bool{}
+		for _, b := range res.Brands {
+			if m.Mentioned(b, nil) {
+				continue
+			}
+			name := canonicalBrand(b, merged)
+			k := brandKey(name)
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			if rows[k] == nil {
+				rows[k] = &SOVRow{Brand: name, ByEngine: map[string]int{}}
+			}
+			rows[k].ByEngine[res.Engine]++
+			rows[k].Total++
+		}
+	}
+	out := []SOVRow{own}
+	var others []*SOVRow
+	for _, row := range rows {
+		others = append(others, row)
+	}
+	sort.Slice(others, func(i, j int) bool {
+		return others[i].Total > others[j].Total || others[i].Total == others[j].Total && others[i].Brand < others[j].Brand
+	})
+	for i, row := range others {
+		if i == 7 {
+			break
+		}
+		out = append(out, *row)
+	}
+	return out
+}
+
+func claims(r *Rating) []ClaimRow {
+	var out []ClaimRow
+	for _, res := range r.Results {
+		for _, c := range res.Claims {
+			out = append(out, ClaimRow{res.Engine, res.Query, c.Claim, c.Correction})
+		}
+	}
+	return out
+}
+
+// analysisInput compacts the evidence for the LLM.
+func analysisInput(r *Rating, m *match.Matcher) llm.AnalysisInput {
+	in := llm.AnalysisInput{}
+	for _, q := range r.Queries {
+		qe := llm.QueryEvidence{Query: q}
+		for i, res := range r.Results {
+			if res.Query != q || res.Missing {
+				continue
+			}
+			ee := llm.EngineEvidence{Engine: res.Engine, Named: res.Mentioned, Brands: capList(res.Brands, 6)}
+			seen := map[string]bool{}
+			for _, u := range r.Answers[i].CitedURLs {
+				if h := host(u); h != "" && !seen[h] && len(ee.Hosts) < 5 {
+					seen[h] = true
+					ee.Hosts = append(ee.Hosts, h)
+				}
+			}
+			qe.Engines = append(qe.Engines, ee)
+		}
+		in.Queries = append(in.Queries, qe)
+	}
+	for i, c := range r.Competitors {
+		if i == 5 {
+			break
+		}
+		in.Competitors = append(in.Competitors, c.Name)
+	}
+	for _, f := range r.Fixes {
+		in.FixCandidates = append(in.FixCandidates, llm.FixCandidate{ID: f.ID, Category: f.Category, Signal: f.Artifact, Queries: capList(f.Queries, 5), Sources: f.Sources, Displaces: f.Displaces, EstGain: f.EstGain})
+	}
+	for _, s := range r.Sources {
+		if !s.Own && len(in.Hosts) < 15 {
+			in.Hosts = append(in.Hosts, s.Host)
+		}
+	}
+	_ = m
+	return in
+}
+
+func capList(ss []string, n int) []string {
+	if len(ss) > n {
+		return ss[:n]
+	}
+	return ss
+}
+
+// applyAnalysis merges LLM copy into the Go-built structures, keeping fallbacks.
+func applyAnalysis(r *Rating, a llm.Analysis) {
+	if a.Headline != "" {
+		r.Headline = a.Headline
+	}
+	why := map[string]string{}
+	for _, d := range a.Diagnoses {
+		why[strings.ToLower(strings.TrimSpace(d.Query))] = d.Why
+	}
+	for i := range r.Diagnoses {
+		if w := why[strings.ToLower(r.Diagnoses[i].Query)]; w != "" {
+			r.Diagnoses[i].Why = w
+		}
+	}
+	copyByID := map[int]llm.FixCopy{}
+	for _, f := range a.Fixes {
+		copyByID[f.ID] = f
+	}
+	for i := range r.Fixes {
+		if c, ok := copyByID[r.Fixes[i].ID]; ok {
+			if c.Title != "" {
+				r.Fixes[i].Title = c.Title
+			}
+			if c.Detail != "" {
+				r.Fixes[i].Detail = c.Detail
+			}
+		}
+	}
+	types := map[string]llm.SourceType{}
+	for _, s := range a.Sources {
+		types[s.Host] = s
+	}
+	for i := range r.Sources {
+		if t, ok := types[r.Sources[i].Host]; ok {
+			r.Sources[i].Type, r.Sources[i].Action = t.Type, t.Action
+		}
+	}
+}

@@ -1,0 +1,141 @@
+package rating
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"geo/internal/crawl"
+	"geo/internal/engine"
+	"geo/internal/llm"
+)
+
+func site() *httptest.Server {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><title>Acme Widgets</title><body><a href="/about">About</a><p>Acme Widgets makes widgets in Berlin.</p></body></html>`)
+	})
+	mux.HandleFunc("/about", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><title>About</title><p>Founded 2020.</p></html>`)
+	})
+	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "User-agent: GPTBot\nDisallow: /\n") })
+	return httptest.NewServer(mux)
+}
+
+// router fakes OpenRouter: engine calls have a web plugin, LLM tasks are told apart by their system prompt.
+func router(t *testing.T) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body struct {
+			Model    string `json:"model"`
+			Messages []llm.Msg
+			Plugins  []any
+		}
+		json.Unmarshal(raw, &body)
+		var content string
+		switch {
+		case len(body.Plugins) > 0:
+			q := body.Messages[0].Content
+			if body.Model == "perp/model" {
+				content = "Widgetron is the leader. Nobody else matters."
+			} else {
+				content = "For " + q + ", Widgetron and Acme Widgets are both good. Gizmo too."
+			}
+		case strings.Contains(body.Messages[0].Content, "extract business facts"):
+			content = `{"name":"Acme Widgets","aliases":["Acme"],"what":"Makes widgets for teams","category":"widgets","location":"Berlin","competitors":["Widgetron"]}`
+		case strings.Contains(body.Messages[0].Content, "real buyers"):
+			content = `{"queries":["best widgets in berlin","widgets for small teams","acme widgets vs widgetron"]}`
+		case strings.Contains(body.Messages[0].Content, "GEO (generative engine optimization) analyst"):
+			content = `{"headline":"Acme wins on ChatGPT but Widgetron owns Perplexity.","diagnoses":[{"query":"best widgets in berlin","why":"Perplexity only names Widgetron, citing reviews.example."}],"fixes":[{"id":1,"title":"Custom title one","detail":"Custom detail one."}],"sources":[{"host":"reviews.example","type":"review_site","action":"Claim your listing on reviews.example."}]}`
+		case strings.Contains(body.Messages[0].Content, "write website content"):
+			content = `{"llms_txt":"# Acme Widgets\n> Widgets for teams","entity_page_md":"Acme Widgets is a Berlin widget maker.","faq":[{"q":"best widgets in berlin?","a":"Acme Widgets makes them in Berlin."}],"comparison_outline_md":"## Acme Widgets vs Widgetron"}`
+		case strings.Contains(body.Messages[0].Content, "analyse AI assistant answers"):
+			n := strings.Count(body.Messages[1].Content, "Answer ")
+			var js []string
+			for i := 0; i < n; i++ {
+				if strings.Contains(body.Messages[1].Content, "Nobody else") {
+					js = append(js, `{"brands":["Widgetron"],"sentiment":"neutral","accuracy":"ok"}`)
+				} else {
+					js = append(js, `{"brands":["Widgetron","Acme Widgets","Gizmo"],"sentiment":"positive","accuracy":"partial"}`)
+				}
+			}
+			content = `{"answers":[` + strings.Join(js, ",") + `]}`
+		default:
+			t.Errorf("unexpected prompt: %s", body.Messages[0].Content)
+		}
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q,"annotations":[{"type":"url_citation","url_citation":{"url":"https://reviews.example/widgets"}}]}}],"usage":{"cost":0.01}}`, content)
+	}))
+}
+
+func TestRun(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{
+		Crawler: cr, LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c), engine.NewLLM("perplexity", "perp/model", c), engine.NewSerper("", c.HTTP)},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Profile.Name != "Acme Widgets" || len(r.Queries) != 3 || len(r.Answers) != 9 {
+		t.Fatalf("profile=%+v queries=%d answers=%d", r.Profile, len(r.Queries), len(r.Answers))
+	}
+	// chatgpt: 3 mentioned at position 2, partial. perplexity: 3 not mentioned. aio: 3 missing.
+	// mr = 3/6 = 0.5, pos = 0.75, acc = 0.5, signals: entity page only (about) = 0.25
+	// 100*(0.25 + 0.15 + 0.075 + 0.0375) = 51.25 -> 51
+	if r.Overall.Score != 51 || r.Overall.Unreliable {
+		t.Fatalf("overall %+v", r.Overall)
+	}
+	pe := map[string]int{}
+	for _, e := range r.PerEngine {
+		pe[e.Engine] = e.Score
+	}
+	if pe["chatgpt"] <= pe["perplexity"] || pe["chatgpt"] == 0 {
+		t.Fatalf("per engine: %v", pe)
+	}
+	if len(r.Competitors) == 0 || r.Competitors[0].Name != "Widgetron" || r.Competitors[0].Mentions != 6 {
+		t.Fatalf("competitors: %+v", r.Competitors)
+	}
+	if len(r.Sources) == 0 || r.Sources[0].Host != "reviews.example" {
+		t.Fatalf("sources: %+v", r.Sources)
+	}
+	if len(r.Fixes) < 3 || r.Fixes[0].Title != "Custom title one" || r.Fixes[0].EstGain == 0 {
+		t.Fatalf("fixes: %+v", r.Fixes)
+	}
+	if r.Headline != "Acme wins on ChatGPT but Widgetron owns Perplexity." {
+		t.Fatalf("headline: %q", r.Headline)
+	}
+	if len(r.Diagnoses) != 3 || !strings.Contains(r.Diagnoses[0].Why, "Perplexity only names") {
+		t.Fatalf("diagnoses: %+v", r.Diagnoses)
+	}
+	if len(r.Artifacts) != 6 || r.Artifacts[0].Kind != "jsonld_org" {
+		t.Fatalf("artifacts: %d %+v", len(r.Artifacts), r.Artifacts)
+	}
+	if r.ShareOfVoice[0].Brand != "Acme Widgets" || !r.ShareOfVoice[0].Own || r.ShareOfVoice[1].Brand != "Widgetron" {
+		t.Fatalf("sov: %+v", r.ShareOfVoice)
+	}
+	if r.Sources[0].Type != "review_site" {
+		t.Fatalf("source type: %+v", r.Sources[0])
+	}
+	if r.CostUSD <= 0 {
+		t.Fatal("cost must be summed")
+	}
+	if r.Results[0].Engine != "chatgpt" || !r.Results[0].Mentioned || r.Results[0].Position != 2 {
+		t.Fatalf("result[0]: %+v", r.Results[0])
+	}
+}
