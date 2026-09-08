@@ -84,5 +84,5 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, u db.User) {
 }
 
 func siteView(s db.Site) map[string]any {
-	return map[string]any{"id": s.ID, "domain": s.Domain}
+	return map[string]any{"id": s.ID, "domain": s.Domain, "slug": s.Slug}
 }

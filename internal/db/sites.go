@@ -12,6 +12,7 @@ type Site struct {
 	ID     int64
 	UserID int64
 	Domain string
+	Slug   string // the free rating it was claimed from; empty for a bare site
 }
 
 type Query struct {
@@ -28,8 +29,11 @@ const (
 
 func (d *DB) SiteByUser(ctx context.Context, userID int64) (Site, error) {
 	var s Site
-	err := d.QueryRow(ctx, `SELECT id, user_id, domain FROM sites WHERE user_id = $1`, userID).
-		Scan(&s.ID, &s.UserID, &s.Domain)
+	err := d.QueryRow(ctx, `
+		SELECT s.id, s.user_id, s.domain, COALESCE(f.slug, '')
+		FROM sites s LEFT JOIN free_ratings f ON f.id = s.free_rating_id
+		WHERE s.user_id = $1`, userID).
+		Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -85,7 +89,7 @@ func (d *DB) ClaimSite(ctx context.Context, userID int64, slug, email string, qu
 	if err != nil {
 		return s, err
 	}
-	s = Site{UserID: userID, Domain: domain}
+	s = Site{UserID: userID, Domain: domain, Slug: slug}
 	if err := tx.QueryRow(ctx,
 		`INSERT INTO sites (user_id, domain, free_rating_id) VALUES ($1, $2, $3) RETURNING id`,
 		userID, domain, ratingID).Scan(&s.ID); err != nil {
