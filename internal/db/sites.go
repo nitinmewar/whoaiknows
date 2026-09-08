@@ -1,0 +1,211 @@
+package db
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type Site struct {
+	ID     int64
+	UserID int64
+	Domain string
+}
+
+type Query struct {
+	ID     int64
+	Text   string
+	Source string // auto|user
+}
+
+// MaxQueries and MaxCompetitors are the plan limits.
+const (
+	MaxQueries     = 50
+	MaxCompetitors = 5
+)
+
+func (d *DB) SiteByUser(ctx context.Context, userID int64) (Site, error) {
+	var s Site
+	err := d.QueryRow(ctx, `SELECT id, user_id, domain FROM sites WHERE user_id = $1`, userID).
+		Scan(&s.ID, &s.UserID, &s.Domain)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrNotFound
+	}
+	return s, err
+}
+
+// CreateSite starts tracking a domain with no history behind it.
+func (d *DB) CreateSite(ctx context.Context, userID int64, domain string) (Site, error) {
+	s := Site{UserID: userID, Domain: domain}
+	err := d.QueryRow(ctx, `INSERT INTO sites (user_id, domain) VALUES ($1, $2) RETURNING id`, userID, domain).Scan(&s.ID)
+	if isDuplicate(err) {
+		return s, ErrDuplicate
+	}
+	return s, err
+}
+
+// ClaimableRating is the most recent finished free rating for this address that
+// no account has claimed yet, so a new customer starts from work already done.
+func (d *DB) ClaimableRating(ctx context.Context, email string) (RatingRow, error) {
+	var r RatingRow
+	err := d.QueryRow(ctx, `
+		SELECT f.id, f.slug, f.domain, f.status, f.result, f.created_at
+		FROM free_ratings f
+		WHERE f.email = $1 AND f.status = 'done'
+		  AND NOT EXISTS (SELECT 1 FROM sites s WHERE s.free_rating_id = f.id)
+		ORDER BY f.created_at DESC LIMIT 1`, email).
+		Scan(&r.ID, &r.Slug, &r.Domain, &r.Status, &r.Result, &r.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	return r, err
+}
+
+// ClaimSite creates the site and seeds it from a free rating in one
+// transaction. The email match is part of the SQL, so a slug alone is never
+// enough to attach somebody else's rating to your account.
+func (d *DB) ClaimSite(ctx context.Context, userID int64, slug, email string, queries, competitors []string) (Site, error) {
+	var s Site
+	tx, err := d.Begin(ctx)
+	if err != nil {
+		return s, err
+	}
+	defer tx.Rollback(ctx)
+
+	var ratingID int64
+	var domain string
+	err = tx.QueryRow(ctx,
+		`SELECT id, domain FROM free_ratings WHERE slug = $1 AND email = $2 AND status = 'done'`, slug, email).
+		Scan(&ratingID, &domain)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrNotFound
+	}
+	if err != nil {
+		return s, err
+	}
+	s = Site{UserID: userID, Domain: domain}
+	if err := tx.QueryRow(ctx,
+		`INSERT INTO sites (user_id, domain, free_rating_id) VALUES ($1, $2, $3) RETURNING id`,
+		userID, domain, ratingID).Scan(&s.ID); err != nil {
+		if isDuplicate(err) {
+			return s, ErrDuplicate
+		}
+		return s, err
+	}
+	if err := insertQueries(ctx, tx, s.ID, queries, "auto"); err != nil {
+		return s, err
+	}
+	if err := insertCompetitors(ctx, tx, s.ID, competitors); err != nil {
+		return s, err
+	}
+	return s, tx.Commit(ctx)
+}
+
+func insertQueries(ctx context.Context, tx pgx.Tx, siteID int64, texts []string, source string) error {
+	for _, t := range texts {
+		if t = strings.TrimSpace(t); t == "" {
+			continue
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO queries (site_id, text, source) VALUES ($1, $2, $3)
+			 ON CONFLICT (site_id, lower(text)) DO NOTHING`, siteID, t, source); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func insertCompetitors(ctx context.Context, tx pgx.Tx, siteID int64, names []string) error {
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO competitors (site_id, name) VALUES ($1, $2)
+			 ON CONFLICT (site_id, lower(name)) DO NOTHING`, siteID, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *DB) Queries(ctx context.Context, siteID int64) ([]Query, error) {
+	rows, err := d.Query(ctx, `SELECT id, text, source FROM queries WHERE site_id = $1 ORDER BY id`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Query{}
+	for rows.Next() {
+		var q Query
+		if err := rows.Scan(&q.ID, &q.Text, &q.Source); err != nil {
+			return nil, err
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}
+
+// SetQueries replaces the list: what the editor sends is what the site tracks.
+func (d *DB) SetQueries(ctx context.Context, siteID int64, texts []string) error {
+	tx, err := d.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM queries WHERE site_id = $1`, siteID); err != nil {
+		return err
+	}
+	if err := insertQueries(ctx, tx, siteID, texts, "user"); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// AddQueries keeps the customer's list and appends anything new a run
+// generated, without disturbing what they wrote.
+func (d *DB) AddQueries(ctx context.Context, siteID int64, texts []string) error {
+	tx, err := d.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := insertQueries(ctx, tx, siteID, texts, "auto"); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (d *DB) Competitors(ctx context.Context, siteID int64) ([]string, error) {
+	rows, err := d.Query(ctx, `SELECT name FROM competitors WHERE site_id = $1 ORDER BY id`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) SetCompetitors(ctx context.Context, siteID int64, names []string) error {
+	tx, err := d.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM competitors WHERE site_id = $1`, siteID); err != nil {
+		return err
+	}
+	if err := insertCompetitors(ctx, tx, siteID, names); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

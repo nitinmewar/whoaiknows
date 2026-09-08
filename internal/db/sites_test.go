@@ -1,0 +1,124 @@
+package db
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+// seedRating inserts a finished free rating owned by email.
+func seedRating(t *testing.T, d *DB, slug, domain, email string) int64 {
+	t.Helper()
+	var id int64
+	err := d.QueryRow(context.Background(),
+		`INSERT INTO free_ratings (slug, domain, email, ip_hash, status, result, finished_at)
+		 VALUES ($1, $2, $3, 'ip', 'done', '{}'::jsonb, now()) RETURNING id`, slug, domain, email).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestClaimSiteRequiresTheSameEmail(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	owner, _ := d.CreateUser(ctx, "owner@b.co", "h")
+	stranger, _ := d.CreateUser(ctx, "stranger@b.co", "h")
+	seedRating(t, d, "acme-com-1", "acme.com", "owner@b.co")
+
+	// Knowing the public slug must not be enough to take somebody's rating.
+	if _, err := d.ClaimSite(ctx, stranger.ID, "acme-com-1", "stranger@b.co", nil, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a different address must not claim it: %v", err)
+	}
+	site, err := d.ClaimSite(ctx, owner.ID, "acme-com-1", "owner@b.co",
+		[]string{"best widgets", "widgets for teams", "best widgets"}, []string{"Widgetron", "Gizmo"})
+	if err != nil || site.Domain != "acme.com" {
+		t.Fatalf("%+v %v", site, err)
+	}
+	qs, _ := d.Queries(ctx, site.ID)
+	if len(qs) != 2 || qs[0].Text != "best widgets" || qs[0].Source != "auto" {
+		t.Fatalf("seeded queries, deduplicated: %+v", qs)
+	}
+	comps, _ := d.Competitors(ctx, site.ID)
+	if len(comps) != 2 || comps[0] != "Widgetron" {
+		t.Fatalf("seeded competitors: %v", comps)
+	}
+	// One site per account.
+	seedRating(t, d, "acme-com-2", "other.com", "owner@b.co")
+	if _, err := d.ClaimSite(ctx, owner.ID, "acme-com-2", "owner@b.co", nil, nil); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("second site: %v", err)
+	}
+}
+
+func TestClaimableRating(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, _ := d.CreateUser(ctx, "owner@b.co", "h")
+	seedRating(t, d, "old", "old.com", "owner@b.co")
+	seedRating(t, d, "new", "new.com", "owner@b.co")
+
+	got, err := d.ClaimableRating(ctx, "owner@b.co")
+	if err != nil || got.Slug != "new" {
+		t.Fatalf("the most recent rating is offered: %+v %v", got, err)
+	}
+	if _, err := d.ClaimableRating(ctx, "nobody@b.co"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("%v", err)
+	}
+	// Once claimed it is no longer on offer, and the older one takes its place.
+	if _, err := d.ClaimSite(ctx, u.ID, "new", "owner@b.co", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err = d.ClaimableRating(ctx, "owner@b.co")
+	if err != nil || got.Slug != "old" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestQueryAndCompetitorEditing(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, _ := d.CreateUser(ctx, "a@b.co", "h")
+	site, err := d.CreateSite(ctx, u.ID, "acme.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.SetQueries(ctx, site.ID, []string{"one", "two", " three "}); err != nil {
+		t.Fatal(err)
+	}
+	qs, _ := d.Queries(ctx, site.ID)
+	if len(qs) != 3 || qs[2].Text != "three" || qs[0].Source != "user" {
+		t.Fatalf("%+v", qs)
+	}
+	// Replace semantics: what the editor sends is what the site tracks.
+	if err := d.SetQueries(ctx, site.ID, []string{"two", "four"}); err != nil {
+		t.Fatal(err)
+	}
+	qs, _ = d.Queries(ctx, site.ID)
+	if len(qs) != 2 || qs[0].Text != "two" || qs[1].Text != "four" {
+		t.Fatalf("%+v", qs)
+	}
+	// A run's newly generated queries are added without disturbing those.
+	if err := d.AddQueries(ctx, site.ID, []string{"four", "five"}); err != nil {
+		t.Fatal(err)
+	}
+	qs, _ = d.Queries(ctx, site.ID)
+	if len(qs) != 3 || qs[2].Text != "five" || qs[2].Source != "auto" {
+		t.Fatalf("added without duplicating: %+v", qs)
+	}
+
+	if err := d.SetCompetitors(ctx, site.ID, []string{"A", "B"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetCompetitors(ctx, site.ID, []string{"C"}); err != nil {
+		t.Fatal(err)
+	}
+	if comps, _ := d.Competitors(ctx, site.ID); len(comps) != 1 || comps[0] != "C" {
+		t.Fatalf("%v", comps)
+	}
+	// Deleting the site takes its queries with it.
+	d.Exec(ctx, `DELETE FROM sites WHERE id = $1`, site.ID)
+	if qs, _ := d.Queries(ctx, site.ID); len(qs) != 0 {
+		t.Fatalf("queries outlived the site: %+v", qs)
+	}
+}

@@ -92,6 +92,7 @@ type RatingRow struct {
 	ID         int64
 	Slug       string
 	Domain     string
+	Email      string
 	Status     string
 	Result     []byte
 	Error      string
@@ -147,8 +148,8 @@ func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash string, lim
 func (d *DB) Rating(ctx context.Context, slug string) (RatingRow, error) {
 	var r RatingRow
 	var errText *string
-	err := d.QueryRow(ctx, "SELECT id, slug, domain, status, result, error, created_at, finished_at FROM free_ratings WHERE slug = $1", slug).
-		Scan(&r.ID, &r.Slug, &r.Domain, &r.Status, &r.Result, &errText, &r.CreatedAt, &r.FinishedAt)
+	err := d.QueryRow(ctx, "SELECT id, slug, domain, email, status, result, error, created_at, finished_at FROM free_ratings WHERE slug = $1", slug).
+		Scan(&r.ID, &r.Slug, &r.Domain, &r.Email, &r.Status, &r.Result, &errText, &r.CreatedAt, &r.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
