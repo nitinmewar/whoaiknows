@@ -1,0 +1,221 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"time"
+
+	"geo/internal/auth"
+	"geo/internal/db"
+)
+
+const (
+	sessionCookie = "sid"
+	sessionTTL    = 30 * 24 * time.Hour
+	minPassword   = 8
+	maxPassword   = 200
+)
+
+// dummyHash is verified when the email is unknown, so a wrong address and a
+// wrong password take the same time and neither reveals who has an account.
+var dummyHash = auth.HashPassword("password-that-is-never-used")
+
+// handler is a route that needs a signed-in user.
+type handler func(w http.ResponseWriter, r *http.Request, u db.User)
+
+// user resolves the session cookie. The second result is false for anonymous
+// requests, which is not an error.
+func (s *Server) user(r *http.Request) (db.User, bool) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil || c.Value == "" {
+		return db.User{}, false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	u, err := s.DB.UserBySession(ctx, auth.Hash(c.Value))
+	if err != nil {
+		if !errors.Is(err, db.ErrNotFound) {
+			log.Printf("session lookup: %v", err)
+		}
+		return db.User{}, false
+	}
+	return u, true
+}
+
+// authed requires a session.
+func (s *Server) authed(h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u, ok := s.user(r)
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in required"})
+			return
+		}
+		h(w, r, u)
+	}
+}
+
+// active requires a session and a live subscription. Gating happens here, on
+// the server, never on what the browser believes about the plan.
+func (s *Server) active(h handler) http.HandlerFunc {
+	return s.authed(func(w http.ResponseWriter, r *http.Request, u db.User) {
+		if !u.Paid() {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "subscription required"})
+			return
+		}
+		h(w, r, u)
+	})
+}
+
+func (s *Server) setSession(w http.ResponseWriter, r *http.Request, userID int64) error {
+	raw, hash := auth.NewToken()
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if err := s.DB.CreateSession(ctx, userID, hash, sessionTTL); err != nil {
+		return err
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: raw, Path: "/", HttpOnly: true,
+		Secure: s.Secure, SameSite: http.SameSiteLaxMode, MaxAge: int(sessionTTL.Seconds()),
+	})
+	return nil
+}
+
+func (s *Server) clearSession(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: "", Path: "/", HttpOnly: true,
+		Secure: s.Secure, SameSite: http.SameSiteLaxMode, MaxAge: -1,
+	})
+}
+
+type credentials struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(v); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
+		return false
+	}
+	return true
+}
+
+func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
+	var req credentials
+	if !decode(w, r, &req) {
+		return
+	}
+	email, ok := validEmail(req.Email)
+	if !ok {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Enter a valid email address.", "field": "email"})
+		return
+	}
+	if len(req.Password) < minPassword || len(req.Password) > maxPassword {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Use a password of at least 8 characters.", "field": "password"})
+		return
+	}
+	if !s.signupIP.allow(s.hashIP(r)) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Too many sign-ups from your network. Try again later."})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	u, err := s.DB.CreateUser(ctx, email, auth.HashPassword(req.Password))
+	switch {
+	case errors.Is(err, db.ErrDuplicate):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "That email already has an account. Sign in instead.", "field": "email"})
+		return
+	case err != nil:
+		log.Printf("signup: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	if err := s.setSession(w, r, u.ID); err != nil {
+		log.Printf("signup session: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{})
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var req credentials
+	if !decode(w, r, &req) {
+		return
+	}
+	email, _ := validEmail(req.Email)
+	if !s.loginIP.allow(s.hashIP(r)) || (email != "" && !s.loginEmail.allow(email)) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Too many attempts. Try again in a few minutes."})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	u, err := s.DB.UserByEmail(ctx, email)
+	// Always run the hash, even for an unknown address, so the response time
+	// does not reveal which emails have accounts.
+	hash := dummyHash
+	if err == nil && u.PasswordHash != "" {
+		hash = u.PasswordHash
+	}
+	if !auth.CheckPassword(req.Password, hash) || err != nil || u.PasswordHash == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Wrong email or password."})
+		return
+	}
+	if err := s.setSession(w, r, u.ID); err != nil {
+		log.Printf("login session: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		if err := s.DB.DeleteSession(ctx, auth.Hash(c.Value)); err != nil {
+			log.Printf("logout: %v", err)
+		}
+	}
+	s.clearSession(w)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// setPassword lets a magic-link user add a password, and anyone change one.
+func (s *Server) setPassword(w http.ResponseWriter, r *http.Request, u db.User) {
+	var req credentials
+	if !decode(w, r, &req) {
+		return
+	}
+	if len(req.Password) < minPassword || len(req.Password) > maxPassword {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Use a password of at least 8 characters.", "field": "password"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := s.DB.SetPassword(ctx, u.ID, auth.HashPassword(req.Password)); err != nil {
+		log.Printf("set password: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// me is what the SPA loads on boot to decide what to render.
+func (s *Server) me(w http.ResponseWriter, r *http.Request, u db.User) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"user": userView(u)})
+}
+
+func userView(u db.User) map[string]any {
+	return map[string]any{
+		"email":                u.Email,
+		"plan_status":          u.PlanStatus,
+		"period_end":           u.PeriodEnd,
+		"cancel_at_period_end": u.CancelAtPeriodEnd,
+		"has_password":         u.PasswordHash != "",
+	}
+}
