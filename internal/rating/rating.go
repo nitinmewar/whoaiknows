@@ -28,8 +28,14 @@ type Deps struct {
 
 type Options struct {
 	BaseURL string // tests; empty means https://domain with http fallback
-	Queries int
+	Queries int    // target number of queries
 	Pages   int
+	// Fixed is the customer's own query list on a tracked run. Anything short
+	// of Queries is topped up by the generator; a full list skips it entirely.
+	Fixed []string
+	// Competitors the customer tracks. They stay on the board and in share of
+	// voice even in a week where no engine names them.
+	Competitors []string
 }
 
 type Result struct {
@@ -108,7 +114,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		r.Signals.Definition = crawl.HasDefinition(site.Pages[0].Text, match.Aliases(r.Profile.Name, domain, r.Profile.Aliases))
 	}
 	r.Detail = site.Detail
-	if r.Queries, err = d.LLM.Queries(ctx, r.Profile, o.Queries); err != nil {
+	if r.Queries, err = queries(ctx, d, r.Profile, o); err != nil {
 		return nil, fmt.Errorf("queries: %w", err)
 	}
 
@@ -165,11 +171,11 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		}
 		r.PerEngine = append(r.PerEngine, es)
 	}
-	r.Competitors = competitors(r.Results, m)
+	r.Competitors = pinCompetitors(competitors(r.Results, m), o.Competitors)
 	r.Sources = sources(r.Answers, m)
 	r.Fixes = fixCandidates(r, m)
 	r.Diagnoses = diagnoses(r, m)
-	r.ShareOfVoice = shareOfVoice(r, m)
+	r.ShareOfVoice = shareOfVoice(r, m, o.Competitors)
 	r.Claims = claims(r)
 	r.Headline = fallbackHeadline(r)
 
@@ -223,6 +229,68 @@ func fallbackHeadline(r *Rating) string {
 		s += fmt.Sprintf("; %s is named most often instead", r.Competitors[0].Name)
 	}
 	return s + "."
+}
+
+// queries keeps the customer's list and only asks the model for the shortfall.
+func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	add := func(q string) {
+		q = strings.TrimSpace(q)
+		if k := strings.ToLower(q); q != "" && !seen[k] {
+			seen[k] = true
+			out = append(out, q)
+		}
+	}
+	for _, q := range o.Fixed {
+		add(q)
+	}
+	need := o.Queries - len(out)
+	if need <= 0 {
+		return out, nil
+	}
+	gen, err := d.LLM.Queries(ctx, p, need)
+	if err != nil {
+		// A tracked run still has the customer's own list; only a run with
+		// nothing to ask is a failure.
+		if len(out) > 0 {
+			log.Printf("rating %s: query top-up: %v", p.Domain, err)
+			return out, nil
+		}
+		return nil, err
+	}
+	for _, q := range gen {
+		add(q)
+	}
+	return out, nil
+}
+
+// pinCompetitors puts the tracked names first, keeping their measured counts,
+// and adds any that were not named at all this week.
+func pinCompetitors(found []Competitor, tracked []string) []Competitor {
+	if len(tracked) == 0 {
+		return found
+	}
+	byKey := map[string]int{}
+	for i, c := range found {
+		byKey[brandKey(c.Name)] = i
+	}
+	out := make([]Competitor, 0, len(found)+len(tracked))
+	used := map[int]bool{}
+	for _, name := range tracked {
+		if i, ok := byKey[brandKey(name)]; ok {
+			out = append(out, Competitor{Name: name, Mentions: found[i].Mentions})
+			used[i] = true
+			continue
+		}
+		out = append(out, Competitor{Name: name})
+	}
+	for i, c := range found {
+		if !used[i] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func crawlSite(ctx context.Context, c *crawl.Client, domain string, o Options) (*crawl.Site, error) {
