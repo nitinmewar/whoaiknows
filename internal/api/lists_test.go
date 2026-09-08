@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -88,7 +89,8 @@ func TestListsRejectOverTheCapAndLeaveTheStoredListAlone(t *testing.T) {
 	// endpoints allow, which is why the editors have their own limit.
 	full := make([]string, 50)
 	for i := range full {
-		full[i] = strings.Repeat("q", 190) + strings.Repeat("x", i%9+1)
+		// Each one distinct, or the unique index folds them and the count lies.
+		full[i] = strings.Repeat("q", 190) + fmt.Sprintf("%03d", i)
 	}
 	if st, out := c.put("/api/site/queries", map[string]any{"queries": full}, true); st != 200 || len(out["queries"].([]any)) != 50 {
 		t.Fatalf("50 queries of 200 chars must be accepted: %d %v", st, out["error"])
