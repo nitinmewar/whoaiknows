@@ -155,15 +155,12 @@ Anatomy is exact. Sizes are the light-theme defaults.
   600. Unchanged rationale: monograms, never third-party favicons.
 - **EngineLogo / EngineName.** Nine engines: ChatGPT, Gemini, Perplexity,
   Google AI Overviews, Claude, Grok, Meta AI, DeepSeek and Microsoft Copilot.
-  The real brand marks, taken from simple-icons (16.30.0) rather than
-  approximated by hand; OpenAI's is inlined because simple-icons dropped it,
-  and Google's keeps its own four fills because that mark is multicolour by
-  definition. Grok and Microsoft Copilot have no mark in simple-icons and are
-  not simple enough to redraw from memory, so they show a brand-coloured
-  monogram until the official SVG is dropped in. Mark and name share one colour
-  so the pair reads as a single lockup. An engine is an identity, not a measurement, and colour is
-  how a reader picks one out of a row at a glance. A `mono` prop drops back to
-  `currentColor` where a coloured mark would be wrong.
+  The vendors' own marks, from lobe-icons 1.95.0 (MIT), kept as SVG files in
+  `frontend/src/assets/engines/` so any one can be swapped by replacing the
+  file. Monochrome marks (OpenAI, Grok) are filled with `currentColor` and
+  take the engine ink, which is what turns Grok's black mark white on the dark
+  ground; colour marks keep their vendor's gradients. Mark and name share one
+  colour so the pair reads as a single lockup.
 
   Ink is the brand hue darkened until it clears 4.5:1 on the page grey; dark
   mode uses the brand hue itself, which already clears 4.5:1 on the dark ground.
@@ -172,14 +169,14 @@ Anatomy is exact. Sizes are the light-theme defaults.
   | engine | brand | light ink | dark ink |
   |---|---|---|---|
   | ChatGPT | `#10a37f` | `#0c7f63` | `#10a37f` |
-  | Gemini | `#8e75b2` | `#7a6599` | `#8e75b2` |
-  | Perplexity | `#1fb8cd` | `#147987` | `#1fb8cd` |
+  | Gemini | `#3186ff` | `#286ed1` | `#3186ff` |
+  | Perplexity | `#22b8cd` | `#167987` | `#22b8cd` |
   | AI Overviews | `#4285f4` | `#366dc8` | `#4285f4` |
   | Claude | `#d97757` | `#a55a42` | `#d97757` |
   | Grok | `#111113` | `#111113` | `#f4f4f5` |
-  | Meta AI | `#9844ff` | `#8f40f0` | `#9e4fff` |
-  | DeepSeek | `#5786fe` | `#466bcb` | `#5786fe` |
-  | Microsoft Copilot | `#0f6cbd` | `#0f6cbd` | `#3181c6` |
+  | Meta AI | `#7b51ff` | `#764ef5` | `#865fff` |
+  | DeepSeek | `#4d6bfe` | `#4762ea` | `#516efe` |
+  | Microsoft Copilot | `#0588f7` | `#0470cb` | `#0588f7` |
 
   This is the one exception to "colour is reserved for data", and it costs
   something: ChatGPT's green sits near `good` and Claude's clay near `warn`. It
@@ -235,8 +232,10 @@ Always light. Container 1120.
   Display headline in two lines: "Does [logo] ChatGPT" / "recommend your
   business?", cycling all nine engines every 2.6s.
 
-  Line one is a two-column grid, each column half the headline: "Does" is
-  right-aligned in the left half and the engine left-aligned in the right half.
+  Line one is a two-column grid, each column half the headline, and the
+  headline stretches to the container so those halves are halves of the page,
+  not of whatever name happens to be showing: "Does" is right-aligned in the
+  left half and the engine left-aligned in the right half.
   Both halves are fixed fractions, so nothing on the page moves when the name
   changes and no width has to be measured. Under `md` it falls back to a
   centred flex row, where "Does" does shift, because half a 375px screen cannot
