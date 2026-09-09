@@ -150,8 +150,8 @@ export const startRun = () => post<{ run: Run }>('/api/site/runs')
 export type TrendPoint = { id: number; kind: 'free' | 'weekly'; at: string; score: number; engines: Record<string, number> }
 export const getTrend = () => call<{ runs: TrendPoint[] }>('/api/site/trend')
 
-// Both return a Stripe-hosted page to send the browser to. The plan itself
-// only changes when Stripe's webhook says so.
+// Both return a Polar-hosted page to send the browser to. The plan itself
+// only changes when Polar's webhook says so.
 export const billingCheckout = () => post<{ url: string }>('/api/billing/checkout')
 export const billingPortal = () => post<{ url: string }>('/api/billing/portal')
 export const setCompetitors = (competitors: string[]) => put<{ competitors: string[] }>('/api/site/competitors', { competitors })

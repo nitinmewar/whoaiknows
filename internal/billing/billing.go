@@ -1,109 +1,134 @@
-// Package billing is the Stripe integration: two hosted sessions and one
-// webhook, over raw HTTP. The SDK would add a large dependency for this.
+// Package billing is the Polar integration: two hosted sessions and one
+// webhook, over raw HTTP. Polar is the merchant of record, so it is the
+// seller; we send the customer to its pages and listen for what happened.
+// See spec/10-polar.md.
 package billing
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/hex"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type Client struct {
-	BaseURL string
-	HTTP    *http.Client
-	key     string
-	secret  string // webhook signing secret
-	priceID string
+	BaseURL   string
+	HTTP      *http.Client
+	token     string
+	secret    string // webhook signing secret, whsec_...
+	productID string
 }
 
-func New(key, webhookSecret, priceID string) *Client {
+// New builds a client. baseURL is Polar's API, or the sandbox's.
+func New(token, webhookSecret, productID, baseURL string) *Client {
+	if baseURL == "" {
+		baseURL = "https://api.polar.sh"
+	}
 	return &Client{
-		BaseURL: "https://api.stripe.com", HTTP: &http.Client{Timeout: 15 * time.Second},
-		key: key, secret: webhookSecret, priceID: priceID,
+		BaseURL: strings.TrimSuffix(baseURL, "/"), HTTP: &http.Client{Timeout: 15 * time.Second},
+		token: token, secret: webhookSecret, productID: productID,
 	}
 }
 
 // Configured reports whether checkout can be offered at all.
-func (c *Client) Configured() bool { return c.key != "" && c.priceID != "" }
+func (c *Client) Configured() bool { return c.token != "" && c.productID != "" }
 
 type CheckoutParams struct {
 	UserID     int64
 	Email      string
-	CustomerID string // set for a returning customer, so Stripe does not make a second one
 	SuccessURL string
-	CancelURL  string
+	ReturnURL  string
 }
 
-// CheckoutURL creates a subscription Checkout Session. The user id rides on
-// the session and on the subscription's metadata, so every later event can
-// be tied to the account no matter which arrives first.
+// CheckoutURL creates a checkout session. Our user id rides on the customer
+// as external_customer_id, so every later event names the account directly.
 func (c *Client) CheckoutURL(ctx context.Context, p CheckoutParams) (string, error) {
-	uid := strconv.FormatInt(p.UserID, 10)
-	form := url.Values{}
-	form.Set("mode", "subscription")
-	form.Set("line_items[0][price]", c.priceID)
-	form.Set("line_items[0][quantity]", "1")
-	form.Set("success_url", p.SuccessURL)
-	form.Set("cancel_url", p.CancelURL)
-	form.Set("client_reference_id", uid)
-	form.Set("subscription_data[metadata][user_id]", uid)
-	if p.CustomerID != "" {
-		form.Set("customer", p.CustomerID)
-	} else {
-		form.Set("customer_email", p.Email)
+	body := map[string]any{
+		"products":             []string{c.productID},
+		"success_url":          p.SuccessURL,
+		"return_url":           p.ReturnURL,
+		"external_customer_id": strconv.FormatInt(p.UserID, 10),
+		"customer_email":       p.Email,
+		"allow_discount_codes": false,
 	}
-	return c.session(ctx, "/v1/checkout/sessions", form)
+	return c.post(ctx, "/v1/checkouts/", body, "url")
 }
 
-// PortalURL creates a Customer Portal session, where the customer changes
+// PortalURL creates a customer portal session, where the customer changes
 // the card or cancels; the outcome comes back through the webhook.
-func (c *Client) PortalURL(ctx context.Context, customerID, returnURL string) (string, error) {
-	form := url.Values{"customer": {customerID}, "return_url": {returnURL}}
-	return c.session(ctx, "/v1/billing_portal/sessions", form)
+func (c *Client) PortalURL(ctx context.Context, userID int64, returnURL string) (string, error) {
+	body := map[string]any{"external_customer_id": strconv.FormatInt(userID, 10), "return_url": returnURL}
+	return c.post(ctx, "/v1/customer-sessions/", body, "customer_portal_url")
 }
 
-func (c *Client) session(ctx context.Context, path string, form url.Values) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, strings.NewReader(form.Encode()))
+func (c *Client) post(ctx context.Context, path string, body map[string]any, field string) (string, error) {
+	raw, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(raw))
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.key)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
 	res, err := c.HTTP.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("stripe: %w", err)
+		return "", fmt.Errorf("polar: %w", err)
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	out, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		// Stripe's own message is safe to surface; the key is never in it.
-		return "", fmt.Errorf("stripe: status %d: %s", res.StatusCode, stripeMessage(raw))
+		// Polar's own message is safe to surface; the token is never in it.
+		return "", fmt.Errorf("polar: status %d: %s", res.StatusCode, polarMessage(out))
 	}
-	var out struct {
-		URL string `json:"url"`
+	var m map[string]any
+	if json.Unmarshal(out, &m) != nil {
+		return "", errors.New("polar: malformed response")
 	}
-	if json.Unmarshal(raw, &out) != nil || out.URL == "" {
-		return "", errors.New("stripe: no url in response")
+	url, _ := m[field].(string)
+	if url == "" {
+		return "", fmt.Errorf("polar: no %s in response", field)
 	}
-	return out.URL, nil
+	return url, nil
 }
 
-func stripeMessage(raw []byte) string {
+// polarMessage pulls the human-readable part out of an error body: a
+// "detail" string, a list of validation errors, or an OAuth-style pair.
+func polarMessage(raw []byte) string {
 	var e struct {
-		Error struct{ Message string } `json:"error"`
+		Detail           json.RawMessage `json:"detail"`
+		Error            string          `json:"error"`
+		ErrorDescription string          `json:"error_description"`
 	}
-	if json.Unmarshal(raw, &e) == nil && e.Error.Message != "" {
-		return e.Error.Message
+	if json.Unmarshal(raw, &e) == nil {
+		var s string
+		if json.Unmarshal(e.Detail, &s) == nil && s != "" {
+			return s
+		}
+		var list []struct {
+			Msg string `json:"msg"`
+		}
+		if json.Unmarshal(e.Detail, &list) == nil && len(list) > 0 {
+			var msgs []string
+			for _, x := range list {
+				msgs = append(msgs, x.Msg)
+			}
+			return strings.Join(msgs, "; ")
+		}
+		if e.ErrorDescription != "" {
+			return e.ErrorDescription
+		}
+		if e.Error != "" {
+			return e.Error
+		}
 	}
 	if len(raw) > 200 {
 		raw = raw[:200]
@@ -115,138 +140,134 @@ func stripeMessage(raw []byte) string {
 // event could be replayed indefinitely.
 const tolerance = 5 * time.Minute
 
-// Sign produces a Stripe-Signature header value. Stripe does this for real
-// deliveries; tests use it to build valid and invalid ones.
-func Sign(secret string, body []byte, at time.Time) string {
-	t := strconv.FormatInt(at.Unix(), 10)
-	return "t=" + t + ",v1=" + mac(secret, t, body)
+// keys returns the HMAC keys a secret may stand for. Standard Webhooks uses
+// the base64 after "whsec_"; secrets Polar issued before 2026-09-08 signed
+// with the bytes of the whole string. Both are accepted, as Polar's SDKs do.
+func keys(secret string) [][]byte {
+	out := [][]byte{[]byte(secret)}
+	if raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_")); err == nil && len(raw) > 0 {
+		out = append([][]byte{raw}, out...)
+	}
+	return out
 }
 
-func mac(secret, t string, body []byte) string {
-	h := hmac.New(sha256.New, []byte(secret))
-	h.Write([]byte(t))
+func mac(key []byte, id, ts string, body []byte) string {
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte(id))
+	h.Write([]byte("."))
+	h.Write([]byte(ts))
 	h.Write([]byte("."))
 	h.Write(body)
-	return hex.EncodeToString(h.Sum(nil))
+	return base64.StdEncoding.EncodeToString(h.Sum(nil))
 }
 
-// VerifySignature checks the header against the raw body, in constant time,
-// within the timestamp tolerance.
-func (c *Client) VerifySignature(body []byte, header string, now time.Time) error {
-	var ts string
-	var sigs []string
-	for _, part := range strings.Split(header, ",") {
-		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok {
-			continue
-		}
-		switch k {
-		case "t":
-			ts = v
-		case "v1":
-			sigs = append(sigs, v)
-		}
-	}
-	if ts == "" || len(sigs) == 0 {
-		return errors.New("stripe: malformed signature header")
+// Sign produces a webhook-signature value the way Polar does today, from
+// the id and timestamp that travel in their own headers. Tests use it; the
+// legacy scheme is SignLegacy.
+func Sign(secret, id string, at time.Time, body []byte) string {
+	return "v1," + mac(keys(secret)[0], id, strconv.FormatInt(at.Unix(), 10), body)
+}
+
+// SignLegacy signs with the bytes of the whole secret string, the scheme of
+// secrets issued before 2026-09-08.
+func SignLegacy(secret, id string, at time.Time, body []byte) string {
+	return "v1," + mac([]byte(secret), id, strconv.FormatInt(at.Unix(), 10), body)
+}
+
+// VerifySignature checks the three Standard Webhooks headers against the raw
+// body, in constant time, within the timestamp tolerance. The header may
+// carry several space-separated signatures during a secret rotation.
+func (c *Client) VerifySignature(body []byte, id, ts, header string, now time.Time) error {
+	if id == "" || ts == "" || header == "" {
+		return errors.New("polar: missing signature headers")
 	}
 	sec, err := strconv.ParseInt(ts, 10, 64)
 	if err != nil {
-		return errors.New("stripe: malformed signature timestamp")
+		return errors.New("polar: malformed signature timestamp")
 	}
 	if d := now.Sub(time.Unix(sec, 0)); d > tolerance || d < -tolerance {
-		return errors.New("stripe: signature timestamp outside tolerance")
+		return errors.New("polar: signature timestamp outside tolerance")
 	}
-	want := []byte(mac(c.secret, ts, body))
-	for _, s := range sigs {
-		if hmac.Equal([]byte(s), want) {
-			return nil
+	var want [][]byte
+	for _, k := range keys(c.secret) {
+		want = append(want, []byte(mac(k, id, ts, body)))
+	}
+	for _, part := range strings.Fields(header) {
+		v, sig, ok := strings.Cut(part, ",")
+		if !ok || v != "v1" {
+			continue
+		}
+		for _, w := range want {
+			if hmac.Equal([]byte(sig), w) {
+				return nil
+			}
 		}
 	}
-	return errors.New("stripe: signature mismatch")
+	return errors.New("polar: signature mismatch")
 }
 
 type Subscription struct {
-	ID, Customer, Status string
-	PeriodEnd            time.Time
-	CancelAtPeriodEnd    bool
-	UserID               int64 // from metadata; zero if absent
+	ID, CustomerID, Status string
+	PeriodEnd              time.Time
+	CancelAtPeriodEnd      bool
+	UserID                 int64 // from customer.external_id; zero if absent
 }
 
-type Checkout struct {
-	Customer, Subscription string
-	UserID                 int64 // from client_reference_id; zero if absent
-}
-
-// Event is the part of a Stripe event the webhook acts on. Types it does
-// not handle parse to an id and a type only, so they can be acknowledged.
+// Event is the part of a Polar event the webhook acts on. The event id is
+// not in the body: it is the webhook-id header. Types the webhook does not
+// handle parse to a type only, so they can be acknowledged.
 type Event struct {
-	ID, Type     string
+	Type         string
 	Subscription *Subscription
-	Checkout     *Checkout
 }
 
 func ParseEvent(body []byte) (Event, error) {
 	var raw struct {
-		ID   string `json:"id"`
-		Type string `json:"type"`
-		Data struct {
-			Object json.RawMessage `json:"object"`
-		} `json:"data"`
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
 	}
-	if err := json.Unmarshal(body, &raw); err != nil || raw.ID == "" || raw.Type == "" {
-		return Event{}, errors.New("stripe: malformed event")
+	if err := json.Unmarshal(body, &raw); err != nil || raw.Type == "" {
+		return Event{}, errors.New("polar: malformed event")
 	}
-	ev := Event{ID: raw.ID, Type: raw.Type}
-	switch {
-	case strings.HasPrefix(raw.Type, "customer.subscription."):
+	ev := Event{Type: raw.Type}
+	if strings.HasPrefix(raw.Type, "subscription.") {
 		var o struct {
-			ID                string            `json:"id"`
-			Customer          string            `json:"customer"`
-			Status            string            `json:"status"`
-			CurrentPeriodEnd  int64             `json:"current_period_end"`
-			CancelAtPeriodEnd bool              `json:"cancel_at_period_end"`
-			Metadata          map[string]string `json:"metadata"`
-			// Newer API versions carry the period on the items instead.
-			Items struct {
-				Data []struct {
-					CurrentPeriodEnd int64 `json:"current_period_end"`
-				} `json:"data"`
-			} `json:"items"`
+			ID                string     `json:"id"`
+			Status            string     `json:"status"`
+			CurrentPeriodEnd  *time.Time `json:"current_period_end"`
+			CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
+			CustomerID        string     `json:"customer_id"`
+			Customer          struct {
+				ID         string `json:"id"`
+				ExternalID string `json:"external_id"`
+			} `json:"customer"`
 		}
-		if err := json.Unmarshal(raw.Data.Object, &o); err != nil {
-			return Event{}, errors.New("stripe: malformed subscription")
+		if err := json.Unmarshal(raw.Data, &o); err != nil || o.ID == "" {
+			return Event{}, errors.New("polar: malformed subscription")
 		}
-		if o.CurrentPeriodEnd == 0 && len(o.Items.Data) > 0 {
-			o.CurrentPeriodEnd = o.Items.Data[0].CurrentPeriodEnd
+		uid, _ := strconv.ParseInt(o.Customer.ExternalID, 10, 64)
+		sub := &Subscription{ID: o.ID, CustomerID: o.CustomerID, Status: o.Status, CancelAtPeriodEnd: o.CancelAtPeriodEnd, UserID: uid}
+		if sub.CustomerID == "" {
+			sub.CustomerID = o.Customer.ID
 		}
-		uid, _ := strconv.ParseInt(o.Metadata["user_id"], 10, 64)
-		ev.Subscription = &Subscription{
-			ID: o.ID, Customer: o.Customer, Status: o.Status,
-			PeriodEnd: time.Unix(o.CurrentPeriodEnd, 0).UTC(), CancelAtPeriodEnd: o.CancelAtPeriodEnd, UserID: uid,
+		if o.CurrentPeriodEnd != nil {
+			sub.PeriodEnd = o.CurrentPeriodEnd.UTC()
 		}
-	case raw.Type == "checkout.session.completed":
-		var o struct {
-			Customer          string `json:"customer"`
-			Subscription      string `json:"subscription"`
-			ClientReferenceID string `json:"client_reference_id"`
-		}
-		if err := json.Unmarshal(raw.Data.Object, &o); err != nil {
-			return Event{}, errors.New("stripe: malformed checkout session")
-		}
-		uid, _ := strconv.ParseInt(o.ClientReferenceID, 10, 64)
-		ev.Checkout = &Checkout{Customer: o.Customer, Subscription: o.Subscription, UserID: uid}
+		ev.Subscription = sub
 	}
 	return ev, nil
 }
 
-// PlanStatus maps Stripe's subscription status onto ours.
-func PlanStatus(stripeStatus string) string {
-	switch stripeStatus {
+// PlanStatus maps Polar's subscription status onto ours. Empty means there
+// is nothing to apply yet: the payment is still pending.
+func PlanStatus(polarStatus string) string {
+	switch polarStatus {
 	case "active", "trialing":
 		return "active"
 	case "past_due":
 		return "past_due"
+	case "incomplete", "incomplete_expired":
+		return ""
 	default:
 		return "canceled"
 	}

@@ -3,7 +3,10 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,17 +17,18 @@ import (
 	"geo/internal/billing"
 )
 
-// fakeStripe answers the two session calls and records the last form.
-func fakeStripe(t *testing.T) (*httptest.Server, *map[string]string) {
+var whsec = "whsec_" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
+
+// fakePolar answers the two session calls and records the last JSON body.
+func fakePolar(t *testing.T) (*httptest.Server, *map[string]any) {
 	t.Helper()
-	last := map[string]string{}
+	last := map[string]any{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.ParseForm()
-		for k := range r.Form {
-			last[k] = r.Form.Get(k)
-		}
+		raw, _ := io.ReadAll(r.Body)
+		json.Unmarshal(raw, &last)
 		last["path"] = r.URL.Path
-		fmt.Fprint(w, `{"url":"https://stripe.example/session"}`)
+		w.WriteHeader(201)
+		fmt.Fprint(w, `{"url":"https://polar.example/checkout","customer_portal_url":"https://polar.example/portal"}`)
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &last
@@ -38,30 +42,35 @@ func signedIn(t *testing.T, s *Server, srv *httptest.Server, email string) *clie
 	return c
 }
 
-func (c *client) webhook(body []byte, sig string) (int, map[string]any) {
-	req, _ := http.NewRequest("POST", c.url+"/api/stripe/webhook", bytes.NewReader(body))
+// webhook delivers body the way Polar does: id and timestamp in their own
+// headers, the signature over all three.
+func (c *client) webhook(id string, body []byte, sig string) (int, map[string]any) {
+	req, _ := http.NewRequest("POST", c.url+"/api/billing/webhook", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Stripe-Signature", sig)
+	req.Header.Set("webhook-id", id)
+	req.Header.Set("webhook-timestamp", fmt.Sprint(time.Now().Unix()))
+	req.Header.Set("webhook-signature", sig)
 	return c.do(req)
 }
 
-func TestCheckoutSendsTheUserToStripeWithTheirId(t *testing.T) {
+func TestCheckoutSendsTheUserToPolarWithTheirId(t *testing.T) {
 	s, srv := testServer(t)
-	stripe, last := fakeStripe(t)
-	s.Billing = billing.New("sk_test", "whsec_x", "price_1")
-	s.Billing.BaseURL = stripe.URL
+	polar, last := fakePolar(t)
+	s.Billing = billing.New("polar_oat_test", whsec, "prod_1", polar.URL)
 	c := signedIn(t, s, srv, "a@b.co")
 
 	st, out := c.post("/api/billing/checkout", nil, true)
-	if st != 200 || out["url"] != "https://stripe.example/session" {
+	if st != 200 || out["url"] != "https://polar.example/checkout" {
 		t.Fatalf("checkout: %d %v", st, out)
 	}
 	u := mustUser(t, s, "a@b.co")
-	if (*last)["path"] != "/v1/checkout/sessions" || (*last)["client_reference_id"] != fmt.Sprint(u.ID) || (*last)["customer_email"] != "a@b.co" {
-		t.Fatalf("session request: %v", *last)
+	l := *last
+	products, _ := l["products"].([]any)
+	if l["path"] != "/v1/checkouts/" || len(products) != 1 || products[0] != "prod_1" || l["external_customer_id"] != fmt.Sprint(u.ID) || l["customer_email"] != "a@b.co" {
+		t.Fatalf("session request: %v", l)
 	}
-	if !strings.HasPrefix((*last)["success_url"], s.BaseURL) || !strings.HasPrefix((*last)["cancel_url"], s.BaseURL) {
-		t.Fatalf("return urls must point at us: %v", *last)
+	if !strings.HasPrefix(l["success_url"].(string), s.BaseURL) || !strings.HasPrefix(l["return_url"].(string), s.BaseURL) {
+		t.Fatalf("return urls must point at us: %v", l)
 	}
 }
 
@@ -74,16 +83,18 @@ func TestPortalNeedsACustomerAndBillingNeedsConfig(t *testing.T) {
 		t.Fatalf("unconfigured checkout: %d %v", st, out)
 	}
 
-	stripe, _ := fakeStripe(t)
-	s.Billing = billing.New("sk_test", "whsec_x", "price_1")
-	s.Billing.BaseURL = stripe.URL
+	polar, last := fakePolar(t)
+	s.Billing = billing.New("polar_oat_test", whsec, "prod_1", polar.URL)
 	if st, _ := c.post("/api/billing/portal", nil, true); st != 409 {
 		t.Fatalf("portal without a customer: %d", st)
 	}
 	u := mustUser(t, s, "a@b.co")
-	s.DB.Exec(context.Background(), `UPDATE users SET stripe_customer_id = 'cus_1' WHERE id = $1`, u.ID)
-	if st, out := c.post("/api/billing/portal", nil, true); st != 200 || out["url"] == nil {
+	s.DB.Exec(context.Background(), `UPDATE users SET billing_customer_id = 'cus_1' WHERE id = $1`, u.ID)
+	if st, out := c.post("/api/billing/portal", nil, true); st != 200 || out["url"] != "https://polar.example/portal" {
 		t.Fatalf("portal: %d %v", st, out)
+	}
+	if l := *last; l["path"] != "/v1/customer-sessions/" || l["external_customer_id"] != fmt.Sprint(u.ID) {
+		t.Fatalf("portal request: %v", l)
 	}
 	if st, _ := newClient(t, srv).post("/api/billing/checkout", nil, true); st != 401 {
 		t.Fatalf("anonymous checkout: %d", st)
@@ -92,93 +103,88 @@ func TestPortalNeedsACustomerAndBillingNeedsConfig(t *testing.T) {
 
 func TestWebhookAppliesSubscriptionStateOnce(t *testing.T) {
 	s, srv := testServer(t)
-	s.Billing = billing.New("sk_test", "whsec_x", "price_1")
+	s.Billing = billing.New("polar_oat_test", whsec, "prod_1", "")
 	c := newClient(t, srv)
 	ctx := context.Background()
 	u, _ := s.DB.CreateUser(ctx, "a@b.co", "")
 
-	sub := func(id, status string, cancel bool) []byte {
-		return []byte(fmt.Sprintf(`{"id":%q,"type":"customer.subscription.updated","data":{"object":{
-			"id":"sub_1","customer":"cus_1","status":%q,"current_period_end":1760000000,
-			"cancel_at_period_end":%v,"metadata":{"user_id":"%d"}}}}`, id, status, cancel, u.ID))
+	sub := func(typ, status string, cancel bool) []byte {
+		return []byte(fmt.Sprintf(`{"type":%q,"timestamp":"2026-09-09T10:00:00Z","api_version":"2026-04","data":{
+			"id":"sub_1","status":%q,"current_period_end":"2026-10-09T10:00:00Z","cancel_at_period_end":%v,
+			"customer_id":"cus_1","customer":{"id":"cus_1","email":"a@b.co","external_id":"%d"},"product_id":"prod_1"}}`, typ, status, cancel, u.ID))
 	}
-	sign := func(body []byte) string { return billing.Sign("whsec_x", body, time.Now()) }
+	sign := func(id string, body []byte) string { return billing.Sign(whsec, id, time.Now(), body) }
 
-	// A bad signature writes nothing.
-	if st, _ := c.webhook(sub("evt_1", "active", false), "t=1,v1=bad"); st != 400 {
+	// A bad signature writes nothing and is refused the way Polar documents.
+	if st, _ := c.webhook("evt_1", sub("subscription.active", "active", false), "v1,bad"); st != 403 {
 		t.Fatalf("bad signature: %d", st)
 	}
 	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "none" {
 		t.Fatalf("unsigned event must not change the plan: %s", got.PlanStatus)
 	}
 
-	// A signed one activates the plan and records the ids.
-	body := sub("evt_1", "active", false)
-	if st, _ := c.webhook(body, sign(body)); st != 200 {
-		t.Fatalf("signed event: %d", st)
+	// A pending payment applies nothing yet, but is acknowledged.
+	body := sub("subscription.created", "incomplete", false)
+	if st, out := c.webhook("evt_0", body, sign("evt_0", body)); st != 200 || out["applied"] != false {
+		t.Fatalf("incomplete: %d %v", st, out)
+	}
+	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "none" {
+		t.Fatalf("incomplete must not move the plan: %s", got.PlanStatus)
+	}
+
+	// A signed active event activates the plan and records the ids.
+	body = sub("subscription.active", "active", false)
+	if st, out := c.webhook("evt_1", body, sign("evt_1", body)); st != 200 || out["applied"] != true {
+		t.Fatalf("signed event: %d %v", st, out)
 	}
 	got := mustUser(t, s, "a@b.co")
-	if got.PlanStatus != "active" || got.StripeCustomerID != "cus_1" || got.StripeSubID != "sub_1" || got.PeriodEnd == nil || got.PeriodEnd.Unix() != 1760000000 || got.CancelAtPeriodEnd {
+	if got.PlanStatus != "active" || got.CustomerID != "cus_1" || got.SubID != "sub_1" || got.PeriodEnd == nil ||
+		got.PeriodEnd.UTC().Format(time.RFC3339) != "2026-10-09T10:00:00Z" || got.CancelAtPeriodEnd {
 		t.Fatalf("plan after activation: %+v", got)
 	}
 
-	// The same event id again is acknowledged and changes nothing, even if
-	// its content differs: Stripe redelivers, and a replay must not win.
-	replay := sub("evt_1", "canceled", true)
-	if st, _ := c.webhook(replay, sign(replay)); st != 200 {
-		t.Fatalf("replay: %d", st)
+	// The same webhook-id again is acknowledged and changes nothing, even if
+	// its content differs: Polar redelivers, and a replay must not win.
+	replay := sub("subscription.revoked", "canceled", true)
+	if st, out := c.webhook("evt_1", replay, sign("evt_1", replay)); st != 200 || out["applied"] != false {
+		t.Fatalf("replay: %d %v", st, out)
 	}
 	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "active" {
 		t.Fatalf("a replayed id must not apply: %s", got.PlanStatus)
 	}
 
 	// Cancelling at period end keeps access until then; past_due keeps it too.
-	body = sub("evt_2", "active", true)
-	c.webhook(body, sign(body))
+	body = sub("subscription.canceled", "active", true)
+	c.webhook("evt_2", body, sign("evt_2", body))
 	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "active" || !got.CancelAtPeriodEnd {
 		t.Fatalf("cancel at period end: %+v", got)
 	}
-	body = sub("evt_3", "past_due", false)
-	c.webhook(body, sign(body))
+	body = sub("subscription.past_due", "past_due", false)
+	c.webhook("evt_3", body, sign("evt_3", body))
 	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "past_due" || !got.Paid() {
 		t.Fatalf("past_due keeps access: %+v", got)
 	}
 
-	// Deleted ends it.
-	del := []byte(fmt.Sprintf(`{"id":"evt_4","type":"customer.subscription.deleted","data":{"object":{"id":"sub_1","customer":"cus_1","status":"canceled","metadata":{"user_id":"%d"}}}}`, u.ID))
-	c.webhook(del, sign(del))
+	// Revoked ends it. The customer is found by stored id when the event
+	// carries no external id.
+	rev := []byte(`{"type":"subscription.revoked","data":{"id":"sub_1","status":"canceled","cancel_at_period_end":false,"customer_id":"cus_1","customer":{"id":"cus_1","external_id":null}}}`)
+	c.webhook("evt_4", rev, sign("evt_4", rev))
 	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "canceled" || got.Paid() {
-		t.Fatalf("deleted subscription: %+v", got)
+		t.Fatalf("revoked subscription: %+v", got)
 	}
 
 	// An event for nobody we know, or of a kind we ignore, is still 200 so
-	// Stripe stops retrying it.
-	stranger := []byte(`{"id":"evt_5","type":"customer.subscription.updated","data":{"object":{"id":"sub_9","customer":"cus_9","status":"active","metadata":{}}}}`)
-	if st, _ := c.webhook(stranger, sign(stranger)); st != 200 {
+	// Polar stops retrying it.
+	stranger := []byte(`{"type":"subscription.active","data":{"id":"sub_9","status":"active","customer_id":"cus_9","customer":{"id":"cus_9","external_id":"999999"}}}`)
+	if st, _ := c.webhook("evt_5", stranger, sign("evt_5", stranger)); st != 200 {
 		t.Fatalf("unknown customer: %d", st)
 	}
-	other := []byte(`{"id":"evt_6","type":"invoice.paid","data":{"object":{}}}`)
-	if st, _ := c.webhook(other, sign(other)); st != 200 {
+	other := []byte(`{"type":"order.paid","data":{"id":"ord_1"}}`)
+	if st, _ := c.webhook("evt_6", other, sign("evt_6", other)); st != 200 {
 		t.Fatalf("ignored type: %d", st)
 	}
-}
-
-func TestWebhookCheckoutCompletedStoresTheCustomer(t *testing.T) {
-	s, srv := testServer(t)
-	s.Billing = billing.New("sk_test", "whsec_x", "price_1")
-	c := newClient(t, srv)
-	u, _ := s.DB.CreateUser(context.Background(), "a@b.co", "")
-	body := []byte(fmt.Sprintf(`{"id":"evt_7","type":"checkout.session.completed","data":{"object":{"customer":"cus_7","subscription":"sub_7","client_reference_id":"%d"}}}`, u.ID))
-	if st, _ := c.webhook(body, billing.Sign("whsec_x", body, time.Now())); st != 200 {
-		t.Fatalf("checkout completed: %d", st)
-	}
-	got := mustUser(t, s, "a@b.co")
-	if got.StripeCustomerID != "cus_7" || got.StripeSubID != "sub_7" {
-		t.Fatalf("customer stored: %+v", got)
-	}
-	// The plan itself waits for the subscription event, which carries the
-	// period end; checkout alone must not activate.
-	if got.PlanStatus != "none" {
-		t.Fatalf("checkout must not activate on its own: %s", got.PlanStatus)
+	// The webhook is exempt from the CSRF check, but only the webhook.
+	if st, _ := c.post("/api/billing/checkout", nil, false); st != 403 {
+		t.Fatalf("csrf still guards the rest: %d", st)
 	}
 }

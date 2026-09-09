@@ -33,7 +33,7 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 	}
 	// free_ratings is referenced by sites, so a plain TRUNCATE fails; ignoring
 	// that error once leaked jobs between tests and cost an afternoon.
-	if _, err := d.Exec(ctx, "TRUNCATE free_ratings, jobs, users, magic_links, stripe_events, sites CASCADE"); err != nil {
+	if _, err := d.Exec(ctx, "TRUNCATE free_ratings, jobs, users, magic_links, billing_events, sites CASCADE"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
