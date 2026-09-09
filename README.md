@@ -99,5 +99,4 @@ webhook to `https://whoaiknows.com/api/billing/webhook` for every
 
 ## Tests
 
-`make test`. Database tests run against a separate `geo_test` database that
-`make test` creates, and skip when Postgres is not reachable.
+`make test`. Database tests skip when Postgres is not reachable.
