@@ -13,7 +13,11 @@ import (
 
 // Fix is an evidence-backed action with an estimated score gain.
 type Fix struct {
-	ID        int
+	ID int
+	// Key identifies the same fix across runs, so a customer can mark it done
+	// and later runs can say whether it worked. Titles are rewritten by the
+	// model every run, so they cannot be the identity.
+	Key       string
 	Category  string // technical|entity|content|presence|accuracy
 	Title     string
 	Detail    string
@@ -92,27 +96,27 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 	}
 
 	if len(r.BlockedAIBots) > 0 {
-		add(Fix{Category: "technical", Title: "Unblock " + strings.Join(r.BlockedAIBots, ", ") + " in robots.txt",
+		add(Fix{Key: "robots", Category: "technical", Title: "Unblock " + strings.Join(r.BlockedAIBots, ", ") + " in robots.txt",
 			Detail:  "Your robots.txt disallows these AI crawlers, so those engines cannot read your site at all. Remove the Disallow rules for them.",
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.AICrawlersAllowed = true })})
 	}
 	if !r.Signals.JSONLD {
-		add(Fix{Category: "technical", Title: "Add Organization JSON-LD to your homepage", Artifact: "jsonld_org",
+		add(Fix{Key: "jsonld", Category: "technical", Title: "Add Organization JSON-LD to your homepage", Artifact: "jsonld_org",
 			Detail:  "Structured data tells engines exactly who you are, what you sell and where. Paste the generated Organization block into <head>.",
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.JSONLD = true })})
 	}
 	if !r.Signals.EntityPage {
-		add(Fix{Category: "entity", Title: "Publish a 'Who is " + r.Profile.Name + "' page", Artifact: "entity_page",
+		add(Fix{Key: "entity_page", Category: "entity", Title: "Publish a 'Who is " + r.Profile.Name + "' page", Artifact: "entity_page",
 			Detail:  "A plain third-person page stating what you do, for whom, where, since when, and how you differ gives engines a citable entity source.",
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.EntityPage = true })})
 	}
 	if !r.Signals.ServerRendered {
-		add(Fix{Category: "technical", Title: "Serve your main content as HTML, not client-side JavaScript",
+		add(Fix{Key: "server_rendered", Category: "technical", Title: "Serve your main content as HTML, not client-side JavaScript",
 			Detail:  fmt.Sprintf("AI crawlers do not run JavaScript. They read %d words on your homepage, so most of what a buyer sees is invisible to them. Server-render or pre-render your key pages.", r.Detail.Words),
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.ServerRendered = true })})
 	}
 	if !r.Signals.Definition {
-		add(Fix{Category: "entity", Title: "Open your homepage with a one-sentence definition", Artifact: "entity_page",
+		add(Fix{Key: "definition", Category: "entity", Title: "Open your homepage with a one-sentence definition", Artifact: "entity_page",
 			Detail:  fmt.Sprintf("Engines lift the first plain statement of what a company is. Open with %q and the rest of the sentence, before any marketing copy.", r.Profile.Name+" is"),
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.Definition = true })})
 	}
@@ -155,7 +159,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			break
 		}
 		idx := byHost[h].idx
-		add(Fix{Category: "presence", Title: "Get mentioned on " + h, Sources: []string{h}, Queries: queriesOf(idx),
+		add(Fix{Key: "presence:" + h, Category: "presence", Title: "Get mentioned on " + h, Sources: []string{h}, Queries: queriesOf(idx),
 			Detail:  "Engines read this site before answering these queries and you are not on it. Being listed or discussed there is the fastest way into those answers.",
 			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) { flip(rs, idx) })})
 	}
@@ -189,7 +193,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		if unstructured {
 			detail += structure
 		}
-		add(Fix{Category: "content", Title: "Publish answers to the questions no engine names you for", Artifact: "faq_page", Queries: queriesOf(unnamedIdx),
+		add(Fix{Key: "faq", Category: "content", Title: "Publish answers to the questions no engine names you for", Artifact: "faq_page", Queries: queriesOf(unnamedIdx),
 			Detail: detail,
 			EstGain: r.gain(func(rs []score.Result, s *score.Signals) {
 				flip(rs, unnamedIdx)
@@ -198,7 +202,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 				}
 			})})
 	case unstructured:
-		add(Fix{Category: "content", Title: "Add question headings with quotable answers under them", Artifact: "faq_page",
+		add(Fix{Key: "structure", Category: "content", Title: "Add question headings with quotable answers under them", Artifact: "faq_page",
 			Detail:  "Engines quote self-contained passages of roughly 100 to 170 words sitting under a heading phrased the way a buyer asks it." + structure,
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.QuestionHeadings, s.CitableBlock = true, true })})
 	}
@@ -227,7 +231,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 				top = b
 			}
 		}
-		add(Fix{Category: "content", Title: "Publish a comparison page against " + top, Artifact: "comparison", Queries: queriesOf(vsIdx), Displaces: top,
+		add(Fix{Key: "comparison", Category: "content", Title: "Publish a comparison page against " + top, Artifact: "comparison", Queries: queriesOf(vsIdx), Displaces: top,
 			Detail: "Engines answer comparison queries from pages that compare directly. Without one, they lean on the competitor's page and put them first.",
 			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) {
 				flip(rs, vsIdx)
@@ -245,7 +249,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		}
 	}
 	if len(wrongIdx) > 0 {
-		add(Fix{Category: "accuracy", Title: "Correct the facts engines get wrong about you", Artifact: "entity_page", Queries: queriesOf(wrongIdx),
+		add(Fix{Key: "accuracy", Category: "accuracy", Title: "Correct the facts engines get wrong about you", Artifact: "entity_page", Queries: queriesOf(wrongIdx),
 			Detail: "Some answers describe you inaccurately. State prices, features and location plainly on your site so engines stop guessing.",
 			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) {
 				for _, i := range wrongIdx {

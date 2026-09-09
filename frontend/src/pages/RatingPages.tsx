@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { useEffect, useState } from 'react'
 import { useApp, useSiteRating } from '../AppLayout'
 import { BrandRow, Card, Tag, tabular } from '../components/ui'
 import { Gain } from '../components/ResultView'
 import { NoSite } from './Lists'
-import { categoryLabel, sourceTypeLabel, type Rating } from '../api'
+import { categoryLabel, getFixesDone, markFixDone, sourceTypeLabel, unmarkFix, type Fix, type FixDone, type Rating } from '../api'
 import { useTokens, type Tone } from '../theme'
 
 const sourceTone: Record<string, Tone> = {
@@ -100,11 +101,60 @@ export function SourcesPage() {
   )
 }
 
+// Done is the only proof the product can offer that the work paid off: the
+// prompts a fix targets, how they stood when the customer marked it, and how
+// they stand in the newest run.
+function Done({ fix, done, onChange }: { fix: Fix; done?: FixDone; onChange: (fixes: FixDone[]) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  async function toggle() {
+    setBusy(true)
+    setErr(null)
+    try {
+      onChange((done ? await unmarkFix(fix.Key) : await markFixDone(fix.Key)).fixes)
+    } catch {
+      setErr('Could not save that. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const base = done?.baseline
+  const now = done?.now
+  const moved = base && now && (now.named !== base.named || now.score !== base.score)
+  return (
+    <Stack sx={{ gap: 0.75, mt: 1.5 }}>
+      <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+        <Button size="small" variant={done ? 'text' : 'outlined'} onClick={toggle} disabled={busy}>
+          {done ? 'Not done after all' : 'I have done this'}
+        </Button>
+        {done && <Tag tone={moved ? 'green' : 'grey'}>Done {new Date(done.marked_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</Tag>}
+      </Stack>
+      {done && base && now && (
+        <Typography variant="body2" color="text.secondary" sx={tabular}>
+          {base.queries?.length
+            ? `Of the ${base.queries.length} ${base.queries.length === 1 ? 'prompt' : 'prompts'} this targets, ${base.named} named you when you marked it and ${now.named} ${now.named === 1 ? 'does' : 'do'} now. `
+            : ''}
+          Score {base.score} then, {now.score} now.
+          {!moved && ' Nothing has moved yet; the next run is the one to watch.'}
+        </Typography>
+      )}
+      {err && <Typography variant="body2" sx={{ color: 'error.main' }}>{err}</Typography>}
+    </Stack>
+  )
+}
+
 export function FixesPage() {
+  const [done, setDone] = useState<FixDone[]>([])
+  useEffect(() => {
+    let cancelled = false
+    getFixesDone().then((r) => { if (!cancelled) setDone(r.fixes) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
   return (
     <RatingGate>
       {(r, full) => {
         const fixes = r.Fixes ?? []
+        const byKey = new Map(done.map((d) => [d.key, d]))
         const total = fixes.reduce((a, f) => a + (f.EstGain || 0), 0)
         return (
           <Stack sx={{ gap: 2, maxWidth: 880 }}>
@@ -137,6 +187,7 @@ export function FixesPage() {
                       Open the ready-to-paste code
                     </Button>
                   )}
+                  {f.Key && <Done fix={f} done={byKey.get(f.Key)} onChange={setDone} />}
                 </Box>
               </Card>
             )) : (
