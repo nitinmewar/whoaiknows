@@ -43,7 +43,7 @@ func serve() error {
 	s := &api.Server{
 		DB:         d,
 		Mail:       mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
-		Billing:    billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), os.Getenv("POLAR_API_URL")),
+		Billing:    billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL()),
 		BaseURL:    strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
 		Limits:     db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
 		HashSalt:   salt,
@@ -129,6 +129,15 @@ func progressWriter(ctx context.Context, d *db.DB, ratingID int64, attempt int) 
 			log.Printf("rating %d: progress: %v", ratingID, err)
 		}
 	}
+}
+
+// polarURL picks Polar's API from POLAR_SERVER: "sandbox" for the test
+// environment, anything else for production. Switching is one env change.
+func polarURL() string {
+	if os.Getenv("POLAR_SERVER") == "sandbox" {
+		return "https://sandbox-api.polar.sh"
+	}
+	return "https://api.polar.sh"
 }
 
 func envInt(k string, def int) int {

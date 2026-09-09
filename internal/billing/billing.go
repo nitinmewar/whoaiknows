@@ -58,7 +58,6 @@ func (c *Client) CheckoutURL(ctx context.Context, p CheckoutParams) (string, err
 		"return_url":           p.ReturnURL,
 		"external_customer_id": strconv.FormatInt(p.UserID, 10),
 		"customer_email":       p.Email,
-		"allow_discount_codes": false,
 	}
 	return c.post(ctx, "/v1/checkouts/", body, "url")
 }

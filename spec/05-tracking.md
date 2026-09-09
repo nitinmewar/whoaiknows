@@ -63,7 +63,7 @@ is 401.
   `AddQueries`. The `scores` table stays empty: the trend reads per-engine
   scores out of the stored result, which is cheap at one run a week, and rows
   nothing reads are not worth writing.
-- Cost cap per run from `GEO_RUN_MAX_USD`, default 10, the PRD acceptance
+- Cost cap per run from `GEO_RUN_MAX_USD`, default 15, the PRD acceptance
   number for 100 queries on five engines. The run stops enqueuing engine calls once the cap is reached and is
   marked `failed` with the reason.
 - `geo enqueue-weekly` inserts one job per active site; Cloud Scheduler calls
