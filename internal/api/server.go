@@ -68,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/site/queries", s.authed(s.putQueries))
 	mux.HandleFunc("GET /api/site/competitors", s.authed(s.getCompetitors))
 	mux.HandleFunc("PUT /api/site/competitors", s.authed(s.putCompetitors))
+	mux.HandleFunc("GET /api/site/runs", s.authed(s.getRuns))
 	mux.HandleFunc("GET /api/r/{slug}", s.result)
 	mux.HandleFunc("GET /api/r/{slug}/full", s.full)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })

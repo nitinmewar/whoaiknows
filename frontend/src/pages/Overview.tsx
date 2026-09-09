@@ -1,17 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded'
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
-import { useApp } from '../AppLayout'
+import { useApp, useSiteRating } from '../AppLayout'
 import { Donut } from '../components/Chart'
 import { EngineLogo, EngineName } from '../components/EngineLogo'
 import {
   BrandMark, BrandRow, Card, CardHead, FilterChip, IconButtonSquare, MetricCell, MetricTabs, OpenIcon,
   RankBadge, Tag, VerdictLine, tabular,
 } from '../components/ui'
-import { ApiError, band, categoryLabel, createSite, getRating, sourceTypeLabel, type Rating, type RatingRow } from '../api'
+import { ApiError, band, categoryLabel, createSite, sourceTypeLabel, type Rating } from '../api'
 import { seriesColor, useTokens, type Tone } from '../theme'
 import { bandTone } from '../components/ResultView'
 
@@ -68,18 +68,7 @@ function Empty({ title, body, cta, to }: { title: string; body: string; cta: str
 
 export default function Overview() {
   const { me, reload } = useApp()
-  const slug = me.site?.slug ?? ''
-  const [row, setRow] = useState<RatingRow | null>(null)
-  const [err, setErr] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!slug) return
-    let cancelled = false
-    getRating(slug)
-      .then((r) => { if (!cancelled) setRow(r) })
-      .catch(() => { if (!cancelled) setErr('Could not load your rating. Try again in a moment.') })
-    return () => { cancelled = true }
-  }, [slug])
+  const { slug, row, err } = useSiteRating()
 
   if (!me.site) {
     return me.claimable

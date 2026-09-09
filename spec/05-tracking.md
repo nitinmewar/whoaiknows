@@ -48,9 +48,11 @@ is 401.
 - Sources and Fixes pages render from the site's rating, the same
   `GET /api/r/{slug}` the Overview uses. Frontend only.
 - Runs page lists `GET /api/site/runs`:
-  `{"runs": [{"id", "status", "created_at", "finished_at", "score"}]}`, newest
-  first, with the free rating presented as run 1. The score is the overall from
-  the stored result.
+  `{"runs": [{"id", "kind", "slug", "status", "created_at", "finished_at",
+  "score"}]}`, newest first. `kind` is `free` or `weekly`; the free rating the
+  site was claimed from is included with its public `slug`, so the history
+  starts at run 1 rather than at the first paid run. The score is the overall
+  from the stored result and is null until a run is done.
 - Three more sidebar items become links.
 
 ## PR 4: weekly runs
