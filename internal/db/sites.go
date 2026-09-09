@@ -63,14 +63,15 @@ func (d *DB) CreateSite(ctx context.Context, userID int64, domain string) (Site,
 	return s, err
 }
 
-// ClaimableRating is the most recent finished free rating for this address that
-// no account has claimed yet, so a new customer starts from work already done.
+// ClaimableRating is the most recent free rating for this address that no
+// account has claimed yet: finished, so a new customer starts from work
+// already done, or still pending, so the account can watch it run.
 func (d *DB) ClaimableRating(ctx context.Context, email string) (RatingRow, error) {
 	var r RatingRow
 	err := d.QueryRow(ctx, `
 		SELECT f.id, f.slug, f.domain, f.status, f.result, f.created_at
 		FROM free_ratings f
-		WHERE f.email = $1 AND f.status = 'done'
+		WHERE f.email = $1 AND f.status <> 'failed'
 		  AND NOT EXISTS (SELECT 1 FROM sites s WHERE s.free_rating_id = f.id)
 		ORDER BY f.created_at DESC LIMIT 1`, email).
 		Scan(&r.ID, &r.Slug, &r.Domain, &r.Status, &r.Result, &r.CreatedAt)
@@ -82,7 +83,9 @@ func (d *DB) ClaimableRating(ctx context.Context, email string) (RatingRow, erro
 
 // ClaimSite creates the site and seeds it from a free rating in one
 // transaction. The email match is part of the SQL, so a slug alone is never
-// enough to attach somebody else's rating to your account.
+// enough to attach somebody else's rating to your account. A bare site for
+// the same domain takes the rating instead of refusing it; any other site
+// the account already has is ErrDuplicate.
 func (d *DB) ClaimSite(ctx context.Context, userID int64, slug, email string, queries, competitors []string) (Site, error) {
 	var s Site
 	tx, err := d.Begin(ctx)
@@ -104,9 +107,12 @@ func (d *DB) ClaimSite(ctx context.Context, userID int64, slug, email string, qu
 	}
 	s = Site{UserID: userID, Domain: domain, Slug: slug}
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO sites (user_id, domain, free_rating_id) VALUES ($1, $2, $3) RETURNING id`,
+		`INSERT INTO sites (user_id, domain, free_rating_id) VALUES ($1, $2, $3)
+		 ON CONFLICT (user_id) DO UPDATE SET free_rating_id = EXCLUDED.free_rating_id
+		 WHERE sites.free_rating_id IS NULL AND sites.domain = EXCLUDED.domain
+		 RETURNING id`,
 		userID, domain, ratingID).Scan(&s.ID); err != nil {
-		if isDuplicate(err) {
+		if errors.Is(err, pgx.ErrNoRows) || isDuplicate(err) {
 			return s, ErrDuplicate
 		}
 		return s, err

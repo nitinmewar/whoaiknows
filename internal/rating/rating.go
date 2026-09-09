@@ -39,6 +39,9 @@ type Options struct {
 	// MaxUSD stops the engine calls once the run has spent this much; zero
 	// means no cap. Free ratings run uncapped because their size is fixed.
 	MaxUSD float64
+	// OnProgress, when set, gets a snapshot at every stage change and every
+	// engine answer, so a page can show the run as it happens.
+	OnProgress func(Progress)
 }
 
 // BudgetHit reports whether the run stopped asking engines at its cost cap.
@@ -112,12 +115,21 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		o.Pages = 11
 	}
 	r := &Rating{Domain: domain}
+	prog := Progress{Stage: "crawl"}
+	report := func() {
+		if o.OnProgress != nil {
+			o.OnProgress(prog)
+		}
+	}
+	report()
 
 	site, err := crawlSite(ctx, d.Crawler, domain, o)
 	if err != nil {
 		return nil, fmt.Errorf("crawl: %w", err)
 	}
 	r.Signals, r.BlockedAIBots = site.Signals, site.BlockedAIBots
+	prog.Stage, prog.Pages, prog.Signals = "profile", len(site.Pages), &r.Signals
+	report()
 
 	if r.Profile, err = d.LLM.Profile(ctx, site); err != nil {
 		return nil, fmt.Errorf("profile: %w", err)
@@ -127,16 +139,30 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		r.Signals.Definition = crawl.HasDefinition(site.Pages[0].Text, match.Aliases(r.Profile.Name, domain, r.Profile.Aliases))
 	}
 	r.Detail = site.Detail
+	prog.Stage, prog.Name, prog.What = "queries", r.Profile.Name, r.Profile.What
+	report()
 	if r.Queries, err = queries(ctx, d, r.Profile, o); err != nil {
 		return nil, fmt.Errorf("queries: %w", err)
 	}
 
-	r.Answers = engine.RunBudget(ctx, d.Engines, r.Queries, d.Concurrency, o.MaxUSD)
+	// The live grid is matched with the same matcher as the final result, so
+	// the ticks a buyer watches land are the ticks the score is made of.
+	m := match.New(r.Profile.Name, domain, r.Profile.Aliases)
+	prog.Stage, prog.Queries, prog.Engines = "engines", r.Queries, engineNames(d.Engines)
+	report()
+	var pmu sync.Mutex
+	r.Answers = engine.RunBudget(ctx, d.Engines, r.Queries, d.Concurrency, o.MaxUSD, func(a engine.Answer) {
+		pmu.Lock()
+		defer pmu.Unlock()
+		prog.Answers = append(prog.Answers, Cell{Engine: a.Engine, Query: a.Query, Missing: a.Err != "", Mentioned: a.Err == "" && m.Mentioned(a.Text, a.CitedURLs)})
+		report()
+	})
 	for _, a := range r.Answers {
 		r.CostUSD += a.CostUSD
 	}
+	prog.Stage = "judge"
+	report()
 
-	m := match.New(r.Profile.Name, domain, r.Profile.Aliases)
 	r.Results = make([]Result, len(r.Answers))
 	byEngine := map[string][]int{}
 	for i, a := range r.Answers {
@@ -191,6 +217,8 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	r.ShareOfVoice = shareOfVoice(r, m, o.Competitors)
 	r.Claims = claims(r)
 	r.Headline = fallbackHeadline(r)
+	prog.Stage = "analyze"
+	report()
 
 	// The analysis (copy) and the artifacts (deliverables) are independent LLM
 	// calls; neither is fatal, the Go-built fallbacks stand if one fails.

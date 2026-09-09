@@ -197,6 +197,10 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"slug": row.Slug, "domain": row.Domain, "status": row.Status, "created_at": row.CreatedAt}
+	if row.Status == "pending" && len(row.Progress) > 0 {
+		// Written by our own worker (rating.Progress), so it passes through.
+		out["progress"] = json.RawMessage(row.Progress)
+	}
 	if row.Status == "done" {
 		// Public page: strip raw answers (paid feature) and internal cost.
 		var rt rating.Rating

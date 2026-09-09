@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -117,7 +118,7 @@ func TestRunStopsDispatchingAtTheCostCap(t *testing.T) {
 	// Concurrency 1 makes the count exact: 0.5, 1.0, then 1.5 crosses 1.2 and
 	// nothing more is sent. Money already spent is spent; the cap bounds the
 	// overshoot to one in-flight call per worker.
-	out := RunBudget(context.Background(), []Engine{e}, qs, 1, 1.2)
+	out := RunBudget(context.Background(), []Engine{e}, qs, 1, 1.2, nil)
 	skipped := 0
 	for _, a := range out {
 		if a.Err != "" {
@@ -136,5 +137,38 @@ func TestRunStopsDispatchingAtTheCostCap(t *testing.T) {
 		if a.Err != "" {
 			t.Fatalf("uncapped run skipped %q", a.Query)
 		}
+	}
+}
+
+// The live page counts every answer as it lands, so the callback must fire
+// once per cell, including the ones the cost cap skipped.
+func TestRunBudgetReportsEveryAnswer(t *testing.T) {
+	e := &fakeEngine{name: "x", cost: 0.5}
+	qs := []string{"q0", "q1", "q2", "q3"}
+	var mu sync.Mutex
+	var seen []Answer
+	out := RunBudget(context.Background(), []Engine{e, dead{}}, qs, 1, 1.2, func(a Answer) {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, a)
+	})
+	if len(seen) != len(out) || len(seen) != 8 {
+		t.Fatalf("callback saw %d of %d answers", len(seen), len(out))
+	}
+	skipped, missing := 0, 0
+	for _, a := range seen {
+		switch {
+		case a.Err == BudgetExceeded:
+			skipped++
+		case a.Err != "":
+			missing++
+		}
+	}
+	if skipped == 0 || missing == 0 {
+		t.Fatalf("skipped %d missing %d: every kind of answer is reported", skipped, missing)
+	}
+	// A nil callback is the common case and must cost nothing.
+	if got := RunBudget(context.Background(), []Engine{e}, qs, 2, 0, nil); len(got) != 4 {
+		t.Fatalf("nil callback: %d answers", len(got))
 	}
 }

@@ -92,11 +92,14 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	r, err := rating.Run(jctx, deps, job.Payload.Domain, rating.Options{})
+	progress := progressWriter(ctx, d, job.Payload.RatingID, job.Attempts)
+	r, err := rating.Run(jctx, deps, job.Payload.Domain, rating.Options{OnProgress: progress})
 	if err != nil {
 		log.Printf("job %d %s attempt %d: %v", job.ID, job.Payload.Domain, job.Attempts, err)
 		if job.Attempts >= 3 {
 			d.FinishRating(ctx, job.Payload.RatingID, nil, 0, err.Error())
+		} else {
+			progress(rating.Progress{Stage: "retry"})
 		}
 		d.FinishJob(ctx, job.ID, err)
 		return
@@ -108,6 +111,24 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	}
 	log.Printf("job %d %s: score %d in %s, $%.3f", job.ID, job.Payload.Domain, r.Overall.Score, r.Duration.Round(time.Second), r.CostUSD)
 	d.FinishJob(ctx, job.ID, nil)
+}
+
+// progressWriter stores each snapshot on the rating row so the page can show
+// the run as it happens. Best effort: a failed write is a log line, never a
+// failed run.
+func progressWriter(ctx context.Context, d *db.DB, ratingID int64, attempt int) func(rating.Progress) {
+	return func(p rating.Progress) {
+		p.Attempt = attempt
+		raw, err := json.Marshal(p)
+		if err != nil {
+			return
+		}
+		wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := d.SetProgress(wctx, ratingID, raw); err != nil {
+			log.Printf("rating %d: progress: %v", ratingID, err)
+		}
+	}
 }
 
 func envInt(k string, def int) int {

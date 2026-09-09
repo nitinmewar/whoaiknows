@@ -87,14 +87,18 @@ const BudgetExceeded = "skipped: run cost cap reached"
 // Run asks every engine every query with bounded concurrency. Each failure is
 // retried once, then recorded as a missing result. It never blocks on one engine.
 func Run(ctx context.Context, engines []Engine, queries []string, concurrency int) []Answer {
-	return RunBudget(ctx, engines, queries, concurrency, 0)
+	return RunBudget(ctx, engines, queries, concurrency, 0, nil)
 }
 
 // RunBudget is Run with a cap in dollars; zero means no cap. Dispatch stops
 // once the money already spent reaches the cap, so the overshoot is bounded by
 // one in-flight call per worker. The answers not asked are recorded as skipped
 // rather than left missing, so the run can be failed with the reason.
-func RunBudget(ctx context.Context, engines []Engine, queries []string, concurrency int, maxUSD float64) []Answer {
+//
+// each, when set, sees every answer the moment it is decided, skipped ones
+// included, so a live page can fill its grid. It is called from the worker
+// goroutines concurrently; the caller serialises its own state.
+func RunBudget(ctx context.Context, engines []Engine, queries []string, concurrency int, maxUSD float64, each func(Answer)) []Answer {
 	type job struct {
 		e Engine
 		q string
@@ -106,6 +110,12 @@ func RunBudget(ctx context.Context, engines []Engine, queries []string, concurre
 		}
 	}
 	out := make([]Answer, len(jobs))
+	record := func(i int, a Answer) {
+		out[i] = a
+		if each != nil {
+			each(a)
+		}
+	}
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -120,7 +130,7 @@ func RunBudget(ctx context.Context, engines []Engine, queries []string, concurre
 			over := maxUSD > 0 && spent >= maxUSD
 			mu.Unlock()
 			if over {
-				out[i] = Answer{Engine: j.e.Name(), Query: j.q, RanAt: time.Now().UTC(), Err: BudgetExceeded}
+				record(i, Answer{Engine: j.e.Name(), Query: j.q, RanAt: time.Now().UTC(), Err: BudgetExceeded})
 				return
 			}
 			a, err := j.e.Ask(ctx, j.q)
@@ -133,7 +143,7 @@ func RunBudget(ctx context.Context, engines []Engine, queries []string, concurre
 			mu.Lock()
 			spent += a.CostUSD
 			mu.Unlock()
-			out[i] = a
+			record(i, a)
 		}(i, j)
 	}
 	wg.Wait()

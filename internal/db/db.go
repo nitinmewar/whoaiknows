@@ -95,6 +95,7 @@ type RatingRow struct {
 	Email      string
 	Status     string
 	Result     []byte
+	Progress   []byte // what a pending run has learned so far; nil once finished
 	Error      string
 	CreatedAt  time.Time
 	FinishedAt *time.Time
@@ -148,8 +149,8 @@ func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash string, lim
 func (d *DB) Rating(ctx context.Context, slug string) (RatingRow, error) {
 	var r RatingRow
 	var errText *string
-	err := d.QueryRow(ctx, "SELECT id, slug, domain, email, status, result, error, created_at, finished_at FROM free_ratings WHERE slug = $1", slug).
-		Scan(&r.ID, &r.Slug, &r.Domain, &r.Email, &r.Status, &r.Result, &errText, &r.CreatedAt, &r.FinishedAt)
+	err := d.QueryRow(ctx, "SELECT id, slug, domain, email, status, result, progress, error, created_at, finished_at FROM free_ratings WHERE slug = $1", slug).
+		Scan(&r.ID, &r.Slug, &r.Domain, &r.Email, &r.Status, &r.Result, &r.Progress, &errText, &r.CreatedAt, &r.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -164,8 +165,15 @@ func (d *DB) FinishRating(ctx context.Context, id int64, result []byte, cost flo
 	if errText != "" {
 		status = "failed"
 	}
-	_, err := d.Exec(ctx, "UPDATE free_ratings SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), finished_at = now() WHERE id = $1",
+	_, err := d.Exec(ctx, "UPDATE free_ratings SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), progress = NULL, finished_at = now() WHERE id = $1",
 		id, status, result, cost, errText)
+	return err
+}
+
+// SetProgress replaces the live snapshot of a pending rating. The worker
+// calls it often and treats a failure as a log line, never as a failed run.
+func (d *DB) SetProgress(ctx context.Context, id int64, progress []byte) error {
+	_, err := d.Exec(ctx, "UPDATE free_ratings SET progress = $2 WHERE id = $1 AND status = 'pending'", id, progress)
 	return err
 }
 
