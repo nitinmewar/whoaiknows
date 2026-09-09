@@ -35,8 +35,8 @@ func TestLiveArtifactLengths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(a.FAQ) != len(queries) {
-		t.Errorf("FAQ has %d entries, want one per query (%d)", len(a.FAQ), len(queries))
+	if len(a.FAQ) == 0 {
+		t.Errorf("FAQ has no entries")
 	}
 	short := 0
 	for _, f := range a.FAQ {
@@ -99,5 +99,51 @@ func TestLiveQueriesForAResumeBuilder(t *testing.T) {
 	}
 	if len(qs) != 10 {
 		t.Errorf("got %d queries", len(qs))
+	}
+}
+
+// TestLiveHirePal is the case from spec 11: conversational prompts and a
+// FAQ that answers only what the site can, for a startup hiring platform.
+// Run with: GEO_LIVE=1 go test ./internal/llm -run LiveHirePal -v
+func TestLiveHirePal(t *testing.T) {
+	key := os.Getenv("OPENROUTER_API_KEY")
+	if os.Getenv("GEO_LIVE") != "1" || key == "" {
+		t.Skip("set GEO_LIVE=1 and OPENROUTER_API_KEY to run the live check")
+	}
+	c := New(key, env("GEO_JUDGE_MODEL", "openai/gpt-5.4-mini"))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	p := Profile{
+		Domain: "hirepal.ai", Name: "HirePal",
+		What:     "A startup hiring platform in India with AI-powered resume screening and recruitment services",
+		Audience: "founders and recruiters at Indian startups hiring their first teams, and job seekers who want startup roles",
+		Category: "startup hiring platform", Location: "India", Competitors: []string{"Cutshort", "Wellfound"},
+		Facts: "HirePal is a startup hiring platform based in India that connects startups with talent. It provides AI-powered resume screening and recruitment services. For recruiters, HirePal handles sourcing, screening and initial matching, and can outsource technical and initial interviews. Recruiters see a candidate's skills, experience, personality, cultural alignment and professional references. Candidates are pre-screened for startup environments. For job seekers, HirePal matches them with startup jobs by profile, skills and preferences, drafts personalised resumes with AI, and can auto-apply.",
+	}
+	qs, err := c.Queries(ctx, p, 10, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range qs {
+		t.Log("prompt:", q)
+		if n := len(strings.Fields(q)); n < 8 || strings.Contains(strings.ToLower(q), "hirepal") {
+			t.Errorf("not a conversational unbranded prompt: %q", q)
+		}
+	}
+	a, err := c.WriteArtifacts(ctx, p, []PageRef{{URL: "https://hirepal.ai/", Title: "HirePal"}}, qs, p.Competitors, p.Facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range a.FAQ {
+		t.Logf("FAQ: %s (%d words)\n%s", f.Q, len(strings.Fields(f.A)), f.A)
+		if faqLeak.MatchString(f.A) || strings.HasPrefix(strings.ToLower(f.Q), "what is the best") {
+			t.Errorf("bad entry: %q", f.Q)
+		}
+	}
+	for _, g := range a.Gaps {
+		t.Logf("gap: %s -> %s", g.Q, g.Missing)
+	}
+	if len(a.FAQ) < 3 {
+		t.Errorf("only %d FAQ entries", len(a.FAQ))
 	}
 }

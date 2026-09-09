@@ -53,3 +53,26 @@ func markdownPage(md string) crawl.Page {
 	p.Text = md
 	return p
 }
+
+func TestFAQArtifactListsTheGaps(t *testing.T) {
+	r := &Rating{Domain: "hirepal.ai", Profile: llm.Profile{Name: "HirePal"}}
+	arts := buildArtifacts(r, llm.Artifacts{
+		FAQ:  []llm.FAQ{{Q: "How does HirePal screen resumes?", A: "HirePal screens resumes by scoring skills against the role."}},
+		Gaps: []llm.Gap{{Q: "What does HirePal cost?", Missing: "A price or a pricing page."}},
+	})
+	var faq string
+	for _, a := range arts {
+		if a.Kind == "faq_page" {
+			faq = a.Content
+		}
+	}
+	if !strings.Contains(faq, "## How does HirePal screen resumes?") || !strings.Contains(faq, "Not answerable from your site yet") || !strings.Contains(faq, "What does HirePal cost? Missing: A price or a pricing page.") {
+		t.Fatalf("faq page:\n%s", faq)
+	}
+	// The JSON-LD carries the entries only, never the work list.
+	for _, a := range arts {
+		if a.Kind == "jsonld_faq" && strings.Contains(a.Content, "Not answerable") {
+			t.Fatal("gaps leaked into FAQPage JSON-LD")
+		}
+	}
+}

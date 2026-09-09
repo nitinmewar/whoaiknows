@@ -11,6 +11,11 @@ var stopWords = map[string]bool{
 	"a": true, "an": true, "the": true, "for": true, "of": true, "in": true, "to": true, "with": true,
 	"and": true, "or": true, "is": true, "are": true, "my": true, "me": true, "what": true, "which": true,
 	"do": true, "does": true, "i": true, "on": true, "that": true, "vs": true, "versus": true,
+	// Conversational prompts carry a lot of first-person filler.
+	"im": true, "we": true, "were": true, "our": true, "us": true, "need": true, "want": true, "looking": true,
+	"should": true, "would": true, "could": true, "can": true, "use": true, "get": true, "any": true, "some": true,
+	"there": true, "this": true, "it": true, "be": true, "have": true, "has": true, "am": true, "help": true,
+	"please": true, "recommend": true, "suggest": true, "at": true, "as": true,
 }
 
 func intent(q string) map[string]bool {
