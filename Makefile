@@ -1,4 +1,6 @@
-.PHONY: frontend build test run dev
+.PHONY: frontend build test testdb run dev
+
+TEST_DSN ?= postgres://geo:geo@localhost:5433/geo_test
 
 frontend:
 	cd frontend && npm run build
@@ -6,10 +8,15 @@ frontend:
 build: frontend
 	go build -o geo ./cmd/geo
 
-# -p 1: the db, api and worker tests share one Postgres and truncate the same
-# tables, so their binaries must not run at the same time.
-test:
-	go vet ./... && go test -p 1 ./...
+# Tests truncate every table they touch, so they get their own database: the
+# dev one keeps its accounts and ratings. -p 1 because the db and api tests
+# still share geo_test and must not run at the same time.
+testdb:
+	@docker compose exec -T db psql -U geo -d geo -tAc "SELECT 1 FROM pg_database WHERE datname = 'geo_test'" | grep -q 1 \
+		|| docker compose exec -T db psql -U geo -d geo -c "CREATE DATABASE geo_test"
+
+test: testdb
+	go vet ./... && DATABASE_URL=$(TEST_DSN) go test -p 1 ./...
 
 run: build
 	DATABASE_URL=postgres://geo:geo@localhost:5433/geo ./geo serve

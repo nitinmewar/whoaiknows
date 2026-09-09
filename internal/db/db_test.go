@@ -12,7 +12,7 @@ func dsn() string {
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		return url
 	}
-	return "postgres://geo:geo@localhost:5433/geo"
+	return "postgres://geo:geo@localhost:5433/geo_test"
 }
 
 func testDB(t *testing.T) *DB {
