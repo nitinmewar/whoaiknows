@@ -177,10 +177,14 @@ func TestQueriesDropBrandedOnesAndAnchorOnTheAudience(t *testing.T) {
 	if !strings.Contains(prompt, "job seekers writing their own resume") || !strings.Contains(prompt, "Write exactly 13 queries") {
 		t.Fatalf("prompt anchors on the audience and asks for extras:\n%s", prompt)
 	}
-	for _, tmpl := range []string{"for small teams", "worth it"} {
+	for _, tmpl := range []string{"for small teams", "worth it", "under 12 words"} {
 		if strings.Contains(prompt, tmpl) {
 			t.Fatalf("prompt must not dictate the template %q:\n%s", tmpl, prompt)
 		}
+	}
+	// A query is what a person types into a chat, not a search box.
+	if !strings.Contains(prompt, "first person") || !strings.Contains(prompt, "12 to 30 words") {
+		t.Fatalf("prompt asks for conversational prompts:\n%s", prompt)
 	}
 	// Mostly branded output is a failed call, not a short list.
 	calls = nil
@@ -261,7 +265,7 @@ func TestWriteArtifacts(t *testing.T) {
 	var calls []map[string]any
 	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
 		if strings.Contains(msgs(body), "FAQ page") {
-			return `{"faq":[{"q":"best widgets?","a":"Acme makes them."},{"q":"","a":"x"}]}`
+			return `{"faq":[{"q":"How does Acme make widgets?","a":"Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week."},{"q":"","a":"x"}]}`
 		}
 		return `{"llms_txt":"# Acme\n> widgets","entity_page_md":"Acme Widgets is a...","comparison_outline_md":"## Overview"}`
 	})
@@ -288,7 +292,7 @@ func TestArtifactsRequestRoomForEveryQuery(t *testing.T) {
 	var calls []map[string]any
 	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
 		if strings.Contains(msgs(body), "FAQ page") {
-			return `{"faq":[{"q":"What is q?","a":"a."}]}`
+			return `{"faq":[{"q":"What is q?","a":"Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week."}]}`
 		}
 		return `{"llms_txt":"# A","entity_page_md":"A is x.","comparison_outline_md":"## x"}`
 	})
@@ -408,5 +412,67 @@ func TestQueriesCarryWhatWorkedAndWhatDidNot(t *testing.T) {
 	}
 	if !strings.Contains(prompt, "without recommending anyone") {
 		t.Fatalf("the avoid list says why:\n%s", prompt)
+	}
+}
+
+// The FAQ keeps only answers a page can carry: no placeholder, no
+// commentary about the facts, no stub; what the facts cannot answer comes
+// back as gaps. The judge counts options, not mentions.
+func TestFAQDropsLeaksAndReturnsGaps(t *testing.T) {
+	good := strings.Repeat("HirePal screens resumes with a model that scores skills against the role. ", 9)
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
+		if strings.Contains(msgs(body), "FAQ page") {
+			return `{"faq":[
+				{"q":"How does HirePal screen resumes?","a":"` + good + `"},
+				{"q":"What does HirePal cost?","a":"` + good + ` Pricing is [pricing]."},
+				{"q":"Is there a free tier?","a":"` + good + ` The provided facts do not list a free tier."},
+				{"q":"Who is HirePal for?","a":"Startups."}],
+				"gaps":[{"q":"What free hiring tools does HirePal offer?","missing":"Whether any tier or tool is free."},{"q":"","missing":"x"}]}`
+		}
+		return `{"llms_txt":"# A","entity_page_md":"A is x.","comparison_outline_md":"## x"}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	a, err := c.WriteArtifacts(context.Background(), Profile{Name: "HirePal", Audience: "founders at Indian startups"}, nil, []string{"I'm hiring my first engineers, what should I use?"}, nil, "HirePal screens resumes.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.FAQ) != 1 || a.FAQ[0].Q != "How does HirePal screen resumes?" {
+		t.Fatalf("only the clean, full answer survives: %+v", a.FAQ)
+	}
+	if len(a.Gaps) != 1 || a.Gaps[0].Missing != "Whether any tier or tool is free." {
+		t.Fatalf("gaps: %+v", a.Gaps)
+	}
+	var faqPrompt string
+	for _, c := range calls {
+		if strings.Contains(msgs(c), "FAQ page") {
+			faqPrompt = msgs(c)
+		}
+	}
+	for _, bad := range []string{"[pricing]", "exactly one entry per input", "130 words"} {
+		if strings.Contains(faqPrompt, bad) {
+			t.Fatalf("prompt must not ask for %q:\n%s", bad, faqPrompt)
+		}
+	}
+	if !strings.Contains(faqPrompt, "founders at Indian startups") || !strings.Contains(faqPrompt, "never answered with the business") {
+		t.Fatalf("prompt anchors on the audience and forbids the self-crowning answer:\n%s", faqPrompt)
+	}
+}
+
+func TestJudgeCountsOptionsNotMentions(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"answers":[{"brands":["Wellfound"],"sentiment":"neutral","accuracy":"ok"}]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	if _, _, err := c.Judge(context.Background(), Profile{Name: "HirePal"}, []string{"Use Wellfound. Collect applications with Google Forms."}); err != nil {
+		t.Fatal(err)
+	}
+	if p := msgs(calls[0]); !strings.Contains(p, "offers the buyer as an option") || !strings.Contains(p, "not tools mentioned in passing") {
+		t.Fatalf("judge prompt defines brands as options:\n%s", p)
 	}
 }

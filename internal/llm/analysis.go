@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -118,6 +119,7 @@ type Artifacts struct {
 	LLMsTxt           string  `json:"llms_txt"`
 	EntityPage        string  `json:"entity_page_md"`
 	FAQ               []FAQ   `json:"faq"`
+	Gaps              []Gap   `json:"gaps"` // buyer questions the site cannot answer yet
 	ComparisonOutline string  `json:"comparison_outline_md"`
 	CostUSD           float64 `json:"-"`
 }
@@ -133,39 +135,61 @@ type PageRef struct {
 
 // WriteArtifacts drafts llms.txt, an entity page, a FAQ answering the tracked
 // queries and a comparison outline, using only facts from the crawl.
-// writeFAQ drafts one long-form answer per tracked query. It is separate from
-// WriteArtifacts so the whole reply budget and the model's attention go to the
-// answer length that engines actually quote.
-func (c *Client) writeFAQ(ctx context.Context, p Profile, queries []string) ([]FAQ, float64, error) {
+// Gap is a buyer question the site's facts cannot answer, with the fact it
+// would need to state. It goes on the page as work to do, never as an entry.
+type Gap struct {
+	Q       string `json:"q"`
+	Missing string `json:"missing"`
+}
+
+// faqLeak catches what must never reach a customer's page: a bracketed
+// placeholder, or commentary about the facts instead of an answer.
+var faqLeak = regexp.MustCompile(`(?i)\[[^\]]{1,60}\]|provided facts|the facts (do|does) not|facts do not|not (stated|described|documented|specified|mentioned|provided|confirmed)\b|cannot be confirmed|is not known|not positioned that way`)
+
+// writeFAQ drafts the FAQ page: entries only where the facts support a
+// specific answer, reframed as the question the business can credibly
+// answer, plus the questions it cannot answer as gaps. It is separate from
+// WriteArtifacts so the whole reply budget goes to answer quality. See
+// spec/11-prompts-and-faq.md.
+func (c *Client) writeFAQ(ctx context.Context, p Profile, queries []string) ([]FAQ, []Gap, float64, error) {
 	if len(queries) == 0 {
-		return nil, 0, nil
+		return nil, nil, 0, nil
 	}
-	system := `You write the FAQ page for a business so that AI assistants can quote it. ` + untrusted + ` Reply with JSON only: {"faq":[{"q":string,"a":string}]}, exactly one entry per input question, in the same order.
-"q": rewrite the input as the complete, grammatical question a buyer would type, starting with a question word (What, How, Which, Is, Are, Can, Does, Why) and ending in a question mark. Never a bare keyword phrase.
-"a": the answer, and this length is the whole point of the page. Write 10 to 14 full sentences. It must be at least 130 words and at most 200. Before you move to the next entry, count the words of the answer you just wrote; if it is under 130 words, expand it with specifics until it is not. Engines only quote passages of that length, so a short answer is worthless.
-Each answer must stand alone when quoted: restate the subject instead of saying "it" or "this tool", give concrete specifics, name the brand where it genuinely fits, and say plainly when the brand is not the right choice. Use only the facts given; write a bracketed placeholder like [pricing] for anything unknown. No marketing adjectives, no bullet lists.`
+	system := `You write the FAQ page for a business so that AI assistants quote it when a buyer asks. ` + untrusted + ` Reply with JSON only: {"faq":[{"q":string,"a":string}],"gaps":[{"q":string,"missing":string}]}.
+You get what buyers ask assistants and the business's own facts. Write an entry only where the facts support a specific answer. A "best X" or "which X should I use" question is never answered with the business's name: reframe it as the question the business can credibly answer from the facts, in the buyer's words, such as "How does Brand screen resumes?", "Who is Brand for?", "How is Brand different from a recruitment agency?". Several buyer questions may fold into one entry. A buyer question the facts cannot answer goes to "gaps" with "missing": the one fact the site would need to state. Write 4 to 8 entries. Every "q" is a complete question ending in a question mark.
+"a": one paragraph of 100 to 160 words, the length assistants quote. The first sentence answers the question directly and names the business. Concrete specifics from the facts only. Each entry covers a different aspect; never restate the full feature list. Leave unknowns out: never write a bracketed placeholder, never mention "the facts" or what is not documented, never say what the business is not described as. Third person, no marketing adjectives, no bullet lists. Count the words before moving on: under 100, add specifics; over 160, cut.`
 	var b strings.Builder
-	fmt.Fprintf(&b, "Brand: %s\nWhat: %s\nCategory: %s\nLocation: %s\n\nFacts:\n<<<PAGE>>>\n%s\n<<<END>>>\n\nQuestions:\n", p.Name, p.What, p.Category, p.Location, capStr(p.Facts, 6000))
+	fmt.Fprintf(&b, "Brand: %s\nWhat: %s\nAudience: %s\nCategory: %s\nLocation: %s\n\nFacts:\n<<<PAGE>>>\n%s\n<<<END>>>\n\nWhat buyers ask assistants:\n", p.Name, p.What, p.Audience, p.Category, p.Location, capStr(p.Facts, 6000))
 	for i, q := range queries {
 		fmt.Fprintf(&b, "%d. %s\n", i+1, q)
 	}
 	var out struct {
-		FAQ []FAQ `json:"faq"`
+		FAQ  []FAQ `json:"faq"`
+		Gaps []Gap `json:"gaps"`
 	}
 	var cost float64
-	if err := c.jsonTask(ctx, system, b.String(), &out, &cost, 700*len(queries)+2000); err != nil {
-		return nil, cost, err
+	if err := c.jsonTask(ctx, system, b.String(), &out, &cost, 500*len(queries)+3000); err != nil {
+		return nil, nil, cost, err
 	}
 	faq := out.FAQ[:0]
 	for _, f := range out.FAQ {
-		if f.Q = strings.TrimSpace(f.Q); f.Q != "" && strings.TrimSpace(f.A) != "" && len(faq) < 60 {
-			faq = append(faq, FAQ{capStr(f.Q, 200), capStr(strings.TrimSpace(f.A), 2000)})
+		f.Q, f.A = strings.TrimSpace(f.Q), strings.TrimSpace(f.A)
+		if f.Q == "" || f.A == "" || len(faq) >= 20 {
+			continue
+		}
+		if faqLeak.MatchString(f.A) || len(strings.Fields(f.A)) < 60 {
+			log.Printf("artifacts: dropped FAQ entry %q: placeholder, commentary or too short", capStr(f.Q, 60))
+			continue
+		}
+		faq = append(faq, FAQ{capStr(f.Q, 200), capStr(f.A, 2000)})
+	}
+	gaps := out.Gaps[:0]
+	for _, g := range out.Gaps {
+		if g.Q = strings.TrimSpace(g.Q); g.Q != "" && len(gaps) < 20 {
+			gaps = append(gaps, Gap{capStr(g.Q, 200), capStr(strings.TrimSpace(g.Missing), 300)})
 		}
 	}
-	if len(faq) < len(queries) {
-		log.Printf("artifacts: FAQ has %d of %d questions", len(faq), len(queries))
-	}
-	return faq, cost, nil
+	return faq, gaps, cost, nil
 }
 
 func (c *Client) WriteArtifacts(ctx context.Context, p Profile, pages []PageRef, queries []string, competitors []string, facts string) (Artifacts, error) {
@@ -188,18 +212,19 @@ comparison_outline_md: a markdown outline for one "Brand vs Competitor" page usi
 	// model trades answer length and question phrasing away to fit them all.
 	var a Artifacts
 	var faqOut []FAQ
+	var gaps []Gap
 	var faqCost float64
 	var faqErr error
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		faqOut, faqCost, faqErr = c.writeFAQ(ctx, p, queries)
+		faqOut, gaps, faqCost, faqErr = c.writeFAQ(ctx, p, queries)
 	}()
 	err := c.jsonTask(ctx, system, b.String(), &a, &a.CostUSD, 8000)
 	wg.Wait()
 	a.CostUSD += faqCost
-	a.FAQ = faqOut
+	a.FAQ, a.Gaps = faqOut, gaps
 	if err != nil {
 		return a, err
 	}

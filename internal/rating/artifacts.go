@@ -48,11 +48,19 @@ func faqJSONLD(faq []llm.FAQ) string {
 	return string(b)
 }
 
-func faqMarkdown(name string, faq []llm.FAQ) string {
+func faqMarkdown(name string, faq []llm.FAQ, gaps []llm.Gap) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s: questions buyers ask\n\n", name)
 	for _, f := range faq {
 		fmt.Fprintf(&b, "## %s\n\n%s\n\n", f.Q, f.A)
+	}
+	if len(gaps) > 0 {
+		// Not part of the page to publish: the questions the site cannot
+		// answer yet, and the fact each one needs. Work, not copy.
+		b.WriteString("---\n\n## Not answerable from your site yet\n\nBuyers ask these, and nothing on the site answers them. State the missing fact somewhere quotable, then add the entry.\n\n")
+		for _, g := range gaps {
+			fmt.Fprintf(&b, "- %s Missing: %s\n", g.Q, g.Missing)
+		}
 	}
 	return strings.TrimSpace(b.String())
 }
@@ -101,7 +109,7 @@ func buildArtifacts(r *Rating, a llm.Artifacts) []Artifact {
 		out = append(out, Artifact{"entity_page", "Who is " + r.Profile.Name, "markdown", a.EntityPage})
 	}
 	if len(a.FAQ) > 0 {
-		out = append(out, Artifact{"faq_page", "FAQ page", "markdown", faqMarkdown(r.Profile.Name, a.FAQ)})
+		out = append(out, Artifact{"faq_page", "FAQ page", "markdown", faqMarkdown(r.Profile.Name, a.FAQ, a.Gaps)})
 		if s := faqJSONLD(a.FAQ); ValidateJSONLD(s, "FAQPage", "mainEntity") == nil {
 			out = append(out, Artifact{"jsonld_faq", "FAQPage JSON-LD", "json", s})
 		}
