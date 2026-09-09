@@ -68,10 +68,14 @@ docker build -t geo .
 docker run -p 8080:8080 -e DATABASE_URL=... -e OPENROUTER_API_KEY=... geo
 ```
 
-**Railway.** Create a project, add the Postgres plugin, add a service from this
-repo (the Dockerfile is detected automatically). Set the variables below, point
-the healthcheck at `/healthz`, and add `whoaiknows.com` and `www` as custom
-domains.
+**Railway.** Create a project, add the Postgres plugin, and add two services
+from this repo. The web service reads `railway.json` (Dockerfile build,
+`/healthz` healthcheck, one replica: the in-process worker must not be
+doubled). The scheduler service reads `railway.cron.json` (set its config
+path in the service settings): the same image, run as `geo enqueue-weekly`
+every Monday at 06:00 UTC, which queues one tracked run per active site. Set
+the variables below on both, and add `whoaiknows.com` and `www` as custom
+domains on the web service.
 
 **Cloudflare DNS.** Add the CNAME records Railway shows for the apex and `www`,
 DNS-only (grey cloud). For Resend, add its DKIM `TXT`, the `send` `MX` and `TXT`
