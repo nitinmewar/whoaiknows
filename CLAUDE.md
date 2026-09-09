@@ -39,3 +39,4 @@ Read `PRD.md` and the step spec in `spec/` before changing anything.
 - The browser pane throttles CSS transitions as well as animation frames, so a transitioned width or layout reads mid-flight for seconds. To verify layout at rest, set `transition: none` on the element in the page, measure, then restore.
 - A prompt that lists template forms ("is X worth it", "X for small teams") gets those forms back verbatim, whatever the market. Describe the audience and the buying moments instead, and enforce the hard rule (no brand names in queries) in Go, not in the prompt (`llm.Queries`, spec/08).
 - Run a dropping filter before a cap, never after: capping first starves the filter of the extras requested to replace what it drops.
+- React Router links do not perform the native anchor jump: `/#pricing` changes the URL and scrolls nowhere. `ScrollOnNavigate` in App.tsx handles hashes and scroll-to-top; a browser check of a nav link must assert `scrollY`, not the URL.

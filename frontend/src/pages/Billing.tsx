@@ -37,7 +37,7 @@ export default function BillingPage() {
       <Box>
         <Typography variant="h3" component="h1">Billing</Typography>
         <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '60ch' }}>
-          One plan: a hundred tracked queries, five competitors, four engines, a weekly run, the full fix list. $129 a month, cancel any time.
+          One plan: a hundred tracked queries, five competitors, five engines, a weekly run, the full fix list. $129 a month, cancel any time.
         </Typography>
       </Box>
 

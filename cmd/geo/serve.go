@@ -138,13 +138,13 @@ func envInt(k string, def int) int {
 	return def
 }
 
-// runMaxUSD is the cost cap per tracked run. Ten dollars covers 100 queries on
-// four engines at the spike's measured prices with room to spare.
+// runMaxUSD is the cost cap per tracked run. Fifteen dollars covers 100
+// queries on five engines at the spike's measured prices with room to spare.
 func runMaxUSD() float64 {
 	if v, err := strconv.ParseFloat(os.Getenv("GEO_RUN_MAX_USD"), 64); err == nil && v > 0 {
 		return v
 	}
-	return 10
+	return 15
 }
 
 // runWeekly is a tracked run: the free-rating pipeline on the site's own

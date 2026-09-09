@@ -53,17 +53,17 @@ var Models = map[string]string{
 	"perplexity": env("GEO_MODEL_PERPLEXITY", "perplexity/sonar"),
 	"claude":     env("GEO_MODEL_CLAUDE", "anthropic/claude-sonnet-5"),
 	// Grok has native web search on OpenRouter, so it can be measured the same
-	// way as the others; off by default like Claude. Meta AI, DeepSeek and
+	// way as the others; off by default for cost. Meta AI, DeepSeek and
 	// Microsoft Copilot are deliberately absent: their OpenRouter models have no
 	// native search (Copilot has no model at all), and an answer produced with a
 	// third-party search bolted on is not what those products tell real users.
 	"grok": env("GEO_MODEL_GROK", "x-ai/grok-4.3"),
 }
 
-// Default returns the engines for a free rating: the PRD's four. Claude is
-// defined but off by default (cost); GEO_ENGINES overrides the list.
+// Default returns the engines a run asks: the PRD's four plus Claude. Grok
+// is defined but off by default (cost); GEO_ENGINES overrides the list.
 func Default(c *llm.Client, serperKey string) []Engine {
-	names := []string{"chatgpt", "gemini", "perplexity", "aio"}
+	names := []string{"chatgpt", "gemini", "perplexity", "aio", "claude"}
 	if v := os.Getenv("GEO_ENGINES"); v != "" {
 		names = splitComma(v)
 	}
