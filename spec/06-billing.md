@@ -1,4 +1,4 @@
-# Spec 06: Billing (proposed 2026-09-09)
+# Spec 06: Billing (proposed 2026-09-09; provider replaced by spec 10)
 
 One plan, $129 a month, through Stripe Checkout and the Customer Portal. The
 server owns the truth about who is paying; the browser only ever redirects.

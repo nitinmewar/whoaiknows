@@ -75,7 +75,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/trend", s.authed(s.getTrend))
 	mux.HandleFunc("POST /api/billing/checkout", s.authed(s.checkout))
 	mux.HandleFunc("POST /api/billing/portal", s.authed(s.portal))
-	mux.HandleFunc("POST /api/stripe/webhook", s.stripeWebhook)
+	mux.HandleFunc("POST /api/billing/webhook", s.billingWebhook)
 	mux.HandleFunc("GET /api/r/{slug}", s.result)
 	mux.HandleFunc("GET /api/r/{slug}/full", s.full)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
@@ -136,10 +136,10 @@ func (s *Server) csrf(next http.Handler) http.Handler {
 			http.SetCookie(w, &http.Cookie{Name: "csrf", Value: token, Path: "/", Secure: s.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 86400})
 		}
 		// Every state-changing method, not just POST: PUT arrives with the editors.
-		// The Stripe webhook is exempt: its signature is its authentication,
-		// and Stripe cannot carry our cookie.
+		// The billing webhook is exempt: its signature is its authentication,
+		// and Polar cannot carry our cookie.
 		unsafe := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions &&
-			r.URL.Path != "/api/stripe/webhook"
+			r.URL.Path != "/api/billing/webhook"
 		if unsafe && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(token)) != 1 {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid form token, please reload and try again"})
 			return

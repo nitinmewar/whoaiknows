@@ -11,7 +11,7 @@ const planLabel: Record<string, string> = { active: 'Active', past_due: 'Payment
 const when = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''
 
-// Every payment page is Stripe's. This page only says where the account
+// Every payment page is Polar's. This page only says where the account
 // stands and sends the customer there; the webhook brings the answer back.
 export default function BillingPage() {
   const { me } = useApp()
@@ -66,7 +66,7 @@ export default function BillingPage() {
           )}
         </Stack>
         <Typography variant="body2" color="text.disabled" sx={{ mt: 2 }}>
-          Payment is handled by Stripe. We never see your card.
+          Payment is handled by Polar. We never see your card.
         </Typography>
       </Card>
     </Stack>

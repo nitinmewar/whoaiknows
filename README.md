@@ -43,6 +43,8 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 100 | free-rating limits |
 | `GEO_HASH_SALT` | | salt for IP hashing (set in prod) |
 | `GEO_TRUST_PROXY`, `GEO_SECURE` | | set to `1` behind Cloud Run |
+| `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `POLAR_PRODUCT_ID` | | billing; unset = billing endpoints answer 503 |
+| `POLAR_API_URL` | `https://api.polar.sh` | `https://sandbox-api.polar.sh` against the sandbox |
 
 ## What a rating produces
 
@@ -75,9 +77,10 @@ domains.
 DNS-only (grey cloud). For Resend, add its DKIM `TXT`, the `send` `MX` and `TXT`
 SPF records, and a `_dmarc` `TXT` record, all DNS-only.
 
-**Stripe.** One product with a $129/month recurring price, Customer Portal
-enabled, and a webhook to `https://whoaiknows.com/api/stripe/webhook` for
-`checkout.session.completed` and `customer.subscription.created|updated|deleted`.
+**Polar.** One product with a $129/month recurring price, an organization
+access token with `checkouts:write` and `customer_sessions:write`, and a
+webhook to `https://whoaiknows.com/api/billing/webhook` for every
+`subscription.*` event, raw format. See `spec/10-polar.md`.
 
 ### Production environment
 
@@ -96,4 +99,5 @@ enabled, and a webhook to `https://whoaiknows.com/api/stripe/webhook` for
 
 ## Tests
 
-`make test`. Database tests skip when Postgres is not reachable.
+`make test`. Database tests run against a separate `geo_test` database that
+`make test` creates, and skip when Postgres is not reachable.
