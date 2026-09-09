@@ -78,7 +78,7 @@ func TestCheckoutPostsTheProductAndOurUserId(t *testing.T) {
 	l := *last
 	products, _ := l["products"].([]any)
 	if l["path"] != "/v1/checkouts/" || len(products) != 1 || products[0] != "prod-uuid" || l["external_customer_id"] != "42" ||
-		l["customer_email"] != "a@b.co" || l["success_url"] != "https://app/ok" || l["return_url"] != "https://app/back" || l["allow_discount_codes"] != false {
+		l["customer_email"] != "a@b.co" || l["success_url"] != "https://app/ok" || l["return_url"] != "https://app/back" {
 		t.Fatalf("request: %v", l)
 	}
 	if hdr.Get("Authorization") != "Bearer polar_oat_tok" || !strings.HasPrefix(hdr.Get("Content-Type"), "application/json") {

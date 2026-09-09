@@ -46,9 +46,10 @@ Status map: `active`, `trialing` → active; `past_due` → past_due;
 ## Configuration
 `POLAR_ACCESS_TOKEN` (organization token with `checkouts:write` and
 `customer_sessions:write`), `POLAR_WEBHOOK_SECRET`, `POLAR_PRODUCT_ID`,
-and `POLAR_API_URL`, default `https://api.polar.sh`, set to
-`https://sandbox-api.polar.sh` against the sandbox. Without a token the
-billing endpoints answer 503 and the page says so.
+and `POLAR_SERVER`, `production` unless set to `sandbox`, which points the
+client at sandbox-api.polar.sh. Without a token the billing endpoints answer
+503 and the page says so. Discount codes are allowed at checkout: a 100%
+code is how a live checkout is tested without a charge.
 
 ## Tests, written first
 - Signature: both key schemes verify; a wrong secret, an old timestamp, a

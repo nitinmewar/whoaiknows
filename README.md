@@ -44,7 +44,7 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `GEO_HASH_SALT` | | salt for IP hashing (set in prod) |
 | `GEO_TRUST_PROXY`, `GEO_SECURE` | | set to `1` behind Cloud Run |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `POLAR_PRODUCT_ID` | | billing; unset = billing endpoints answer 503 |
-| `POLAR_API_URL` | `https://api.polar.sh` | `https://sandbox-api.polar.sh` against the sandbox |
+| `POLAR_SERVER` | `production` | `sandbox` to run against sandbox.polar.sh |
 
 ## What a rating produces
 
