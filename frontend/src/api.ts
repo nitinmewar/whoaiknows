@@ -46,7 +46,23 @@ export type Rating = {
   Answers?: Answer[] | null // full report only
   CostUSD?: number
 }
-export type RatingRow = { slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating }
+// What a pending run has learned so far (rating.Progress in Go, lowercase
+// tags). Every field is real; nothing here is answer text.
+export type Cell = { engine: string; query: string; mentioned: boolean; missing: boolean }
+export type Progress = {
+  stage: 'crawl' | 'profile' | 'queries' | 'engines' | 'judge' | 'analyze' | 'retry'
+  attempt?: number
+  pages?: number
+  signals?: Signals
+  name?: string
+  what?: string
+  queries?: string[]
+  engines?: string[]
+  answers?: Cell[]
+}
+export type RatingRow = {
+  slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress
+}
 
 export class ApiError extends Error {
   status: number
@@ -87,7 +103,9 @@ export const createRating = (domain: string, email: string) =>
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.
   site: { id: number; domain: string; slug: string } | null
-  claimable: { slug: string; domain: string } | null
+  // A free rating for this address no account has claimed: finished, or still
+  // running so the app can show it live.
+  claimable: { slug: string; domain: string; status: 'pending' | 'done' } | null
   user: {
     email: string
     plan_status: 'none' | 'active' | 'past_due' | 'canceled'
