@@ -1,7 +1,7 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert, Box, Button, Paper, Stack, TextField, Typography } from '@mui/material'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { useReducedMotion } from 'motion/react'
 import { ApiError, createRating, engineShort } from '../api'
 import { sample } from '../sample'
 import { brands, fixes, weeks } from '../preview'
@@ -9,7 +9,8 @@ import ResultView from '../components/ResultView'
 import Chart, { type Line } from '../components/Chart'
 import { EngineLogo, EngineName, engineOrder as engines, useEngineInk } from '../components/EngineLogo'
 import { BrandRow, Card, Eyebrow, MetricCell, Tag, tabular } from '../components/ui'
-import { ease, seriesColor, shadow, useTokens } from '../theme'
+import { easeCss, seriesColor, shadow, useTokens } from '../theme'
+import { useSession } from '../session'
 
 
 const weights = [
@@ -23,54 +24,80 @@ const weights = [
 // use. It cycles so the claim covers all five without listing them in the H1.
 const engineShortName = (e: string) => engineShort[e] ?? e
 
-// "Does" and the engine sit either side of the headline's centre line: "Does"
-// is right-aligned in the left half, the engine left-aligned in the right half.
-// Both halves are exactly half the headline, so neither depends on how long the
-// current engine name is. Nothing on the page moves when the name changes,
-// which is the whole point, and it needs no width measurement at all.
-//
-// `mode="wait"` runs the old name out before the new one comes in, so two names
-// never overlap and smear. The animated child must be a bare motion element,
-// since wrapping one in a MUI component stops its animation props reaching it.
+// The first line is one centred unit: "Does" plus the engine. All six names
+// are always rendered, stacked in one grid cell, and CSS crossfades them; the
+// slot's width is transitioned to the active name's measured width, so "Does"
+// glides to the new centre instead of jumping. CSS, not Motion: transitions
+// finish on their own even where animation frames are throttled, and the line
+// is centred at rest with no script at all once widths are known.
 function EngineHeadline() {
   const reduce = useReducedMotion()
   const [i, setI] = useState(0)
+  const prev = useRef(engines[0])
+  const refs = useRef<Record<string, HTMLSpanElement | null>>({})
+  const [widths, setWidths] = useState<Record<string, number>>({})
 
+  // Natural width of each name. Read before first paint, again when the
+  // fonts land or the viewport (and so the clamp()ed font size) changes, and
+  // on every rotation, so a stale width never outlives one cycle.
+  const read = useCallback(() => {
+    setWidths(Object.fromEntries(engines.map((e) => [e, refs.current[e]?.offsetWidth ?? 0])))
+  }, [])
+  useLayoutEffect(() => {
+    read()
+    document.fonts?.ready.then(read)
+    window.addEventListener('resize', read)
+    return () => window.removeEventListener('resize', read)
+  }, [read])
   useEffect(() => {
     if (reduce) return
-    const id = setInterval(() => setI((n) => (n + 1) % engines.length), 2600)
+    const id = setInterval(() => {
+      read()
+      setI((n) => (n + 1) % engines.length)
+    }, 2600)
     return () => clearInterval(id)
-  }, [reduce])
+  }, [reduce, read])
 
   const engine = engines[reduce ? 0 : i]
-  const ink = useEngineInk(engine)
+  useEffect(() => {
+    prev.current = engine
+  }, [engine])
+  const w = widths[engine]
 
   return (
-    <Box sx={{
-      display: { xs: 'flex', md: 'grid' },
-      gridTemplateColumns: '1fr 1fr',
-      justifyContent: 'center', flexWrap: 'wrap',
-      alignItems: 'baseline', columnGap: '0.3em', width: '100%',
-    }}>
-      <Box component="span" sx={{ textAlign: 'right' }}>Does</Box>
-      <Box component="span" sx={{ textAlign: 'left', minWidth: 0 }}>
-        <AnimatePresence initial={false} mode="wait">
-          <motion.span
-            key={engine}
-            initial={reduce ? false : { opacity: 0, y: '0.3em' }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduce ? undefined : { opacity: 0, y: '-0.3em' }}
-            transition={{ duration: 0.28, ease }}
-            style={{
-              display: 'inline-flex', alignItems: 'center',
-              gap: '0.22em', whiteSpace: 'nowrap', color: ink,
-            }}
-          >
-            <EngineLogo engine={engine} size="0.82em" />
-            {engineShortName(engine)}
-          </motion.span>
-        </AnimatePresence>
+    // overflow clip: the waiting names are wider than the slot and would
+    // otherwise add horizontal scroll on a phone.
+    <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', flexWrap: 'wrap', columnGap: '0.3em', width: '100%', overflow: 'clip' }}>
+      <Box component="span">Does</Box>
+      <Box component="span" sx={{
+        display: 'grid', justifyItems: 'start', width: w ? `${w}px` : 'auto',
+        transition: reduce ? 'none' : `width 320ms ${easeCss}`,
+      }}>
+        {engines.map((e) => (
+          <EngineWord
+            key={e} engine={e} active={e === engine} leaving={e === prev.current} reduce={!!reduce}
+            refFn={(el) => { refs.current[e] = el }}
+          />
+        ))}
       </Box>
+    </Box>
+  )
+}
+
+// The active name is in place; the one leaving rises out; the rest wait below.
+function EngineWord({ engine, active, leaving, reduce, refFn }: {
+  engine: string; active: boolean; leaving: boolean; reduce: boolean; refFn: (el: HTMLSpanElement | null) => void
+}) {
+  const ink = useEngineInk(engine)
+  return (
+    <Box component="span" ref={refFn} aria-hidden={!active} sx={{
+      gridArea: '1 / 1', display: 'inline-flex', alignItems: 'center', gap: '0.22em', whiteSpace: 'nowrap', color: ink,
+      opacity: active ? 1 : 0, transform: active ? 'none' : `translateY(${leaving ? '-0.3em' : '0.3em'})`,
+      transition: reduce ? 'none' : `opacity 280ms ${easeCss}, transform 280ms ${easeCss}`,
+      pointerEvents: active ? 'auto' : 'none',
+    }}>
+      <EngineLogo engine={engine} size="0.82em" />
+      {engineShortName(engine)}
     </Box>
   )
 }
@@ -97,18 +124,27 @@ function FeatureRow({ eyebrow, title, body, action, children }: {
 export default function Landing() {
   const nav = useNavigate()
   const t = useTokens()
+  const session = useSession()
   const [domain, setDomain] = useState('')
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<{ msg: string; field?: string } | null>(null)
+
+  useEffect(() => {
+    if (session) setEmail((e) => e || session.user.email)
+  }, [session])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setErr(null)
     try {
-      const { slug } = await createRating(domain, email)
-      nav(`/r/${slug}`)
+      const { slug, existing } = await createRating(domain, email)
+      // A signed-in customer rating with their own address watches it in the
+      // app, where the finished rating attaches itself. Anyone else gets the
+      // public page.
+      const own = session && !existing && email.trim().toLowerCase() === session.user.email
+      nav(own ? '/app' : `/r/${slug}`)
     } catch (x) {
       setErr(x instanceof ApiError ? { msg: x.message, field: x.field } : { msg: 'Network error, please try again.' })
       setBusy(false)
@@ -146,13 +182,13 @@ export default function Landing() {
 
         <Stack component="form" onSubmit={submit} direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1, width: '100%', maxWidth: 620, mt: 1 }}>
           <TextField
-            placeholder="yourcompany.com" aria-label="Your website" value={domain} onChange={(e) => setDomain(e.target.value)}
-            required slotProps={{ htmlInput: { maxLength: 253 } }}
+            placeholder="yourcompany.com" value={domain} onChange={(e) => setDomain(e.target.value)}
+            required slotProps={{ htmlInput: { maxLength: 253, 'aria-label': 'Your website' } }}
             error={err?.field === 'domain'} helperText={err?.field === 'domain' ? err.msg : ' '}
           />
           <TextField
-            placeholder="you@yourcompany.com" aria-label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-            required slotProps={{ htmlInput: { maxLength: 254 } }}
+            placeholder="you@yourcompany.com" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+            required slotProps={{ htmlInput: { maxLength: 254, 'aria-label': 'Email' } }}
             error={err?.field === 'email'} helperText={err?.field === 'email' ? err.msg : ' '}
           />
           <Button type="submit" variant="contained" size="large" disabled={busy} sx={{ flex: 'none', alignSelf: { xs: 'stretch', sm: 'flex-start' } }}>
@@ -205,7 +241,7 @@ export default function Landing() {
         <FeatureRow
           eyebrow="Measure"
           title="Your score against theirs, every week"
-          body="The same fifty queries on the same engines, for you and five competitors. One line per brand, and the verdict written out in plain language above it."
+          body="The same hundred queries on the same engines, for you and five competitors. One line per brand, and the verdict written out in plain language above it."
         >
           <Card sx={{ p: 2.5 }}>
             <Chart lines={lines} labels={weeks} height={200} />
@@ -262,7 +298,7 @@ export default function Landing() {
         <Eyebrow>Pricing</Eyebrow>
         <Typography variant="h2" sx={{ mt: 1, mb: 1 }}>Track it weekly, get every fix</Typography>
         <Typography color="text.secondary" sx={{ maxWidth: '62ch', mb: 3.5 }}>
-          One plan. Fifty tracked queries, five competitors, every engine, a weekly run, and the full fix list with code you can paste.
+          One plan. One hundred tracked queries, five competitors, four engines of your choice, a weekly run, and the full fix list with code you can paste.
         </Typography>
         <Paper sx={{ p: { xs: 2.5, md: 4 }, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '2fr 1fr' }, gap: { xs: 3, md: 5 } }}>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 3 }}>

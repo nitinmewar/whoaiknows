@@ -26,7 +26,7 @@ export type Source = { Host: string; Count: number; Own: boolean; Type: string; 
 
 export type Rating = {
   Domain: string
-  Profile: { name: string; what: string; category: string; location: string; competitors: string[] | null } // Go json tags are lowercase here
+  Profile: { name: string; what: string; audience?: string; category: string; location: string; competitors: string[] | null } // Go json tags are lowercase here
   Queries: string[]
   Results: Result[]
   Overall: Breakdown
@@ -46,7 +46,23 @@ export type Rating = {
   Answers?: Answer[] | null // full report only
   CostUSD?: number
 }
-export type RatingRow = { slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating }
+// What a pending run has learned so far (rating.Progress in Go, lowercase
+// tags). Every field is real; nothing here is answer text.
+export type Cell = { engine: string; query: string; mentioned: boolean; missing: boolean }
+export type Progress = {
+  stage: 'crawl' | 'profile' | 'queries' | 'engines' | 'judge' | 'analyze' | 'retry'
+  attempt?: number
+  pages?: number
+  signals?: Signals
+  name?: string
+  what?: string
+  queries?: string[]
+  engines?: string[]
+  answers?: Cell[]
+}
+export type RatingRow = {
+  slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress
+}
 
 export class ApiError extends Error {
   status: number
@@ -87,7 +103,9 @@ export const createRating = (domain: string, email: string) =>
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.
   site: { id: number; domain: string; slug: string } | null
-  claimable: { slug: string; domain: string } | null
+  // A free rating for this address no account has claimed: finished, or still
+  // running so the app can show it live.
+  claimable: { slug: string; domain: string; status: 'pending' | 'done' } | null
   user: {
     email: string
     plan_status: 'none' | 'active' | 'past_due' | 'canceled'
@@ -102,11 +120,15 @@ export const me = () => call<Me>('/api/me')
 // The tracked lists. A PUT sends the whole list and gets the stored list back;
 // the plan caps mirror db.MaxQueries and db.MaxCompetitors.
 export type Query = { id: number; text: string; source: 'auto' | 'user' }
-export const MAX_QUERIES = 50
+export const MAX_QUERIES = 100
 export const MAX_COMPETITORS = 5
 const put = <T,>(path: string, body: unknown) => call<T>(path, { method: 'PUT', body: JSON.stringify(body) })
-export const getQueries = () => call<{ queries: Query[] }>('/api/site/queries')
-export const setQueries = (queries: string[]) => put<{ queries: Query[] }>('/api/site/queries', { queries })
+// A retired query is one the runs stopped asking, with the reason. Sending
+// its text back in the list restores it.
+export type RetiredQuery = { id: number; text: string; reason: string; retired_at: string }
+export type QueryLists = { queries: Query[]; retired: RetiredQuery[] }
+export const getQueries = () => call<QueryLists>('/api/site/queries')
+export const setQueries = (queries: string[]) => put<QueryLists>('/api/site/queries', { queries })
 export const getCompetitors = () => call<{ competitors: string[] }>('/api/site/competitors')
 
 // Every run the site has had, newest first. The free rating it was claimed
@@ -119,8 +141,19 @@ export type Run = {
   created_at: string
   finished_at: string | null
   score: number | null
+  error?: string
 }
 export const getRuns = () => call<{ runs: Run[] }>('/api/site/runs')
+export const startRun = () => post<{ run: Run }>('/api/site/runs')
+
+// One point per finished run, oldest first, the free rating included.
+export type TrendPoint = { id: number; kind: 'free' | 'weekly'; at: string; score: number; engines: Record<string, number> }
+export const getTrend = () => call<{ runs: TrendPoint[] }>('/api/site/trend')
+
+// Both return a Polar-hosted page to send the browser to. The plan itself
+// only changes when Polar's webhook says so.
+export const billingCheckout = () => post<{ url: string }>('/api/billing/checkout')
+export const billingPortal = () => post<{ url: string }>('/api/billing/portal')
 export const setCompetitors = (competitors: string[]) => put<{ competitors: string[] }>('/api/site/competitors', { competitors })
 export const createSite = (body: { slug: string } | { domain: string }) =>
   post<{ site: Me['site'] }>('/api/site', body)
@@ -136,9 +169,9 @@ export const getFullRating = (slug: string) => call<RatingRow>(`/api/r/${encodeU
 
 export const engineLabel: Record<string, string> = {
   chatgpt: 'ChatGPT', gemini: 'Gemini', perplexity: 'Perplexity', aio: 'Google AI Overviews', claude: 'Claude',
-  grok: 'Grok', meta: 'Meta AI', deepseek: 'DeepSeek', copilot: 'Microsoft Copilot',
+  grok: 'Grok',
 }
-export const engineShort: Record<string, string> = { ...engineLabel, aio: 'AI Overviews', copilot: 'Copilot' }
+export const engineShort: Record<string, string> = { ...engineLabel, aio: 'AI Overviews' }
 
 export const categoryLabel: Record<string, string> = {
   technical: 'Technical signal', entity: 'Entity clarity', content: 'Missing content', presence: 'Third-party presence', accuracy: 'Accuracy',

@@ -36,6 +36,25 @@ type Options struct {
 	// Competitors the customer tracks. They stay on the board and in share of
 	// voice even in a week where no engine names them.
 	Competitors []string
+	// MaxUSD stops the engine calls once the run has spent this much; zero
+	// means no cap. Free ratings run uncapped because their size is fixed.
+	MaxUSD float64
+	// OnProgress, when set, gets a snapshot at every stage change and every
+	// engine answer, so a page can show the run as it happens.
+	OnProgress func(Progress)
+	// Good and Avoid steer the query top-up from the site's own history:
+	// queries that drew recommendations, and retired ones (spec/09).
+	Good, Avoid []string
+}
+
+// BudgetHit reports whether the run stopped asking engines at its cost cap.
+func BudgetHit(r *Rating) bool {
+	for _, a := range r.Answers {
+		if a.Err == engine.BudgetExceeded {
+			return true
+		}
+	}
+	return false
 }
 
 type Result struct {
@@ -99,12 +118,21 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		o.Pages = 11
 	}
 	r := &Rating{Domain: domain}
+	prog := Progress{Stage: "crawl"}
+	report := func() {
+		if o.OnProgress != nil {
+			o.OnProgress(prog)
+		}
+	}
+	report()
 
 	site, err := crawlSite(ctx, d.Crawler, domain, o)
 	if err != nil {
 		return nil, fmt.Errorf("crawl: %w", err)
 	}
 	r.Signals, r.BlockedAIBots = site.Signals, site.BlockedAIBots
+	prog.Stage, prog.Pages, prog.Signals = "profile", len(site.Pages), &r.Signals
+	report()
 
 	if r.Profile, err = d.LLM.Profile(ctx, site); err != nil {
 		return nil, fmt.Errorf("profile: %w", err)
@@ -114,16 +142,30 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		r.Signals.Definition = crawl.HasDefinition(site.Pages[0].Text, match.Aliases(r.Profile.Name, domain, r.Profile.Aliases))
 	}
 	r.Detail = site.Detail
+	prog.Stage, prog.Name, prog.What = "queries", r.Profile.Name, r.Profile.What
+	report()
 	if r.Queries, err = queries(ctx, d, r.Profile, o); err != nil {
 		return nil, fmt.Errorf("queries: %w", err)
 	}
 
-	r.Answers = engine.Run(ctx, d.Engines, r.Queries, d.Concurrency)
+	// The live grid is matched with the same matcher as the final result, so
+	// the ticks a buyer watches land are the ticks the score is made of.
+	m := match.New(r.Profile.Name, domain, r.Profile.Aliases)
+	prog.Stage, prog.Queries, prog.Engines = "engines", r.Queries, engineNames(d.Engines)
+	report()
+	var pmu sync.Mutex
+	r.Answers = engine.RunBudget(ctx, d.Engines, r.Queries, d.Concurrency, o.MaxUSD, func(a engine.Answer) {
+		pmu.Lock()
+		defer pmu.Unlock()
+		prog.Answers = append(prog.Answers, Cell{Engine: a.Engine, Query: a.Query, Missing: a.Err != "", Mentioned: a.Err == "" && m.Mentioned(a.Text, a.CitedURLs)})
+		report()
+	})
 	for _, a := range r.Answers {
 		r.CostUSD += a.CostUSD
 	}
+	prog.Stage = "judge"
+	report()
 
-	m := match.New(r.Profile.Name, domain, r.Profile.Aliases)
 	r.Results = make([]Result, len(r.Answers))
 	byEngine := map[string][]int{}
 	for i, a := range r.Answers {
@@ -178,6 +220,8 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	r.ShareOfVoice = shareOfVoice(r, m, o.Competitors)
 	r.Claims = claims(r)
 	r.Headline = fallbackHeadline(r)
+	prog.Stage = "analyze"
+	report()
 
 	// The analysis (copy) and the artifacts (deliverables) are independent LLM
 	// calls; neither is fatal, the Go-built fallbacks stand if one fails.
@@ -203,7 +247,9 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 			}
 			comps = append(comps, c.Name)
 		}
-		arts, wErr = d.LLM.WriteArtifacts(ctx, r.Profile, pages, r.Queries, comps, r.Profile.Facts)
+		// The FAQ answers the queries we lose first: those are the ones a
+		// citable passage can win back.
+		arts, wErr = d.LLM.WriteArtifacts(ctx, r.Profile, pages, losingFirst(r.Queries, r.Diagnoses), comps, r.Profile.Facts)
 	}()
 	wg.Wait()
 	r.CostUSD += analysis.CostUSD + arts.CostUSD
@@ -231,7 +277,10 @@ func fallbackHeadline(r *Rating) string {
 	return s + "."
 }
 
-// queries keeps the customer's list and only asks the model for the shortfall.
+// queries keeps the customer's list and only asks the model for the
+// shortfall. Generated queries that share an intent with the customer's own,
+// with a retired one, or with each other are dropped; the customer's rows
+// are never dropped.
 func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
@@ -249,7 +298,7 @@ func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, e
 	if need <= 0 {
 		return out, nil
 	}
-	gen, err := d.LLM.Queries(ctx, p, need)
+	gen, err := d.LLM.Queries(ctx, p, need, o.Good, o.Avoid)
 	if err != nil {
 		// A tracked run still has the customer's own list; only a run with
 		// nothing to ask is a failure.
@@ -259,7 +308,7 @@ func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, e
 		}
 		return nil, err
 	}
-	for _, q := range gen {
+	for _, q := range Dedupe(gen, append(append([]string{}, out...), o.Avoid...)) {
 		add(q)
 	}
 	return out, nil
@@ -399,5 +448,30 @@ func sources(as []engine.Answer, m *match.Matcher) []Source {
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Count > out[j].Count || out[i].Count == out[j].Count && out[i].Host < out[j].Host
 	})
+	return out
+}
+
+// losingFirst orders the tracked queries so the ones at least one engine
+// answered without naming us come first, in diagnosis order, then the rest
+// in their own order. Nothing is added or dropped.
+func losingFirst(queries []string, diagnoses []Diagnosis) []string {
+	tracked := map[string]bool{}
+	for _, q := range queries {
+		tracked[q] = true
+	}
+	out := make([]string, 0, len(queries))
+	seen := map[string]bool{}
+	for _, d := range diagnoses {
+		if tracked[d.Query] && !seen[d.Query] {
+			seen[d.Query] = true
+			out = append(out, d.Query)
+		}
+	}
+	for _, q := range queries {
+		if !seen[q] {
+			seen[q] = true
+			out = append(out, q)
+		}
+	}
 	return out
 }

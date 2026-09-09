@@ -16,8 +16,8 @@ type User struct {
 	ID                int64
 	Email             string
 	PasswordHash      string // empty for magic-link users
-	StripeCustomerID  string
-	StripeSubID       string
+	CustomerID        string
+	SubID             string
 	PlanStatus        string // none|active|past_due|canceled
 	PeriodEnd         *time.Time
 	CancelAtPeriodEnd bool
@@ -25,16 +25,16 @@ type User struct {
 }
 
 // Paid reports whether the account may use the paid features. past_due keeps
-// access while Stripe retries the card; canceled keeps reads only.
+// access while Polar retries the card; canceled keeps reads only.
 func (u User) Paid() bool { return u.PlanStatus == "active" || u.PlanStatus == "past_due" }
 
 // Always qualified: the session lookup joins two tables that share column names.
-const userCols = `u.id, u.email, coalesce(u.password_hash, ''), coalesce(u.stripe_customer_id, ''),
-	coalesce(u.stripe_sub_id, ''), u.plan_status, u.period_end, u.cancel_at_period_end, u.created_at`
+const userCols = `u.id, u.email, coalesce(u.password_hash, ''), coalesce(u.billing_customer_id, ''),
+	coalesce(u.billing_sub_id, ''), u.plan_status, u.period_end, u.cancel_at_period_end, u.created_at`
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.StripeCustomerID, &u.StripeSubID,
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.CustomerID, &u.SubID,
 		&u.PlanStatus, &u.PeriodEnd, &u.CancelAtPeriodEnd, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrNotFound
@@ -136,4 +136,53 @@ func (d *DB) PurgeExpired(ctx context.Context) error {
 	}
 	_, err := d.Exec(ctx, `DELETE FROM magic_links WHERE expires_at < now() - interval '1 day'`)
 	return err
+}
+
+func (d *DB) UserByCustomer(ctx context.Context, customerID string) (User, error) {
+	return scanUser(d.QueryRow(ctx, `SELECT `+userCols+` FROM users u WHERE u.billing_customer_id = $1`, customerID))
+}
+
+// RecordBillingEvent notes an event id. False means it was seen before, so
+// the caller acknowledges it and applies nothing.
+func (d *DB) RecordBillingEvent(ctx context.Context, id, typ string) (bool, error) {
+	tag, err := d.Exec(ctx, `INSERT INTO billing_events (id, type) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, id, typ)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// recordEvent is RecordBillingEvent inside a transaction, so the id and the
+// change it carries land together or not at all.
+func recordEvent(ctx context.Context, tx pgx.Tx, id, typ string) (bool, error) {
+	tag, err := tx.Exec(ctx, `INSERT INTO billing_events (id, type) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, id, typ)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// ApplySubscription sets the plan from a subscription event, once per event
+// id. periodEnd nil clears the date, which is what a deleted subscription
+// carries.
+func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID int64, customerID, subID, planStatus string, periodEnd *time.Time, cancelAtPeriodEnd bool) (bool, error) {
+	tx, err := d.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	fresh, err := recordEvent(ctx, tx, eventID, typ)
+	if err != nil || !fresh {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE users SET
+		  billing_customer_id = coalesce(nullif($2, ''), billing_customer_id),
+		  billing_sub_id = coalesce(nullif($3, ''), billing_sub_id),
+		  plan_status = $4, period_end = $5, cancel_at_period_end = $6
+		WHERE id = $1`,
+		userID, customerID, subID, planStatus, periodEnd, cancelAtPeriodEnd); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }

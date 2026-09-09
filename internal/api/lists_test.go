@@ -87,24 +87,24 @@ func TestListsRejectOverTheCapAndLeaveTheStoredListAlone(t *testing.T) {
 
 	// A full list at both caps must fit: it is bigger than the 8KB the other
 	// endpoints allow, which is why the editors have their own limit.
-	full := make([]string, 50)
+	full := make([]string, 100)
 	for i := range full {
 		// Each one distinct, or the unique index folds them and the count lies.
 		full[i] = strings.Repeat("q", 190) + fmt.Sprintf("%03d", i)
 	}
-	if st, out := c.put("/api/site/queries", map[string]any{"queries": full}, true); st != 200 || len(out["queries"].([]any)) != 50 {
-		t.Fatalf("50 queries of 200 chars must be accepted: %d %v", st, out["error"])
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": full}, true); st != 200 || len(out["queries"].([]any)) != 100 {
+		t.Fatalf("100 queries of 200 chars must be accepted: %d %v", st, out["error"])
 	}
 	if st, _ := c.put("/api/site/queries", map[string]any{"queries": []string{"best widgets", "widgets for teams"}}, true); st != 200 {
 		t.Fatalf("restore: %d", st)
 	}
 
-	tooMany := make([]string, 51)
+	tooMany := make([]string, 101)
 	for i := range tooMany {
 		tooMany[i] = "query " + strings.Repeat("x", i%7+1)
 	}
 	if st, out := c.put("/api/site/queries", map[string]any{"queries": tooMany}, true); st != 422 || out["field"] != "queries" {
-		t.Fatalf("51 queries: %d %v", st, out)
+		t.Fatalf("101 queries: %d %v", st, out)
 	}
 	if st, out := c.put("/api/site/queries", map[string]any{"queries": []string{strings.Repeat("q", 201)}}, true); st != 422 || out["field"] != "queries" {
 		t.Fatalf("201-char query: %d %v", st, out)
@@ -132,5 +132,38 @@ func TestListsNeedASession(t *testing.T) {
 	}
 	if st, _ := c.put("/api/site/competitors", map[string]any{"competitors": []string{"x"}}, true); st != 401 {
 		t.Fatalf("anonymous write: %d", st)
+	}
+}
+
+// Retired queries come back with their reason, and sending one back in the
+// list restores it: the customer always has the last word.
+func TestRetiredQueriesAreShownAndRestoredByReAdding(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	slug := finishedRating(t, s, "acme.com", "owner@b.co")
+	s.DB.CreateUser(context.Background(), "owner@b.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	c.post("/api/site", map[string]string{"slug": slug}, true)
+	site, _ := s.DB.SiteByUser(context.Background(), mustUser(t, s, "owner@b.co").ID)
+	for i := 0; i < 2; i++ {
+		if _, err := s.DB.RecordQueryResults(context.Background(), site.ID, []string{"widgets for teams"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, out := c.get("/api/site/queries")
+	active, _ := out["queries"].([]any)
+	retired, _ := out["retired"].([]any)
+	if len(active) != 1 || len(retired) != 1 {
+		t.Fatalf("one active, one retired: %v", out)
+	}
+	row := retired[0].(map[string]any)
+	if row["text"] != "widgets for teams" || !strings.Contains(row["reason"].(string), "2 runs") || row["retired_at"] == nil {
+		t.Fatalf("retired row: %v", row)
+	}
+	st, out := c.put("/api/site/queries", map[string]any{"queries": []string{"best widgets", "widgets for teams"}}, true)
+	active, _ = out["queries"].([]any)
+	retired, _ = out["retired"].([]any)
+	if st != 200 || len(active) != 2 || len(retired) != 0 {
+		t.Fatalf("re-adding restores: %d %v", st, out)
 	}
 }

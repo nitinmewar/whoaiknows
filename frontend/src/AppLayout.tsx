@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link as RouterLink, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { Alert, Box, Button, CircularProgress, Container, Stack, Typography } from '@mui/material'
 import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded'
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
 import PublicRoundedIcon from '@mui/icons-material/PublicRounded'
+import SentimentSatisfiedRoundedIcon from '@mui/icons-material/SentimentSatisfiedRounded'
 import BoltRoundedIcon from '@mui/icons-material/BoltRounded'
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import CreditCardRoundedIcon from '@mui/icons-material/CreditCardRounded'
@@ -55,10 +56,11 @@ const groups: { label: string; items: { label: string; to?: string; icon: ReactN
       { label: 'Queries', to: '/app/queries', icon: <FormatListBulletedRoundedIcon /> },
       { label: 'Competitors', to: '/app/competitors', icon: <GroupsRoundedIcon /> },
       { label: 'Sources', to: '/app/sources', icon: <PublicRoundedIcon /> },
+      { label: 'Perception', to: '/app/perception', icon: <SentimentSatisfiedRoundedIcon /> },
     ],
   },
   { label: 'Optimize', items: [{ label: 'Fixes', to: '/app/fixes', icon: <BoltRoundedIcon /> }, { label: 'Runs', to: '/app/runs', icon: <HistoryRoundedIcon /> }] },
-  { label: 'Account', items: [{ label: 'Billing', icon: <CreditCardRoundedIcon /> }] },
+  { label: 'Account', items: [{ label: 'Billing', to: '/app/billing', icon: <CreditCardRoundedIcon /> }] },
 ]
 
 function PlanBanner({ me }: { me: Me }) {
@@ -68,7 +70,7 @@ function PlanBanner({ me }: { me: Me }) {
     return <Alert severity="info" sx={{ mb: 2 }}>Your plan has ended{on && ` on ${on}`}. Your reports stay available; weekly tracking is paused until you subscribe again.</Alert>
   }
   if (plan_status === 'past_due') {
-    return <Alert severity="warning" sx={{ mb: 2 }}>Your last payment did not go through. Update your card in Billing to keep weekly tracking running.</Alert>
+    return <Alert severity="warning" sx={{ mb: 2 }} action={<Button component={RouterLink} to="/app/billing" size="small" variant="contained" sx={{ flex: 'none' }}>Update card</Button>}>Your last payment did not go through. Update your card to keep weekly tracking running.</Alert>
   }
   if (cancel_at_period_end && on) {
     return <Alert severity="info" sx={{ mb: 2 }}>Your plan ends on {on}. Tracking continues until then.</Alert>

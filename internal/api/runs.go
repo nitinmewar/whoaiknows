@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"sort"
@@ -19,6 +20,7 @@ type runView struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
 	Score      *int       `json:"score"`
+	Error      string     `json:"error,omitempty"` // why a failed run failed
 }
 
 // scoreOf reads the overall score out of a stored rating without decoding
@@ -54,7 +56,7 @@ func (s *Server) getRuns(w http.ResponseWriter, r *http.Request, u db.User) {
 	}
 	out := make([]runView, 0, len(runs)+1)
 	for _, x := range runs {
-		v := runView{ID: x.ID, Kind: "weekly", Status: x.Status, CreatedAt: x.CreatedAt, FinishedAt: x.FinishedAt}
+		v := runView{ID: x.ID, Kind: "weekly", Status: x.Status, CreatedAt: x.CreatedAt, FinishedAt: x.FinishedAt, Error: x.Error}
 		if x.Status == "done" {
 			v.Score = scoreOf(x.Result)
 		}
@@ -74,4 +76,98 @@ func (s *Server) getRuns(w http.ResponseWriter, r *http.Request, u db.User) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	writeJSON(w, http.StatusOK, map[string]any{"runs": out})
+}
+
+// postRun queues a run now. It sits behind active, since a run spends money,
+// and the database refuses a second run while one is pending.
+func (s *Server) postRun(w http.ResponseWriter, r *http.Request, u db.User) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	site, ok := s.siteFor(ctx, w, u)
+	if !ok {
+		return
+	}
+	id, err := s.DB.CreateRun(ctx, site.ID)
+	if errors.Is(err, db.ErrDuplicate) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "A run is already in progress."})
+		return
+	}
+	if err != nil {
+		log.Printf("create run: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	run, err := s.DB.Run(ctx, id)
+	if err != nil {
+		log.Printf("run: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"run": runView{ID: run.ID, Kind: "weekly", Status: run.Status, CreatedAt: run.CreatedAt}})
+}
+
+type trendPoint struct {
+	ID      int64          `json:"id"`
+	Kind    string         `json:"kind"`
+	At      time.Time      `json:"at"`
+	Score   int            `json:"score"`
+	Engines map[string]int `json:"engines"`
+}
+
+// trendOf reads the overall and per-engine scores out of a stored rating.
+// Engines that produced nothing that run are left out rather than plotted
+// as zero.
+func trendOf(result []byte) (int, map[string]int, bool) {
+	var r struct {
+		Overall   struct{ Score int }
+		PerEngine []struct {
+			Engine           string
+			Score, Attempted int
+		}
+	}
+	if len(result) == 0 || json.Unmarshal(result, &r) != nil {
+		return 0, nil, false
+	}
+	engines := map[string]int{}
+	for _, e := range r.PerEngine {
+		if e.Attempted > 0 || e.Score > 0 {
+			engines[e.Engine] = e.Score
+		}
+	}
+	return r.Overall.Score, engines, true
+}
+
+// getTrend is the chart: one point per finished run, oldest first, starting
+// with the free rating the site was claimed from.
+func (s *Server) getTrend(w http.ResponseWriter, r *http.Request, u db.User) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	site, ok := s.siteFor(ctx, w, u)
+	if !ok {
+		return
+	}
+	runs, err := s.DB.Runs(ctx, site.ID)
+	if err != nil {
+		log.Printf("trend: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	points := make([]trendPoint, 0, len(runs)+1)
+	for _, x := range runs {
+		if x.Status != "done" {
+			continue
+		}
+		if score, engines, ok := trendOf(x.Result); ok {
+			points = append(points, trendPoint{ID: x.ID, Kind: "weekly", At: x.CreatedAt, Score: score, Engines: engines})
+		}
+	}
+	if site.Slug != "" {
+		if fr, err := s.DB.Rating(ctx, site.Slug); err == nil && fr.Status == "done" {
+			if score, engines, ok := trendOf(fr.Result); ok {
+				points = append(points, trendPoint{ID: fr.ID, Kind: "free", At: fr.CreatedAt, Score: score, Engines: engines})
+			}
+		}
+	}
+	sort.SliceStable(points, func(i, j int) bool { return points[i].At.Before(points[j].At) })
+	writeJSON(w, http.StatusOK, map[string]any{"runs": points})
 }

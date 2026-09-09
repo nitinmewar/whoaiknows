@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -14,9 +15,11 @@ import (
 	"time"
 
 	"geo/internal/api"
+	"geo/internal/billing"
 	"geo/internal/db"
 	"geo/internal/mail"
 	"geo/internal/rating"
+	"geo/internal/report"
 )
 
 func serve() error {
@@ -40,13 +43,14 @@ func serve() error {
 	s := &api.Server{
 		DB:         d,
 		Mail:       mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
+		Billing:    billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), os.Getenv("POLAR_API_URL")),
 		BaseURL:    strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
 		Limits:     db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
 		HashSalt:   salt,
 		TrustProxy: os.Getenv("GEO_TRUST_PROXY") == "1",
 		Secure:     os.Getenv("GEO_SECURE") == "1",
 	}
-	go worker(ctx, d, deps())
+	go worker(ctx, d, deps(), s.Mail, s.BaseURL)
 
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
 	go func() {
@@ -64,7 +68,7 @@ func serve() error {
 
 // worker runs queued free ratings one at a time in this process.
 // ponytail: single in-process worker; split into its own Cloud Run service if runs queue up.
-func worker(ctx context.Context, d *db.DB, deps rating.Deps) {
+func worker(ctx context.Context, d *db.DB, deps rating.Deps, mailer *mail.Mailer, baseURL string) {
 	for ctx.Err() == nil {
 		job, err := d.ClaimJob(ctx)
 		if err != nil {
@@ -77,18 +81,25 @@ func worker(ctx context.Context, d *db.DB, deps rating.Deps) {
 			}
 			continue
 		}
-		runJob(ctx, d, deps, job)
+		runJob(ctx, d, deps, job, mailer, baseURL)
 	}
 }
 
-func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job) {
+func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer *mail.Mailer, baseURL string) {
+	if job.Kind == "weekly_run" {
+		runWeekly(ctx, d, deps, job, mailer, baseURL)
+		return
+	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	r, err := rating.Run(jctx, deps, job.Payload.Domain, rating.Options{})
+	progress := progressWriter(ctx, d, job.Payload.RatingID, job.Attempts)
+	r, err := rating.Run(jctx, deps, job.Payload.Domain, rating.Options{OnProgress: progress})
 	if err != nil {
 		log.Printf("job %d %s attempt %d: %v", job.ID, job.Payload.Domain, job.Attempts, err)
 		if job.Attempts >= 3 {
 			d.FinishRating(ctx, job.Payload.RatingID, nil, 0, err.Error())
+		} else {
+			progress(rating.Progress{Stage: "retry"})
 		}
 		d.FinishJob(ctx, job.ID, err)
 		return
@@ -102,9 +113,173 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job) {
 	d.FinishJob(ctx, job.ID, nil)
 }
 
+// progressWriter stores each snapshot on the rating row so the page can show
+// the run as it happens. Best effort: a failed write is a log line, never a
+// failed run.
+func progressWriter(ctx context.Context, d *db.DB, ratingID int64, attempt int) func(rating.Progress) {
+	return func(p rating.Progress) {
+		p.Attempt = attempt
+		raw, err := json.Marshal(p)
+		if err != nil {
+			return
+		}
+		wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := d.SetProgress(wctx, ratingID, raw); err != nil {
+			log.Printf("rating %d: progress: %v", ratingID, err)
+		}
+	}
+}
+
 func envInt(k string, def int) int {
 	if v, err := strconv.Atoi(os.Getenv(k)); err == nil {
 		return v
 	}
 	return def
+}
+
+// runMaxUSD is the cost cap per tracked run. Ten dollars covers 100 queries on
+// four engines at the spike's measured prices with room to spare.
+func runMaxUSD() float64 {
+	if v, err := strconv.ParseFloat(os.Getenv("GEO_RUN_MAX_USD"), 64); err == nil && v > 0 {
+		return v
+	}
+	return 10
+}
+
+// runWeekly is a tracked run: the free-rating pipeline on the site's own
+// queries and competitors, under a cost cap, with the plan re-checked before
+// a cent is spent. The run row was created when the job was queued.
+func runWeekly(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer *mail.Mailer, baseURL string) {
+	runID, siteID := job.Payload.RunID, job.Payload.SiteID
+	jctx, cancel := context.WithTimeout(ctx, 25*time.Minute)
+	defer cancel()
+	fail := func(err error) {
+		log.Printf("run %d site %d attempt %d: %v", runID, siteID, job.Attempts, err)
+		if job.Attempts >= 3 {
+			d.FinishRun(ctx, runID, nil, 0, err.Error())
+		}
+		d.FinishJob(ctx, job.ID, err)
+	}
+	site, err := d.SiteByID(jctx, siteID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	user, err := d.UserByID(jctx, site.UserID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	if !user.Paid() {
+		// Not an error to retry: the account stopped paying between queueing and running.
+		d.FinishRun(ctx, runID, nil, 0, "plan not active")
+		d.FinishJob(ctx, job.ID, nil)
+		return
+	}
+	qs, err := d.Queries(jctx, site.ID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	fixed := make([]string, 0, len(qs))
+	for _, q := range qs {
+		fixed = append(fixed, q.Text)
+	}
+	comps, err := d.Competitors(jctx, site.ID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	// The top-up learns from history: the last run's best queries as the
+	// shape to follow, retired ones as the shape to avoid.
+	prev := previousRating(ctx, d, site, runID)
+	var good, avoid []string
+	if prev != nil {
+		good = rating.GoodQueries(prev, 5)
+	}
+	if rs, err := d.RetiredQueries(jctx, site.ID); err == nil {
+		for _, q := range rs {
+			avoid = append(avoid, q.Text)
+		}
+	}
+	cap := runMaxUSD()
+	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
+		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap, Good: good, Avoid: avoid,
+	})
+	if err != nil {
+		fail(err)
+		return
+	}
+	raw, _ := json.Marshal(r)
+	if rating.BudgetHit(r) {
+		d.FinishRun(ctx, runID, raw, r.CostUSD, fmt.Sprintf("cost cap of $%.2f reached at $%.2f", cap, r.CostUSD))
+		d.FinishJob(ctx, job.ID, nil)
+		return
+	}
+	// Anything the generator added to a short list becomes a suggestion the
+	// customer can keep or delete.
+	if extra := newQueries(r.Queries, fixed); len(extra) > 0 {
+		if err := d.AddQueries(ctx, site.ID, extra); err != nil {
+			log.Printf("run %d: add queries: %v", runID, err)
+		}
+	}
+	// Queries no engine recommended anyone on, twice running, retire; the
+	// next run's top-up replaces them.
+	if retired, err := d.RecordQueryResults(ctx, site.ID, rating.DeadQueries(r)); err != nil {
+		log.Printf("run %d: query results: %v", runID, err)
+	} else if len(retired) > 0 {
+		log.Printf("run %d: retired %d queries: %q", runID, len(retired), retired)
+	}
+	if err := d.FinishRun(ctx, runID, raw, r.CostUSD, ""); err != nil {
+		d.FinishJob(ctx, job.ID, err)
+		return
+	}
+	log.Printf("run %d %s: score %d in %s, $%.3f", runID, site.Domain, r.Overall.Score, r.Duration.Round(time.Second), r.CostUSD)
+	d.FinishJob(ctx, job.ID, nil)
+
+	// The weekly report is the one message a customer gets from us. A mail
+	// failure is logged, never retried into a second run.
+	subject, body := report.Weekly(r, prev, baseURL+"/app")
+	if err := mailer.Send(ctx, user.Email, subject, body); err != nil {
+		log.Printf("run %d: report mail: %v", runID, err)
+	}
+}
+
+// previousRating is the run before this one, or the free rating the site was
+// claimed from, or nil for a first run with no history at all.
+func previousRating(ctx context.Context, d *db.DB, site db.Site, runID int64) *rating.Rating {
+	if runs, err := d.Runs(ctx, site.ID); err == nil {
+		for _, x := range runs {
+			if x.ID != runID && x.Status == "done" && len(x.Result) > 0 {
+				var r rating.Rating
+				if json.Unmarshal(x.Result, &r) == nil {
+					return &r
+				}
+			}
+		}
+	}
+	if site.Slug != "" {
+		if fr, err := d.Rating(ctx, site.Slug); err == nil && fr.Status == "done" {
+			var r rating.Rating
+			if json.Unmarshal(fr.Result, &r) == nil {
+				return &r
+			}
+		}
+	}
+	return nil
+}
+
+func newQueries(all, fixed []string) []string {
+	have := map[string]bool{}
+	for _, q := range fixed {
+		have[strings.ToLower(strings.TrimSpace(q))] = true
+	}
+	var out []string
+	for _, q := range all {
+		if !have[strings.ToLower(strings.TrimSpace(q))] {
+			out = append(out, q)
+		}
+	}
+	return out
 }

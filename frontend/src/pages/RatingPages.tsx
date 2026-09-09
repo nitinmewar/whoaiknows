@@ -15,7 +15,7 @@ const categoryTone: Record<string, Tone> = { technical: 'grey', entity: 'grey', 
 
 // Every detail page renders the site's rating, so the states before there is
 // one to render live here once: no site, a bare site, loading, failed.
-function RatingGate({ children }: { children: (r: Rating, slug: string) => ReactNode }) {
+export function RatingGate({ children }: { children: (r: Rating, slug: string) => ReactNode }) {
   const { me } = useApp()
   const { slug, row, err } = useSiteRating()
   if (!me.site) return <NoSite />
@@ -36,7 +36,7 @@ function RatingGate({ children }: { children: (r: Rating, slug: string) => React
   return <>{children(row.rating, slug)}</>
 }
 
-function PageHead({ title, lead, action }: { title: string; lead: string; action?: ReactNode }) {
+export function PageHead({ title, lead, action }: { title: string; lead: string; action?: ReactNode }) {
   return (
     <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 2 }}>
       <Box sx={{ minWidth: 0 }}>

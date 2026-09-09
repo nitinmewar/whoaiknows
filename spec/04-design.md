@@ -153,8 +153,14 @@ Anatomy is exact. Sizes are the light-theme defaults.
   hairlines, not boxed.
 - **BrandMark.** 20px square, radius 6, series colour fill, white monogram 10px
   600. Unchanged rationale: monograms, never third-party favicons.
-- **EngineLogo / EngineName.** Nine engines: ChatGPT, Gemini, Perplexity,
-  Google AI Overviews, Claude, Grok, Meta AI, DeepSeek and Microsoft Copilot.
+- **EngineLogo / EngineName.** Six engines: ChatGPT, Gemini, Perplexity,
+  Google AI Overviews, Claude and Grok. These are the ones that answer through
+  their own native web search on OpenRouter, so what we score is what the
+  product tells real users. Meta AI, DeepSeek and Microsoft Copilot were tried
+  and dropped: their models have no native search there (Copilot has no model
+  at all), and an answer with a third-party search bolted on would not be
+  theirs. A plan runs four of the six; the cost is the reason (spec/01: about
+  three cents a search-enabled call).
   The vendors' own marks, from lobe-icons 1.95.0 (MIT), kept as SVG files in
   `frontend/src/assets/engines/` so any one can be swapped by replacing the
   file. Monochrome marks (OpenAI, Grok) are filled with `currentColor` and
@@ -174,9 +180,6 @@ Anatomy is exact. Sizes are the light-theme defaults.
   | AI Overviews | `#4285f4` | `#366dc8` | `#4285f4` |
   | Claude | `#d97757` | `#a55a42` | `#d97757` |
   | Grok | `#111113` | `#111113` | `#f4f4f5` |
-  | Meta AI | `#7b51ff` | `#764ef5` | `#865fff` |
-  | DeepSeek | `#4d6bfe` | `#4762ea` | `#516efe` |
-  | Microsoft Copilot | `#0588f7` | `#0470cb` | `#0588f7` |
 
   This is the one exception to "colour is reserved for data", and it costs
   something: ChatGPT's green sits near `good` and Claude's clay near `warn`. It
@@ -235,7 +238,7 @@ stays an accordion.
 Always light. Container 1120.
 - Hero: centred. Eyebrow pill ("Free rating, ready in about two minutes").
   Display headline in two lines: "Does [logo] ChatGPT" / "recommend your
-  business?", cycling all nine engines every 2.6s.
+  business?", cycling all six engines every 2.6s.
 
   Line one is a two-column grid, each column half the headline, and the
   headline stretches to the container so those halves are halves of the page,
@@ -279,4 +282,4 @@ Each is one PR under 400 lines.
 - Real brand favicons (privacy, see BrandMark).
 - Dark-first marketing (Profound). Splits the public pages from the app.
 - Profound's persona lines and agent analytics. We have no such data.
-- peec's tag-organised prompts. One site, fifty queries, no tags needed yet.
+- peec's tag-organised prompts. One site, a hundred queries, no tags needed yet.

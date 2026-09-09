@@ -121,12 +121,12 @@ func TestQueriesRetryOnBadJSON(t *testing.T) {
 		if n == 1 {
 			return "not json"
 		}
-		return `{"queries":["best widgets in berlin","acme widgets vs w1","are acme widgets worth it","widgets for small teams","q5","q6","q7","q8","q9","q10","q11"]}`
+		return `{"queries":["best widgets in berlin","widgets vs gadgets for hobbyists","cheapest widgets that last","q4","q5","q6","q7","q8","q9","q10","q11"]}`
 	})
 	defer srv.Close()
 	c := New("test-key", "judge-model")
 	c.BaseURL = srv.URL
-	qs, err := c.Queries(context.Background(), Profile{Name: "Acme Widgets", What: "widgets"}, 10)
+	qs, err := c.Queries(context.Background(), Profile{Name: "Acme Widgets", What: "widgets"}, 10, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +138,59 @@ func TestQueriesRetryOnBadJSON(t *testing.T) {
 	srv2 := fakeRouter(t, &calls, func(map[string]any, int) string { return "{" })
 	defer srv2.Close()
 	c.BaseURL = srv2.URL
-	if _, err := c.Queries(context.Background(), Profile{Name: "X"}, 10); err == nil {
+	if _, err := c.Queries(context.Background(), Profile{Name: "X"}, 10, nil, nil); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+// A query that names the brand measures nothing, so it is dropped no matter
+// what the model was told; the list stays full from the extras requested.
+func TestQueriesDropBrandedOnesAndAnchorOnTheAudience(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"queries":["is GoResume worth it","GoResume alternatives","best resume builder for ATS-friendly resumes","resume builder vs professional resume writer","Best resume builder for ATS-friendly resumes","free resume builder that is actually free","go resume vs zety","goresume.com reviews","resume builder for career changers","how to get a resume past ATS filters","resume builder for recent graduates","best resume builder for job seekers","Zety alternatives","cheapest resume builder with cover letters","resume builder for small teams"]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	p := Profile{Domain: "goresume.com", Name: "GoResume", Aliases: []string{"Go Resume"}, What: "An online resume builder", Audience: "job seekers writing their own resume", Category: "resume builder", Competitors: []string{"Zety"}}
+	qs, err := c.Queries(context.Background(), p, 10, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(qs) != 10 {
+		t.Fatalf("want 10 queries after the filter, got %d: %v", len(qs), qs)
+	}
+	for _, q := range qs {
+		lq := strings.ToLower(q)
+		if strings.Contains(lq, "goresume") || strings.Contains(lq, "go resume") {
+			t.Fatalf("branded query survived: %q", q)
+		}
+	}
+	if qs[0] != "best resume builder for ATS-friendly resumes" || qs[2] != "free resume builder that is actually free" {
+		t.Fatalf("order kept and the case-insensitive duplicate dropped: %v", qs)
+	}
+	if !strings.Contains(strings.Join(qs, "|"), "Zety alternatives") {
+		t.Fatalf("a competitor's alternatives is a real buying moment: %v", qs)
+	}
+	prompt := msgs(calls[0])
+	if !strings.Contains(prompt, "job seekers writing their own resume") || !strings.Contains(prompt, "Write exactly 13 queries") {
+		t.Fatalf("prompt anchors on the audience and asks for extras:\n%s", prompt)
+	}
+	for _, tmpl := range []string{"for small teams", "worth it"} {
+		if strings.Contains(prompt, tmpl) {
+			t.Fatalf("prompt must not dictate the template %q:\n%s", tmpl, prompt)
+		}
+	}
+	// Mostly branded output is a failed call, not a short list.
+	calls = nil
+	srv2 := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"queries":["GoResume pricing","GoResume login","is GoResume free","GoResume vs Zety","one good query"]}`
+	})
+	defer srv2.Close()
+	c.BaseURL = srv2.URL
+	if _, err := c.Queries(context.Background(), p, 10, nil, nil); err == nil {
+		t.Fatal("expected an error when fewer than half the queries are usable")
 	}
 }
 
@@ -335,5 +386,27 @@ func TestJudgeSurvivesOneFailedBatch(t *testing.T) {
 	}
 	if len(js) != 15 || len(js[0].Brands) != 0 || len(js[12].Brands) != 1 {
 		t.Fatalf("failed batch should be empty, later batches intact: %+v", js)
+	}
+}
+
+// The top-up learns from the site's own runs: what recommended products is
+// the model to write more of, what recommended nothing is off limits.
+func TestQueriesCarryWhatWorkedAndWhatDidNot(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"queries":["q1","q2","q3","q4","q5","q6","q7","q8","q9","q10","q11","q12","q13"]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	if _, err := c.Queries(context.Background(), Profile{Name: "Acme"}, 10, []string{"best widgets for hobbyists"}, []string{"how to oil a widget"}); err != nil {
+		t.Fatal(err)
+	}
+	prompt := msgs(calls[0])
+	if !strings.Contains(prompt, "best widgets for hobbyists") || !strings.Contains(prompt, "how to oil a widget") {
+		t.Fatalf("prompt carries both lists:\n%s", prompt)
+	}
+	if !strings.Contains(prompt, "without recommending anyone") {
+		t.Fatalf("the avoid list says why:\n%s", prompt)
 	}
 }

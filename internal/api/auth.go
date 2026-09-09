@@ -221,7 +221,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, u db.User) {
 	} else if !errors.Is(err, db.ErrNotFound) {
 		log.Printf("me site: %v", err)
 	} else if row, err := s.DB.ClaimableRating(ctx, u.Email); err == nil {
-		out["claimable"] = map[string]any{"slug": row.Slug, "domain": row.Domain}
+		out["claimable"] = map[string]any{"slug": row.Slug, "domain": row.Domain, "status": row.Status}
 	} else if !errors.Is(err, db.ErrNotFound) {
 		log.Printf("me claimable: %v", err)
 	}

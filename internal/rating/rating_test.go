@@ -50,8 +50,8 @@ func router(t *testing.T) *httptest.Server {
 			}
 		case strings.Contains(body.Messages[0].Content, "extract business facts"):
 			content = `{"name":"Acme Widgets","aliases":["Acme"],"what":"Makes widgets for teams","category":"widgets","location":"Berlin","competitors":["Widgetron"]}`
-		case strings.Contains(body.Messages[0].Content, "real buyers"):
-			content = `{"queries":["best widgets in berlin","widgets for small teams","acme widgets vs widgetron"]}`
+		case strings.Contains(body.Messages[0].Content, "real people"):
+			content = `{"queries":["best widgets in berlin","widgets for small teams","widgetron alternatives"]}`
 		case strings.Contains(body.Messages[0].Content, "GEO (generative engine optimization) analyst"):
 			content = `{"headline":"Acme wins on ChatGPT but Widgetron owns Perplexity.","diagnoses":[{"query":"best widgets in berlin","why":"Perplexity only names Widgetron, citing reviews.example."}],"fixes":[{"id":1,"title":"Custom title one","detail":"Custom detail one."}],"sources":[{"host":"reviews.example","type":"review_site","action":"Claim your listing on reviews.example."}]}`
 		case strings.Contains(body.Messages[0].Content, "write website content"):
@@ -207,7 +207,7 @@ func TestRunTopsUpShortQueryLists(t *testing.T) {
 		switch {
 		case len(body.Plugins) > 0:
 			content = "Acme Widgets is good."
-		case strings.Contains(body.Messages[0].Content, "real buyers"):
+		case strings.Contains(body.Messages[0].Content, "real people"):
 			mu.Lock()
 			generated++
 			mu.Unlock()
