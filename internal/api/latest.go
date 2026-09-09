@@ -24,6 +24,28 @@ func strip(raw []byte) (any, bool) {
 	return rt, true
 }
 
+// latestRating is the rating the dashboard is showing: the newest finished
+// tracked run, or the free rating the site was claimed from. ok is false when
+// the site has neither yet.
+func (s *Server) latestRating(ctx context.Context, site db.Site) (rating.Rating, bool, error) {
+	var rt rating.Rating
+	run, err := s.DB.LatestRun(ctx, site.ID)
+	if err == nil {
+		return rt, json.Unmarshal(run.Result, &rt) == nil, nil
+	}
+	if !errors.Is(err, db.ErrNotFound) {
+		return rt, false, err
+	}
+	if site.Slug == "" {
+		return rt, false, nil
+	}
+	row, err := s.DB.Rating(ctx, site.Slug)
+	if err != nil || row.Status != "done" {
+		return rt, false, nil
+	}
+	return rt, json.Unmarshal(row.Result, &rt) == nil, nil
+}
+
 // getLatest is what every dashboard page renders: the newest finished tracked
 // run, or the free rating the site was claimed from when there is none. Before
 // this, the app showed the first rating forever and a weekly run changed

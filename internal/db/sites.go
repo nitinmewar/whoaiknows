@@ -308,3 +308,41 @@ func (d *DB) SetCompetitors(ctx context.Context, siteID int64, names []string) e
 	}
 	return tx.Commit(ctx)
 }
+
+// FixDone is a fix the customer marked done, with the numbers at that moment.
+type FixDone struct {
+	Key      string
+	MarkedAt time.Time
+	Baseline []byte
+}
+
+// MarkFixDone records the fix and the baseline it is measured against. Marking
+// an already-marked fix keeps the first baseline: the comparison is to when
+// the work was done, not to the last time a button was pressed.
+func (d *DB) MarkFixDone(ctx context.Context, siteID int64, key string, baseline []byte) error {
+	_, err := d.Exec(ctx, `INSERT INTO fixes_done (site_id, fix_key, baseline) VALUES ($1, $2, $3)
+		ON CONFLICT (site_id, fix_key) DO NOTHING`, siteID, key, baseline)
+	return err
+}
+
+func (d *DB) UnmarkFix(ctx context.Context, siteID int64, key string) error {
+	_, err := d.Exec(ctx, `DELETE FROM fixes_done WHERE site_id = $1 AND fix_key = $2`, siteID, key)
+	return err
+}
+
+func (d *DB) FixesDone(ctx context.Context, siteID int64) ([]FixDone, error) {
+	rows, err := d.Query(ctx, `SELECT fix_key, marked_at, baseline FROM fixes_done WHERE site_id = $1 ORDER BY marked_at`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FixDone{}
+	for rows.Next() {
+		var f FixDone
+		if err := rows.Scan(&f.Key, &f.MarkedAt, &f.Baseline); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}

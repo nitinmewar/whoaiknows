@@ -10,7 +10,7 @@ export type Result = {
 export type EngineScore = { Engine: string } & Breakdown
 export type Answer = { engine: string; query: string; text: string; cited_urls: string[] | null; ran_at: string; cost_usd: number; err?: string }
 export type Fix = {
-  ID: number; Category: string; Title: string; Detail: string
+  ID: number; Key: string; Category: string; Title: string; Detail: string
   Queries: string[] | null; Sources: string[] | null; Displaces: string; EstGain: number; Artifact: string
 }
 export type Diagnosis = { Query: string; Named: number; Attempted: number; Winners: string[] | null; Hosts: string[] | null; Why: string }
@@ -167,6 +167,15 @@ export const setPassword = (password: string) => post('/api/auth/password', { pa
 // What the dashboard renders: the newest finished tracked run, or the free
 // rating the site was claimed from when there is none yet.
 export type Latest = RatingRow & { kind: 'free' | 'weekly'; id?: number }
+
+// A fix the customer marked done: how its prompts stood then, and now. The
+// baseline is measured on the server, so the proof is not the browser's word.
+export type FixState = { queries?: string[]; named: number; score: number; mentioned: number; attempted: number; at: string }
+export type FixDone = { key: string; marked_at: string; baseline: FixState; now?: FixState }
+export const getFixesDone = () => call<{ fixes: FixDone[] }>('/api/site/fixes')
+export const markFixDone = (key: string) => post<{ fixes: FixDone[] }>('/api/site/fixes/done', { key })
+export const unmarkFix = (key: string) =>
+  call<{ fixes: FixDone[] }>(`/api/site/fixes/done/${encodeURIComponent(key)}`, { method: 'DELETE' })
 export const getLatest = () => call<Latest>('/api/site/latest')
 export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/api/site/runs/${id}/full`)
 
