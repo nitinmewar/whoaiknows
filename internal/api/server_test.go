@@ -23,7 +23,7 @@ import (
 func testServer(t *testing.T) (*Server, *httptest.Server) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		dsn = "postgres://geo:geo@localhost:5433/geo"
+		dsn = "postgres://geo:geo@localhost:5433/geo_test"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
