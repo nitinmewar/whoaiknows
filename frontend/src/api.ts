@@ -164,6 +164,17 @@ export const magicVerify = (token: string) => post<{ next: string }>('/api/auth/
 export const logout = () => post('/api/auth/logout')
 export const setPassword = (password: string) => post('/api/auth/password', { password })
 
+// What the dashboard renders: the newest finished tracked run, or the free
+// rating the site was claimed from when there is none yet.
+export type Latest = RatingRow & { kind: 'free' | 'weekly'; id?: number }
+export const getLatest = () => call<Latest>('/api/site/latest')
+export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/api/site/runs/${id}/full`)
+
+// The full report of whatever the dashboard is showing: a tracked run lives
+// in the app, the free rating on its public page.
+export const fullHref = (row: { kind: 'free' | 'weekly'; id?: number; slug?: string }) =>
+  row.kind === 'weekly' ? `/app/runs/${row.id}/report` : `/r/${row.slug}/full`
+
 export const getRating = (slug: string) => call<RatingRow>(`/api/r/${encodeURIComponent(slug)}`)
 export const getFullRating = (slug: string) => call<RatingRow>(`/api/r/${encodeURIComponent(slug)}/full`)
 

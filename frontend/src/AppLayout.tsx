@@ -11,7 +11,7 @@ import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import CreditCardRoundedIcon from '@mui/icons-material/CreditCardRounded'
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined'
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
-import { ApiError, getRating, me as fetchMe, type Me, type RatingRow } from './api'
+import { ApiError, fullHref, getLatest, me as fetchMe, type Latest, type Me } from './api'
 import { BrandMark, Tag } from './components/ui'
 import { useThemeMode, useTokens } from './theme'
 
@@ -26,23 +26,29 @@ export function useApp(): Ctx {
   return ctx
 }
 
-// useSiteRating loads the rating the site was claimed from, which every
-// detail page renders. slug is empty for a bare site and row is null while
-// loading, so callers branch on those two before touching the rating.
-export function useSiteRating(): { slug: string; row: RatingRow | null; err: string | null } {
+// useSiteRating loads what every detail page renders: the newest finished
+// tracked run, or the free rating the site was claimed from. `missing` means
+// the site has neither yet, `row` is null while loading, and `full` is where
+// this rating's full report lives.
+export function useSiteRating(): { row: Latest | null; full: string; missing: boolean; err: string | null } {
   const { me } = useApp()
-  const slug = me.site?.slug ?? ''
-  const [row, setRow] = useState<RatingRow | null>(null)
+  const siteID = me.site?.id ?? 0
+  const [row, setRow] = useState<Latest | null>(null)
+  const [missing, setMissing] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
-    if (!slug) return
+    if (!siteID) return
     let cancelled = false
-    getRating(slug)
-      .then((r) => { if (!cancelled) setRow(r) })
-      .catch(() => { if (!cancelled) setErr('Could not load your rating. Try again in a moment.') })
+    getLatest()
+      .then((r) => { if (!cancelled) { setRow(r); setMissing(false) } })
+      .catch((x) => {
+        if (cancelled) return
+        if (x instanceof ApiError && x.status === 404) setMissing(true)
+        else setErr('Could not load your rating. Try again in a moment.')
+      })
     return () => { cancelled = true }
-  }, [slug])
-  return { slug, row, err }
+  }, [siteID])
+  return { row, full: row ? fullHref(row) : '', missing, err }
 }
 
 // Items without a route are shown so the shape of the product is visible, but

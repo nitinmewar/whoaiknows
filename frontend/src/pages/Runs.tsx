@@ -100,8 +100,10 @@ export default function RunsPage() {
                     : <MetricCell value={r.score} tone={`${band(r.score).color}.main`} />}
                 </TableCell>
                 <TableCell align="right">
-                  {r.slug && r.status === 'done' && (
-                    <Button component={RouterLink} to={`/r/${r.slug}`} size="small" variant="text">Open</Button>
+                  {r.status === 'done' && (
+                    <Button component={RouterLink} to={r.slug ? `/r/${r.slug}` : `/app/runs/${r.id}/report`} size="small" variant="text">
+                      {r.slug ? 'Open' : 'Report'}
+                    </Button>
                   )}
                 </TableCell>
               </TableRow>

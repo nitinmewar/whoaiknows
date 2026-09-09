@@ -7,7 +7,7 @@ import { SessionCtx } from './session'
 import { EngineName, engineOrder } from './components/EngineLogo'
 import Landing from './pages/Landing'
 import ResultPage from './pages/Result'
-import FullReportPage from './pages/FullReport'
+import FullReportPage, { RunReportPage } from './pages/FullReport'
 import AuthPage from './pages/Auth'
 import MagicVerifyPage from './pages/MagicVerify'
 import AppLayout from './AppLayout'
@@ -176,6 +176,7 @@ export default function App() {
             <Route path="perception" element={<PerceptionPage />} />
             <Route path="fixes" element={<FixesPage />} />
             <Route path="runs" element={<RunsPage />} />
+            <Route path="runs/:id/report" element={<RunReportPage />} />
             <Route path="billing" element={<BillingPage />} />
           </Route>
         </Routes>

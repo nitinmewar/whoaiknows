@@ -2,9 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 
 	"geo/internal/auth"
+	"geo/internal/engine"
+	"geo/internal/rating"
+	"geo/internal/score"
 )
 
 func TestRunsListTheFreeRatingAndWeeklyRunsNewestFirst(t *testing.T) {
@@ -144,5 +149,73 @@ func TestTrendIsOldestFirstWithEnginesPerFinishedRun(t *testing.T) {
 	}
 	if weekly["kind"] != "weekly" || weekly["score"] != float64(70) || weekly["engines"].(map[string]any)["chatgpt"] != float64(80) {
 		t.Fatalf("second point carries the per-engine scores: %v", weekly)
+	}
+}
+
+// The dashboard must render the newest tracked run. Before this it rendered
+// the free rating the site was claimed from, for ever, so a weekly run
+// changed nothing on screen.
+func TestLatestIsTheNewestRunNotTheFirstRating(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ctx := context.Background()
+	slug := finishedRating(t, s, "acme.com", "owner@b.co")
+	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	c.post("/api/site", map[string]string{"slug": slug}, true)
+	u := mustUser(t, s, "owner@b.co")
+	site, _ := s.DB.SiteByUser(ctx, u.ID)
+
+	// With no tracked run, the claimed free rating stands in, with its slug.
+	st, out := c.get("/api/site/latest")
+	if st != 200 || out["kind"] != "free" || out["slug"] != slug || out["rating"] == nil {
+		t.Fatalf("free rating: %d %v", st, out)
+	}
+
+	runID, err := s.DB.CreateRun(ctx, site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(rating.Rating{
+		Domain: "acme.com", Overall: score.Breakdown{Score: 71, Mentioned: 9, Attempted: 20},
+		Answers: []engine.Answer{{Engine: "chatgpt", Query: "q", Text: "the paid detail"}},
+		CostUSD: 4.2,
+	})
+	if err := s.DB.FinishRun(ctx, runID, raw, 4.2, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	st, out = c.get("/api/site/latest")
+	rt, _ := out["rating"].(map[string]any)
+	if st != 200 || out["kind"] != "weekly" || rt == nil || rt["Overall"].(map[string]any)["Score"].(float64) != 71 {
+		t.Fatalf("weekly run: %d %v", st, out)
+	}
+	// The summary is not the paid report: no answers, no cost of our own.
+	if rt["Answers"] != nil || rt["CostUSD"] != nil && rt["CostUSD"].(float64) != 0 {
+		t.Fatalf("latest must strip answers and cost: %v", rt)
+	}
+
+	// The run's own full report needs a live plan, and belongs to its owner.
+	path := "/api/site/runs/" + fmt.Sprint(int64(out["id"].(float64))) + "/full"
+	if st, _ := c.get(path); st != 403 {
+		t.Fatalf("unpaid account: %d", st)
+	}
+	s.DB.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID)
+	st, out = c.get(path)
+	rt, _ = out["rating"].(map[string]any)
+	if st != 200 || rt == nil || rt["Answers"] == nil {
+		t.Fatalf("full run report: %d %v", st, out)
+	}
+	if st, _ := c.get("/api/site/runs/999999/full"); st != 404 {
+		t.Fatalf("another site's run: %d", st)
+	}
+	// A stranger with a plan gets nothing, not even a 500.
+	other := signedIn(t, s, srv, "stranger@b.co")
+	s.DB.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE email = 'stranger@b.co'`)
+	if st, _ := other.get(path); st != 404 {
+		t.Fatalf("stranger: %d", st)
+	}
+	if st, _ := other.get("/api/site/latest"); st != 404 {
+		t.Fatalf("stranger with no site: %d", st)
 	}
 }

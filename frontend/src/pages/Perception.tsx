@@ -24,7 +24,7 @@ export default function PerceptionPage() {
   const t = useTokens()
   return (
     <RatingGate>
-      {(r, slug) => {
+      {(r, full) => {
         const tone = sentimentByEngine(r)
         const claims = r.Claims ?? []
         const lost = (r.Diagnoses ?? []).slice(0, 8)
@@ -36,7 +36,7 @@ export default function PerceptionPage() {
             <PageHead
               title="Perception"
               lead={`How the engines describe ${r.Domain} when they name it. ${named ? `Of ${named} answers that named you, ${positive} were positive and ${negative} negative.` : 'No answer named you this run.'} ${claims.length ? `${claims.length} ${claims.length === 1 ? 'statement' : 'statements'} contradict your own site.` : ''}`}
-              action={<Button component={RouterLink} to={`/r/${slug}/full#accuracy`} variant="outlined" size="small">Full report</Button>}
+              action={<Button component={RouterLink} to={`${full}#accuracy`} variant="outlined" size="small">Full report</Button>}
             />
 
             <Card>
