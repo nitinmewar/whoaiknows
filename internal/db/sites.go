@@ -3,7 +3,9 @@ package db
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -21,9 +23,22 @@ type Query struct {
 	Source string // auto|user
 }
 
+// RetiredQuery is a query the runs stopped asking, with the reason, so the
+// customer can see why and put it back.
+type RetiredQuery struct {
+	ID        int64
+	Text      string
+	Reason    string
+	RetiredAt time.Time
+}
+
+// deadRunsToRetire is how many consecutive runs with no brand recommended
+// retire a query: two, so one bad engine day does not throw a query away.
+const deadRunsToRetire = 2
+
 // MaxQueries and MaxCompetitors are the plan limits.
 const (
-	MaxQueries     = 50
+	MaxQueries     = 100
 	MaxCompetitors = 5
 )
 
@@ -33,6 +48,19 @@ func (d *DB) SiteByUser(ctx context.Context, userID int64) (Site, error) {
 		SELECT s.id, s.user_id, s.domain, COALESCE(f.slug, '')
 		FROM sites s LEFT JOIN free_ratings f ON f.id = s.free_rating_id
 		WHERE s.user_id = $1`, userID).
+		Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrNotFound
+	}
+	return s, err
+}
+
+func (d *DB) SiteByID(ctx context.Context, id int64) (Site, error) {
+	var s Site
+	err := d.QueryRow(ctx, `
+		SELECT s.id, s.user_id, s.domain, COALESCE(f.slug, '')
+		FROM sites s LEFT JOIN free_ratings f ON f.id = s.free_rating_id
+		WHERE s.id = $1`, id).
 		Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
@@ -50,14 +78,15 @@ func (d *DB) CreateSite(ctx context.Context, userID int64, domain string) (Site,
 	return s, err
 }
 
-// ClaimableRating is the most recent finished free rating for this address that
-// no account has claimed yet, so a new customer starts from work already done.
+// ClaimableRating is the most recent free rating for this address that no
+// account has claimed yet: finished, so a new customer starts from work
+// already done, or still pending, so the account can watch it run.
 func (d *DB) ClaimableRating(ctx context.Context, email string) (RatingRow, error) {
 	var r RatingRow
 	err := d.QueryRow(ctx, `
 		SELECT f.id, f.slug, f.domain, f.status, f.result, f.created_at
 		FROM free_ratings f
-		WHERE f.email = $1 AND f.status = 'done'
+		WHERE f.email = $1 AND f.status <> 'failed'
 		  AND NOT EXISTS (SELECT 1 FROM sites s WHERE s.free_rating_id = f.id)
 		ORDER BY f.created_at DESC LIMIT 1`, email).
 		Scan(&r.ID, &r.Slug, &r.Domain, &r.Status, &r.Result, &r.CreatedAt)
@@ -69,7 +98,9 @@ func (d *DB) ClaimableRating(ctx context.Context, email string) (RatingRow, erro
 
 // ClaimSite creates the site and seeds it from a free rating in one
 // transaction. The email match is part of the SQL, so a slug alone is never
-// enough to attach somebody else's rating to your account.
+// enough to attach somebody else's rating to your account. A bare site for
+// the same domain takes the rating instead of refusing it; any other site
+// the account already has is ErrDuplicate.
 func (d *DB) ClaimSite(ctx context.Context, userID int64, slug, email string, queries, competitors []string) (Site, error) {
 	var s Site
 	tx, err := d.Begin(ctx)
@@ -91,9 +122,12 @@ func (d *DB) ClaimSite(ctx context.Context, userID int64, slug, email string, qu
 	}
 	s = Site{UserID: userID, Domain: domain, Slug: slug}
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO sites (user_id, domain, free_rating_id) VALUES ($1, $2, $3) RETURNING id`,
+		`INSERT INTO sites (user_id, domain, free_rating_id) VALUES ($1, $2, $3)
+		 ON CONFLICT (user_id) DO UPDATE SET free_rating_id = EXCLUDED.free_rating_id
+		 WHERE sites.free_rating_id IS NULL AND sites.domain = EXCLUDED.domain
+		 RETURNING id`,
 		userID, domain, ratingID).Scan(&s.ID); err != nil {
-		if isDuplicate(err) {
+		if errors.Is(err, pgx.ErrNoRows) || isDuplicate(err) {
 			return s, ErrDuplicate
 		}
 		return s, err
@@ -112,9 +146,12 @@ func insertQueries(ctx context.Context, tx pgx.Tx, siteID int64, texts []string,
 		if t = strings.TrimSpace(t); t == "" {
 			continue
 		}
+		// Re-adding a retired query restores it, as the customer's own.
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO queries (site_id, text, source) VALUES ($1, $2, $3)
-			 ON CONFLICT (site_id, lower(text)) DO NOTHING`, siteID, t, source); err != nil {
+			 ON CONFLICT (site_id, lower(text)) DO UPDATE
+			   SET retired_at = NULL, retire_reason = NULL, dead_runs = 0, text = EXCLUDED.text, source = EXCLUDED.source
+			 WHERE queries.retired_at IS NOT NULL`, siteID, t, source); err != nil {
 			return err
 		}
 	}
@@ -136,7 +173,7 @@ func insertCompetitors(ctx context.Context, tx pgx.Tx, siteID int64, names []str
 }
 
 func (d *DB) Queries(ctx context.Context, siteID int64) ([]Query, error) {
-	rows, err := d.Query(ctx, `SELECT id, text, source FROM queries WHERE site_id = $1 ORDER BY id`, siteID)
+	rows, err := d.Query(ctx, `SELECT id, text, source FROM queries WHERE site_id = $1 AND retired_at IS NULL ORDER BY id`, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +196,7 @@ func (d *DB) SetQueries(ctx context.Context, siteID int64, texts []string) error
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `DELETE FROM queries WHERE site_id = $1`, siteID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM queries WHERE site_id = $1 AND retired_at IS NULL`, siteID); err != nil {
 		return err
 	}
 	if err := insertQueries(ctx, tx, siteID, texts, "user"); err != nil {
@@ -180,6 +217,64 @@ func (d *DB) AddQueries(ctx context.Context, siteID int64, texts []string) error
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func (d *DB) RetiredQueries(ctx context.Context, siteID int64) ([]RetiredQuery, error) {
+	rows, err := d.Query(ctx, `SELECT id, text, retire_reason, retired_at FROM queries WHERE site_id = $1 AND retired_at IS NOT NULL ORDER BY retired_at DESC, id`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RetiredQuery{}
+	for rows.Next() {
+		var q RetiredQuery
+		if err := rows.Scan(&q.ID, &q.Text, &q.Reason, &q.RetiredAt); err != nil {
+			return nil, err
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}
+
+// RecordQueryResults notes which active queries a run found dead (no engine
+// recommended anyone). Dead counts reset for the rest, and a query dead
+// deadRunsToRetire runs in a row is retired. Returns what was retired.
+func (d *DB) RecordQueryResults(ctx context.Context, siteID int64, dead []string) ([]string, error) {
+	lowered := make([]string, len(dead))
+	for i, q := range dead {
+		lowered[i] = strings.ToLower(strings.TrimSpace(q))
+	}
+	tx, err := d.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `UPDATE queries SET dead_runs = 0 WHERE site_id = $1 AND retired_at IS NULL AND lower(text) <> ALL($2)`, siteID, lowered); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE queries SET dead_runs = dead_runs + 1 WHERE site_id = $1 AND retired_at IS NULL AND lower(text) = ANY($2)`, siteID, lowered); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `UPDATE queries SET retired_at = now(), retire_reason = $3
+		WHERE site_id = $1 AND retired_at IS NULL AND dead_runs >= $2 RETURNING text`,
+		siteID, deadRunsToRetire, fmt.Sprintf("no engine recommended anyone for this in %d runs", deadRunsToRetire))
+	if err != nil {
+		return nil, err
+	}
+	var retired []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		retired = append(retired, t)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return retired, tx.Commit(ctx)
 }
 
 func (d *DB) Competitors(ctx context.Context, siteID int64) ([]string, error) {

@@ -5,10 +5,11 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { useApp } from '../AppLayout'
 import { Card, IconButtonSquare, Tag, tabular } from '../components/ui'
 import {
-  ApiError, MAX_COMPETITORS, MAX_QUERIES, getCompetitors, getQueries, setCompetitors, setQueries,
+  ApiError, MAX_COMPETITORS, MAX_QUERIES, getCompetitors, getQueries, setCompetitors, setQueries, type RetiredQuery,
 } from '../api'
 
 type Item = { text: string; source?: string }
+type Lists = { items: Item[]; retired?: RetiredQuery[] }
 
 const same = (a: Item[], b: Item[]) => a.length === b.length && a.every((x, i) => x.text === b[i].text)
 
@@ -21,11 +22,12 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, load, save }:
   maxLen: number
   placeholder: string
   noun: string
-  load: () => Promise<Item[]>
-  save: (texts: string[]) => Promise<Item[]>
+  load: () => Promise<Lists>
+  save: (texts: string[]) => Promise<Lists>
 }) {
   const [items, setItems] = useState<Item[] | null>(null)
   const [saved, setSaved] = useState<Item[]>([])
+  const [retired, setRetired] = useState<RetiredQuery[]>([])
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -34,7 +36,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, load, save }:
   useEffect(() => {
     let cancelled = false
     load()
-      .then((list) => { if (!cancelled) { setItems(list); setSaved(list) } })
+      .then((l) => { if (!cancelled) { setItems(l.items); setSaved(l.items); setRetired(l.retired ?? []) } })
       .catch(() => { if (!cancelled) setErr(`Could not load your ${noun}s.`) })
     return () => { cancelled = true }
   }, [load, noun])
@@ -44,6 +46,8 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, load, save }:
 
   const dirty = !same(items, saved)
   const full = items.length >= max
+  // A restored query moves into the list at once; saving makes it stick.
+  const waiting = retired.filter((r) => !items.some((x) => x.text.toLowerCase() === r.text.toLowerCase()))
   const text = draft.trim()
   const duplicate = items.some((x) => x.text.toLowerCase() === text.toLowerCase())
   const canAdd = text.length > 0 && text.length <= maxLen && !duplicate && !full
@@ -59,9 +63,10 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, load, save }:
     setBusy(true)
     setErr(null)
     try {
-      const list = await save(items!.map((x) => x.text))
-      setItems(list)
-      setSaved(list)
+      const l = await save(items!.map((x) => x.text))
+      setItems(l.items)
+      setSaved(l.items)
+      setRetired(l.retired ?? [])
       setFlash(true)
       setTimeout(() => setFlash(false), 1800)
     } catch (x) {
@@ -122,6 +127,29 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, load, save }:
         {dirty && <Typography variant="body2" color="text.secondary">Unsaved changes.</Typography>}
         {flash && !dirty && <Typography variant="body2" sx={{ color: 'success.main' }}>Saved.</Typography>}
       </Stack>
+
+      {waiting.length > 0 && (
+        <Box sx={{ mt: 2 }}>
+          <Typography variant="h4" component="h2">Retired by the runs</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.5, maxWidth: '62ch' }}>
+            No engine recommended anyone for these two runs in a row, so nothing can be won or lost on them. Each was replaced. Restore one and it is asked again from the next run.
+          </Typography>
+          <Card sx={{ p: 0, overflow: 'hidden' }}>
+            {waiting.map((r, i) => (
+              <Stack key={r.id} direction="row" sx={{
+                alignItems: 'center', gap: 1.5, px: 2, py: 1.25,
+                borderBottom: i < waiting.length - 1 ? 1 : 0, borderColor: 'divider',
+              }}>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography sx={{ wordBreak: 'break-word', color: 'text.secondary' }}>{r.text}</Typography>
+                  <Typography variant="caption" color="text.disabled">{r.reason}, {new Date(r.retired_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</Typography>
+                </Box>
+                <Button size="small" variant="outlined" disabled={full} onClick={() => setItems([...items!, { text: r.text, source: 'user' }])}>Restore</Button>
+              </Stack>
+            ))}
+          </Card>
+        </Box>
+      )}
     </Stack>
   )
 }
@@ -136,10 +164,12 @@ export function NoSite() {
   )
 }
 
-const loadQueries = () => getQueries().then((r) => r.queries.map((q) => ({ text: q.text, source: q.source })))
-const saveQueries = (texts: string[]) => setQueries(texts).then((r) => r.queries.map((q) => ({ text: q.text, source: q.source })))
-const loadCompetitors = () => getCompetitors().then((r) => r.competitors.map((text) => ({ text })))
-const saveCompetitors = (texts: string[]) => setCompetitors(texts).then((r) => r.competitors.map((text) => ({ text })))
+const queryLists = (r: { queries: { text: string; source: string }[]; retired: RetiredQuery[] }): Lists =>
+  ({ items: r.queries.map((q) => ({ text: q.text, source: q.source })), retired: r.retired })
+const loadQueries = () => getQueries().then(queryLists)
+const saveQueries = (texts: string[]) => setQueries(texts).then(queryLists)
+const loadCompetitors = () => getCompetitors().then((r): Lists => ({ items: r.competitors.map((text) => ({ text })) }))
+const saveCompetitors = (texts: string[]) => setCompetitors(texts).then((r): Lists => ({ items: r.competitors.map((text) => ({ text })) }))
 
 export function QueriesPage() {
   const { me } = useApp()
@@ -147,7 +177,7 @@ export function QueriesPage() {
   return (
     <ListEditor
       title="Queries"
-      lead="What a buyer would ask an AI assistant. Every weekly run asks each of these on every engine. Suggested ones came from your rating; edit freely."
+      lead="What a buyer would ask an AI assistant. Every weekly run asks each of these on every engine. Suggested ones came from your rating or a run's top-up; edit freely."
       max={MAX_QUERIES}
       maxLen={200}
       placeholder="best invoicing software for freelancers"

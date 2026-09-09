@@ -1,0 +1,274 @@
+// Package billing is the Polar integration: two hosted sessions and one
+// webhook, over raw HTTP. Polar is the merchant of record, so it is the
+// seller; we send the customer to its pages and listen for what happened.
+// See spec/10-polar.md.
+package billing
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Client struct {
+	BaseURL   string
+	HTTP      *http.Client
+	token     string
+	secret    string // webhook signing secret, whsec_...
+	productID string
+}
+
+// New builds a client. baseURL is Polar's API, or the sandbox's.
+func New(token, webhookSecret, productID, baseURL string) *Client {
+	if baseURL == "" {
+		baseURL = "https://api.polar.sh"
+	}
+	return &Client{
+		BaseURL: strings.TrimSuffix(baseURL, "/"), HTTP: &http.Client{Timeout: 15 * time.Second},
+		token: token, secret: webhookSecret, productID: productID,
+	}
+}
+
+// Configured reports whether checkout can be offered at all.
+func (c *Client) Configured() bool { return c.token != "" && c.productID != "" }
+
+type CheckoutParams struct {
+	UserID     int64
+	Email      string
+	SuccessURL string
+	ReturnURL  string
+}
+
+// CheckoutURL creates a checkout session. Our user id rides on the customer
+// as external_customer_id, so every later event names the account directly.
+func (c *Client) CheckoutURL(ctx context.Context, p CheckoutParams) (string, error) {
+	body := map[string]any{
+		"products":             []string{c.productID},
+		"success_url":          p.SuccessURL,
+		"return_url":           p.ReturnURL,
+		"external_customer_id": strconv.FormatInt(p.UserID, 10),
+		"customer_email":       p.Email,
+		"allow_discount_codes": false,
+	}
+	return c.post(ctx, "/v1/checkouts/", body, "url")
+}
+
+// PortalURL creates a customer portal session, where the customer changes
+// the card or cancels; the outcome comes back through the webhook.
+func (c *Client) PortalURL(ctx context.Context, userID int64, returnURL string) (string, error) {
+	body := map[string]any{"external_customer_id": strconv.FormatInt(userID, 10), "return_url": returnURL}
+	return c.post(ctx, "/v1/customer-sessions/", body, "customer_portal_url")
+}
+
+func (c *Client) post(ctx context.Context, path string, body map[string]any, field string) (string, error) {
+	raw, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(raw))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("polar: %w", err)
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		// Polar's own message is safe to surface; the token is never in it.
+		return "", fmt.Errorf("polar: status %d: %s", res.StatusCode, polarMessage(out))
+	}
+	var m map[string]any
+	if json.Unmarshal(out, &m) != nil {
+		return "", errors.New("polar: malformed response")
+	}
+	url, _ := m[field].(string)
+	if url == "" {
+		return "", fmt.Errorf("polar: no %s in response", field)
+	}
+	return url, nil
+}
+
+// polarMessage pulls the human-readable part out of an error body: a
+// "detail" string, a list of validation errors, or an OAuth-style pair.
+func polarMessage(raw []byte) string {
+	var e struct {
+		Detail           json.RawMessage `json:"detail"`
+		Error            string          `json:"error"`
+		ErrorDescription string          `json:"error_description"`
+	}
+	if json.Unmarshal(raw, &e) == nil {
+		var s string
+		if json.Unmarshal(e.Detail, &s) == nil && s != "" {
+			return s
+		}
+		var list []struct {
+			Msg string `json:"msg"`
+		}
+		if json.Unmarshal(e.Detail, &list) == nil && len(list) > 0 {
+			var msgs []string
+			for _, x := range list {
+				msgs = append(msgs, x.Msg)
+			}
+			return strings.Join(msgs, "; ")
+		}
+		if e.ErrorDescription != "" {
+			return e.ErrorDescription
+		}
+		if e.Error != "" {
+			return e.Error
+		}
+	}
+	if len(raw) > 200 {
+		raw = raw[:200]
+	}
+	return string(raw)
+}
+
+// tolerance is how old a webhook timestamp may be. Outside it a captured
+// event could be replayed indefinitely.
+const tolerance = 5 * time.Minute
+
+// keys returns the HMAC keys a secret may stand for. Standard Webhooks uses
+// the base64 after "whsec_"; secrets Polar issued before 2026-09-08 signed
+// with the bytes of the whole string. Both are accepted, as Polar's SDKs do.
+func keys(secret string) [][]byte {
+	out := [][]byte{[]byte(secret)}
+	if raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_")); err == nil && len(raw) > 0 {
+		out = append([][]byte{raw}, out...)
+	}
+	return out
+}
+
+func mac(key []byte, id, ts string, body []byte) string {
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte(id))
+	h.Write([]byte("."))
+	h.Write([]byte(ts))
+	h.Write([]byte("."))
+	h.Write(body)
+	return base64.StdEncoding.EncodeToString(h.Sum(nil))
+}
+
+// Sign produces a webhook-signature value the way Polar does today, from
+// the id and timestamp that travel in their own headers. Tests use it; the
+// legacy scheme is SignLegacy.
+func Sign(secret, id string, at time.Time, body []byte) string {
+	return "v1," + mac(keys(secret)[0], id, strconv.FormatInt(at.Unix(), 10), body)
+}
+
+// SignLegacy signs with the bytes of the whole secret string, the scheme of
+// secrets issued before 2026-09-08.
+func SignLegacy(secret, id string, at time.Time, body []byte) string {
+	return "v1," + mac([]byte(secret), id, strconv.FormatInt(at.Unix(), 10), body)
+}
+
+// VerifySignature checks the three Standard Webhooks headers against the raw
+// body, in constant time, within the timestamp tolerance. The header may
+// carry several space-separated signatures during a secret rotation.
+func (c *Client) VerifySignature(body []byte, id, ts, header string, now time.Time) error {
+	if id == "" || ts == "" || header == "" {
+		return errors.New("polar: missing signature headers")
+	}
+	sec, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return errors.New("polar: malformed signature timestamp")
+	}
+	if d := now.Sub(time.Unix(sec, 0)); d > tolerance || d < -tolerance {
+		return errors.New("polar: signature timestamp outside tolerance")
+	}
+	var want [][]byte
+	for _, k := range keys(c.secret) {
+		want = append(want, []byte(mac(k, id, ts, body)))
+	}
+	for _, part := range strings.Fields(header) {
+		v, sig, ok := strings.Cut(part, ",")
+		if !ok || v != "v1" {
+			continue
+		}
+		for _, w := range want {
+			if hmac.Equal([]byte(sig), w) {
+				return nil
+			}
+		}
+	}
+	return errors.New("polar: signature mismatch")
+}
+
+type Subscription struct {
+	ID, CustomerID, Status string
+	PeriodEnd              time.Time
+	CancelAtPeriodEnd      bool
+	UserID                 int64 // from customer.external_id; zero if absent
+}
+
+// Event is the part of a Polar event the webhook acts on. The event id is
+// not in the body: it is the webhook-id header. Types the webhook does not
+// handle parse to a type only, so they can be acknowledged.
+type Event struct {
+	Type         string
+	Subscription *Subscription
+}
+
+func ParseEvent(body []byte) (Event, error) {
+	var raw struct {
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil || raw.Type == "" {
+		return Event{}, errors.New("polar: malformed event")
+	}
+	ev := Event{Type: raw.Type}
+	if strings.HasPrefix(raw.Type, "subscription.") {
+		var o struct {
+			ID                string     `json:"id"`
+			Status            string     `json:"status"`
+			CurrentPeriodEnd  *time.Time `json:"current_period_end"`
+			CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
+			CustomerID        string     `json:"customer_id"`
+			Customer          struct {
+				ID         string `json:"id"`
+				ExternalID string `json:"external_id"`
+			} `json:"customer"`
+		}
+		if err := json.Unmarshal(raw.Data, &o); err != nil || o.ID == "" {
+			return Event{}, errors.New("polar: malformed subscription")
+		}
+		uid, _ := strconv.ParseInt(o.Customer.ExternalID, 10, 64)
+		sub := &Subscription{ID: o.ID, CustomerID: o.CustomerID, Status: o.Status, CancelAtPeriodEnd: o.CancelAtPeriodEnd, UserID: uid}
+		if sub.CustomerID == "" {
+			sub.CustomerID = o.Customer.ID
+		}
+		if o.CurrentPeriodEnd != nil {
+			sub.PeriodEnd = o.CurrentPeriodEnd.UTC()
+		}
+		ev.Subscription = sub
+	}
+	return ev, nil
+}
+
+// PlanStatus maps Polar's subscription status onto ours. Empty means there
+// is nothing to apply yet: the payment is still pending.
+func PlanStatus(polarStatus string) string {
+	switch polarStatus {
+	case "active", "trialing":
+		return "active"
+	case "past_due":
+		return "past_due"
+	case "incomplete", "incomplete_expired":
+		return ""
+	default:
+		return "canceled"
+	}
+}

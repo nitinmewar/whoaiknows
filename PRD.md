@@ -21,12 +21,12 @@ Flow: user enters a domain and email. Job runs, result page appears in about 2 m
 Limits: 1 free rating per domain per 30 days, 3 per email, rate limit per IP. Cost per rating about $0.40 to $0.60.
 
 ### Part 2: Paid Engine, $129/month, one plan
-Included limits: 1 domain, 50 tracked queries, 5 competitors, 4 engines, weekly runs, 3 seats.
+Included limits: 1 domain, 100 tracked queries, 5 competitors, 4 engines per run chosen from every engine we support, weekly runs, 3 seats. Weekly, not daily: a search-enabled engine call costs about three cents (spec/01), so 100 queries on four engines is about $7 a run, $30 a month at weekly and $210 at daily. Daily deltas are mostly noise anyway (acceptance criterion 6).
 
 Features (each maps to "measure" or "fix"):
 
 Measure
-1. Query tracking: 50 queries, auto-suggested from the free rating, user can edit. Weekly run on all engines. Per query: mentioned yes/no, position, sentiment, the exact answer text stored.
+1. Query tracking: 100 queries, auto-suggested from the free rating, user can edit. Weekly run on all engines. Per query: mentioned yes/no, position, sentiment, the exact answer text stored.
 2. Visibility score trend: weekly score, per engine, with a diff against last week.
 3. Competitor board: same queries, same engines, for 5 competitors. Shows share of voice per engine.
 4. Accuracy check: what each engine says about the business vs the facts on the site. Flags wrong prices, old features, wrong location, dead products.
@@ -75,10 +75,10 @@ Go, templ + htmx + Tailwind, PostgreSQL, Docker Compose locally, Cloud Run in pr
 
 ## Acceptance criteria
 1. Free rating completes in under 3 minutes at p95 and costs under $0.60.
-2. Weekly paid run for 50 queries x 4 engines completes in under 30 minutes and costs under $8.
+2. Weekly paid run for 100 queries x 4 engines completes in under 30 minutes and costs under $10.
 3. Mention detection agrees with a human on 95%+ of 100 sampled answers (brand aliases and misspellings handled).
 4. Every generated JSON-LD artifact passes schema.org validation.
-5. Source map lists at least 20 distinct cited URLs for a site with 50 queries.
+5. Source map lists at least 20 distinct cited URLs for a site with 100 queries.
 6. Score is stable: two runs of the same site on the same day differ by under 8 points.
 7. Free rating rate limits enforced; sharing a result page works with correct OG image on X and LinkedIn.
 8. Cancelling in Stripe stops weekly runs after period_end and locks the dashboard to read-only.

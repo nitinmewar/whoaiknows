@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link as RouterLink, useParams } from 'react-router-dom'
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
 import {
   Accordion, AccordionDetails, AccordionSummary, Box, Button, Divider, Link, Paper, Skeleton, Stack, Tab, Tabs,
   Table, TableBody, TableCell, TableHead, TableRow, Typography,
@@ -379,18 +379,24 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
 
 export default function FullReportPage() {
   const { slug = '' } = useParams()
+  const nav = useNavigate()
   const [row, setRow] = useState<RatingRow | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
   useEffect(() => {
+    const here = `/r/${slug}/full`
     getFullRating(slug)
       .then(setRow)
       .catch((x) => {
         if (!(x instanceof ApiError)) return setErr('Could not load the report.')
+        // Not signed in: sign in and come back. Signed in, not paying: the
+        // plan page is the answer, not an error.
+        if (x.status === 401) return nav(`/login?next=${encodeURIComponent(here)}`, { replace: true })
+        if (x.status === 402) return nav('/app/billing', { replace: true })
         if (x.status === 404) return setErr('There is no rating at this address.')
         return setErr(x.message)
       })
-  }, [slug])
+  }, [slug, nav])
 
   useEffect(() => {
     if (row) document.title = `Full report: ${row.domain}`

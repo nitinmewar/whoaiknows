@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"geo/internal/crawl"
+	"geo/internal/db"
 	"geo/internal/engine"
 	"geo/internal/fixture"
 	"geo/internal/llm"
@@ -27,7 +29,7 @@ import (
 func main() {
 	loadDotEnv()
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: geo query|crawl|rate|serve ...")
+		fmt.Fprintln(os.Stderr, "usage: geo query|crawl|rate|serve|enqueue-weekly ...")
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
@@ -41,6 +43,8 @@ func main() {
 		err = cmdRate(args)
 	case "serve":
 		err = serve()
+	case "enqueue-weekly":
+		err = enqueueWeekly()
 	default:
 		err = fmt.Errorf("unknown command %q", cmd)
 	}
@@ -218,4 +222,35 @@ func printJSON(v any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
+}
+
+// enqueueWeekly queues one run for every paying site. Cloud Scheduler calls
+// it once a week; the serve process's worker does the runs. A site with a
+// run already pending is skipped, so a double call cannot double-spend.
+func enqueueWeekly() error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		return errors.New("DATABASE_URL not set")
+	}
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	sites, err := d.ActiveSites(ctx)
+	if err != nil {
+		return err
+	}
+	queued := 0
+	for _, s := range sites {
+		if _, err := d.CreateRun(ctx, s.ID); err == nil {
+			queued++
+		} else if !errors.Is(err, db.ErrDuplicate) {
+			log.Printf("enqueue site %d: %v", s.ID, err)
+		}
+	}
+	log.Printf("queued %d of %d paying sites", queued, len(sites))
+	return nil
 }

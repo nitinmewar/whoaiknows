@@ -18,9 +18,9 @@ const (
 	maxCompetitorLen = 80
 )
 
-// A full list of 50 queries at 200 characters is bigger than the 8KB the
+// A full list of 100 queries at 200 characters is bigger than the 8KB the
 // other endpoints allow, so the list editors get a limit of their own.
-const listBodyLimit = 16 << 10
+const listBodyLimit = 32 << 10
 
 // siteFor loads the account's site or answers 404. Ownership comes from the
 // session, so a request can never name somebody else's site.
@@ -67,14 +67,23 @@ func queryViews(qs []db.Query) []map[string]any {
 	return out
 }
 
+// writeQueries answers with the active list and the retired ones, each with
+// its reason, so the page can show what the runs stopped asking and why.
 func (s *Server) writeQueries(ctx context.Context, w http.ResponseWriter, siteID int64) {
 	qs, err := s.DB.Queries(ctx, siteID)
-	if err != nil {
-		log.Printf("queries: %v", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
-		return
+	if err == nil {
+		var rs []db.RetiredQuery
+		if rs, err = s.DB.RetiredQueries(ctx, siteID); err == nil {
+			retired := make([]map[string]any, 0, len(rs))
+			for _, q := range rs {
+				retired = append(retired, map[string]any{"id": q.ID, "text": q.Text, "reason": q.Reason, "retired_at": q.RetiredAt})
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"queries": queryViews(qs), "retired": retired})
+			return
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"queries": queryViews(qs)})
+	log.Printf("queries: %v", err)
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
 }
 
 func (s *Server) getQueries(w http.ResponseWriter, r *http.Request, u db.User) {
@@ -99,7 +108,7 @@ func (s *Server) putQueries(w http.ResponseWriter, r *http.Request, u db.User) {
 	list, ok := cleanList(req.Queries, db.MaxQueries, maxQueryLen)
 	if !ok {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
-			"error": "Up to 50 queries of 200 characters each.", "field": "queries"})
+			"error": "Up to 100 queries of 200 characters each.", "field": "queries"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

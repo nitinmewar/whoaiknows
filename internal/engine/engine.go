@@ -52,13 +52,12 @@ var Models = map[string]string{
 	"gemini":     env("GEO_MODEL_GEMINI", "google/gemini-3.5-flash-lite"),
 	"perplexity": env("GEO_MODEL_PERPLEXITY", "perplexity/sonar"),
 	"claude":     env("GEO_MODEL_CLAUDE", "anthropic/claude-sonnet-5"),
-	// Reachable through the same OpenRouter adapter, off by default like
-	// Claude. The ids below are unverified against OpenRouter's catalogue;
-	// check one with `geo query` before putting any of these in GEO_ENGINES.
-	// Microsoft Copilot has no OpenRouter model, so it has no entry here.
-	"grok":     env("GEO_MODEL_GROK", "x-ai/grok-4"),
-	"meta":     env("GEO_MODEL_META", "meta-llama/llama-4-maverick"),
-	"deepseek": env("GEO_MODEL_DEEPSEEK", "deepseek/deepseek-chat"),
+	// Grok has native web search on OpenRouter, so it can be measured the same
+	// way as the others; off by default like Claude. Meta AI, DeepSeek and
+	// Microsoft Copilot are deliberately absent: their OpenRouter models have no
+	// native search (Copilot has no model at all), and an answer produced with a
+	// third-party search bolted on is not what those products tell real users.
+	"grok": env("GEO_MODEL_GROK", "x-ai/grok-4.3"),
 }
 
 // Default returns the engines for a free rating: the PRD's four. Claude is
@@ -81,9 +80,25 @@ func Default(c *llm.Client, serperKey string) []Engine {
 	return out
 }
 
+// BudgetExceeded is the error recorded on answers that were never asked
+// because the run reached its cost cap.
+const BudgetExceeded = "skipped: run cost cap reached"
+
 // Run asks every engine every query with bounded concurrency. Each failure is
 // retried once, then recorded as a missing result. It never blocks on one engine.
 func Run(ctx context.Context, engines []Engine, queries []string, concurrency int) []Answer {
+	return RunBudget(ctx, engines, queries, concurrency, 0, nil)
+}
+
+// RunBudget is Run with a cap in dollars; zero means no cap. Dispatch stops
+// once the money already spent reaches the cap, so the overshoot is bounded by
+// one in-flight call per worker. The answers not asked are recorded as skipped
+// rather than left missing, so the run can be failed with the reason.
+//
+// each, when set, sees every answer the moment it is decided, skipped ones
+// included, so a live page can fill its grid. It is called from the worker
+// goroutines concurrently; the caller serialises its own state.
+func RunBudget(ctx context.Context, engines []Engine, queries []string, concurrency int, maxUSD float64, each func(Answer)) []Answer {
 	type job struct {
 		e Engine
 		q string
@@ -95,14 +110,29 @@ func Run(ctx context.Context, engines []Engine, queries []string, concurrency in
 		}
 	}
 	out := make([]Answer, len(jobs))
+	record := func(i int, a Answer) {
+		out[i] = a
+		if each != nil {
+			each(a)
+		}
+	}
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
+	var mu sync.Mutex
+	spent := 0.0
 	for i, j := range jobs {
 		wg.Add(1)
 		go func(i int, j job) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
+			mu.Lock()
+			over := maxUSD > 0 && spent >= maxUSD
+			mu.Unlock()
+			if over {
+				record(i, Answer{Engine: j.e.Name(), Query: j.q, RanAt: time.Now().UTC(), Err: BudgetExceeded})
+				return
+			}
 			a, err := j.e.Ask(ctx, j.q)
 			if err != nil {
 				a, err = j.e.Ask(ctx, j.q)
@@ -110,7 +140,10 @@ func Run(ctx context.Context, engines []Engine, queries []string, concurrency in
 			if err != nil {
 				a = Answer{Engine: j.e.Name(), Query: j.q, RanAt: time.Now().UTC(), Err: err.Error()}
 			}
-			out[i] = a
+			mu.Lock()
+			spent += a.CostUSD
+			mu.Unlock()
+			record(i, a)
 		}(i, j)
 	}
 	wg.Wait()

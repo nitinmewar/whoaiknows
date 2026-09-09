@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"geo/internal/billing"
 	"geo/internal/crawl"
 	"geo/internal/db"
 	"geo/internal/mail"
@@ -31,6 +32,7 @@ var dist embed.FS
 type Server struct {
 	DB         *db.DB
 	Mail       *mail.Mailer
+	Billing    *billing.Client // nil or unconfigured: billing endpoints answer 503
 	Limits     db.Limits
 	HashSalt   string
 	BaseURL    string // absolute, for links in email
@@ -69,6 +71,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/competitors", s.authed(s.getCompetitors))
 	mux.HandleFunc("PUT /api/site/competitors", s.authed(s.putCompetitors))
 	mux.HandleFunc("GET /api/site/runs", s.authed(s.getRuns))
+	mux.HandleFunc("POST /api/site/runs", s.active(s.postRun))
+	mux.HandleFunc("GET /api/site/trend", s.authed(s.getTrend))
+	mux.HandleFunc("POST /api/billing/checkout", s.authed(s.checkout))
+	mux.HandleFunc("POST /api/billing/portal", s.authed(s.portal))
+	mux.HandleFunc("POST /api/billing/webhook", s.billingWebhook)
 	mux.HandleFunc("GET /api/r/{slug}", s.result)
 	mux.HandleFunc("GET /api/r/{slug}/full", s.full)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
@@ -129,7 +136,10 @@ func (s *Server) csrf(next http.Handler) http.Handler {
 			http.SetCookie(w, &http.Cookie{Name: "csrf", Value: token, Path: "/", Secure: s.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 86400})
 		}
 		// Every state-changing method, not just POST: PUT arrives with the editors.
-		unsafe := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions
+		// The billing webhook is exempt: its signature is its authentication,
+		// and Polar cannot carry our cookie.
+		unsafe := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions &&
+			r.URL.Path != "/api/billing/webhook"
 		if unsafe && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(token)) != 1 {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid form token, please reload and try again"})
 			return
@@ -187,6 +197,10 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"slug": row.Slug, "domain": row.Domain, "status": row.Status, "created_at": row.CreatedAt}
+	if row.Status == "pending" && len(row.Progress) > 0 {
+		// Written by our own worker (rating.Progress), so it passes through.
+		out["progress"] = json.RawMessage(row.Progress)
+	}
 	if row.Status == "done" {
 		// Public page: strip raw answers (paid feature) and internal cost.
 		var rt rating.Rating
