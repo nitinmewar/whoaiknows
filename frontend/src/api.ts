@@ -26,7 +26,7 @@ export type Source = { Host: string; Count: number; Own: boolean; Type: string; 
 
 export type Rating = {
   Domain: string
-  Profile: { name: string; what: string; category: string; location: string; competitors: string[] | null } // Go json tags are lowercase here
+  Profile: { name: string; what: string; audience?: string; category: string; location: string; competitors: string[] | null } // Go json tags are lowercase here
   Queries: string[]
   Results: Result[]
   Overall: Breakdown

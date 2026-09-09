@@ -67,3 +67,37 @@ func TestLiveArtifactLengths(t *testing.T) {
 		t.Errorf("entity page must open with a definition: %.100q", a.EntityPage)
 	}
 }
+
+// TestLiveQueriesForAResumeBuilder calls the real model for the case that
+// produced "is GoResume worth it" and "resume builder for small teams".
+// Run with: GEO_LIVE=1 go test ./internal/llm -run LiveQueries -v
+func TestLiveQueriesForAResumeBuilder(t *testing.T) {
+	key := os.Getenv("OPENROUTER_API_KEY")
+	if os.Getenv("GEO_LIVE") != "1" || key == "" {
+		t.Skip("set GEO_LIVE=1 and OPENROUTER_API_KEY to run the live query check")
+	}
+	c := New(key, env("GEO_JUDGE_MODEL", "openai/gpt-5.4-mini"))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	p := Profile{
+		Domain: "goresume.com", Name: "GoResume", Aliases: []string{"Go Resume"},
+		What: "An online resume builder with ATS-friendly templates and cover letters", Audience: "job seekers writing their own resume",
+		Category: "resume builder", Location: "global", Competitors: []string{"Zety", "Resume.io"},
+	}
+	qs, err := c.Queries(ctx, p, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range qs {
+		t.Log(q)
+		lq := strings.ToLower(q)
+		for _, bad := range []string{"goresume", "go resume", "for teams", "for small teams", "enterprise"} {
+			if strings.Contains(lq, bad) {
+				t.Errorf("query %q contains %q", q, bad)
+			}
+		}
+	}
+	if len(qs) != 10 {
+		t.Errorf("got %d queries", len(qs))
+	}
+}
