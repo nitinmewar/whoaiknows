@@ -3,7 +3,9 @@ package db
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -20,6 +22,19 @@ type Query struct {
 	Text   string
 	Source string // auto|user
 }
+
+// RetiredQuery is a query the runs stopped asking, with the reason, so the
+// customer can see why and put it back.
+type RetiredQuery struct {
+	ID        int64
+	Text      string
+	Reason    string
+	RetiredAt time.Time
+}
+
+// deadRunsToRetire is how many consecutive runs with no brand recommended
+// retire a query: two, so one bad engine day does not throw a query away.
+const deadRunsToRetire = 2
 
 // MaxQueries and MaxCompetitors are the plan limits.
 const (
@@ -131,9 +146,12 @@ func insertQueries(ctx context.Context, tx pgx.Tx, siteID int64, texts []string,
 		if t = strings.TrimSpace(t); t == "" {
 			continue
 		}
+		// Re-adding a retired query restores it, as the customer's own.
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO queries (site_id, text, source) VALUES ($1, $2, $3)
-			 ON CONFLICT (site_id, lower(text)) DO NOTHING`, siteID, t, source); err != nil {
+			 ON CONFLICT (site_id, lower(text)) DO UPDATE
+			   SET retired_at = NULL, retire_reason = NULL, dead_runs = 0, text = EXCLUDED.text, source = EXCLUDED.source
+			 WHERE queries.retired_at IS NOT NULL`, siteID, t, source); err != nil {
 			return err
 		}
 	}
@@ -155,7 +173,7 @@ func insertCompetitors(ctx context.Context, tx pgx.Tx, siteID int64, names []str
 }
 
 func (d *DB) Queries(ctx context.Context, siteID int64) ([]Query, error) {
-	rows, err := d.Query(ctx, `SELECT id, text, source FROM queries WHERE site_id = $1 ORDER BY id`, siteID)
+	rows, err := d.Query(ctx, `SELECT id, text, source FROM queries WHERE site_id = $1 AND retired_at IS NULL ORDER BY id`, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +196,7 @@ func (d *DB) SetQueries(ctx context.Context, siteID int64, texts []string) error
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `DELETE FROM queries WHERE site_id = $1`, siteID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM queries WHERE site_id = $1 AND retired_at IS NULL`, siteID); err != nil {
 		return err
 	}
 	if err := insertQueries(ctx, tx, siteID, texts, "user"); err != nil {
@@ -199,6 +217,64 @@ func (d *DB) AddQueries(ctx context.Context, siteID int64, texts []string) error
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func (d *DB) RetiredQueries(ctx context.Context, siteID int64) ([]RetiredQuery, error) {
+	rows, err := d.Query(ctx, `SELECT id, text, retire_reason, retired_at FROM queries WHERE site_id = $1 AND retired_at IS NOT NULL ORDER BY retired_at DESC, id`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RetiredQuery{}
+	for rows.Next() {
+		var q RetiredQuery
+		if err := rows.Scan(&q.ID, &q.Text, &q.Reason, &q.RetiredAt); err != nil {
+			return nil, err
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}
+
+// RecordQueryResults notes which active queries a run found dead (no engine
+// recommended anyone). Dead counts reset for the rest, and a query dead
+// deadRunsToRetire runs in a row is retired. Returns what was retired.
+func (d *DB) RecordQueryResults(ctx context.Context, siteID int64, dead []string) ([]string, error) {
+	lowered := make([]string, len(dead))
+	for i, q := range dead {
+		lowered[i] = strings.ToLower(strings.TrimSpace(q))
+	}
+	tx, err := d.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `UPDATE queries SET dead_runs = 0 WHERE site_id = $1 AND retired_at IS NULL AND lower(text) <> ALL($2)`, siteID, lowered); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE queries SET dead_runs = dead_runs + 1 WHERE site_id = $1 AND retired_at IS NULL AND lower(text) = ANY($2)`, siteID, lowered); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `UPDATE queries SET retired_at = now(), retire_reason = $3
+		WHERE site_id = $1 AND retired_at IS NULL AND dead_runs >= $2 RETURNING text`,
+		siteID, deadRunsToRetire, fmt.Sprintf("no engine recommended anyone for this in %d runs", deadRunsToRetire))
+	if err != nil {
+		return nil, err
+	}
+	var retired []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		retired = append(retired, t)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return retired, tx.Commit(ctx)
 }
 
 func (d *DB) Competitors(ctx context.Context, siteID int64) ([]string, error) {

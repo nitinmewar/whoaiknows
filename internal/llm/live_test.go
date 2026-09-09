@@ -84,7 +84,7 @@ func TestLiveQueriesForAResumeBuilder(t *testing.T) {
 		What: "An online resume builder with ATS-friendly templates and cover letters", Audience: "job seekers writing their own resume",
 		Category: "resume builder", Location: "global", Competitors: []string{"Zety", "Resume.io"},
 	}
-	qs, err := c.Queries(ctx, p, 10)
+	qs, err := c.Queries(ctx, p, 10, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

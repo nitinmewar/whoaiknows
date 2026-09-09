@@ -58,7 +58,11 @@ func (c *Client) Profile(ctx context.Context, site *crawl.Site) (Profile, error)
 // before knowing the brand. A query that names the brand measures nothing,
 // since the answer then names the brand by construction, so the filter here
 // is the rule and the prompt is only the request. See spec/08-queries.md.
-func (c *Client) Queries(ctx context.Context, p Profile, n int) ([]string, error) {
+//
+// good are queries whose answers recommended products for this audience;
+// avoid are ones engines answered without recommending anyone. Both come
+// from the site's own runs (spec/09) and may be empty.
+func (c *Client) Queries(ctx context.Context, p Profile, n int, good, avoid []string) ([]string, error) {
 	ask := n + 3 // room for the filter
 	system := fmt.Sprintf(`You write the questions real people type into an AI assistant before they know which product or service to choose. Reply with JSON only: {"queries":[string]}. Write exactly %d queries for the business below, every one from the point of view of its audience, in the words that audience uses.
 Rules:
@@ -68,6 +72,12 @@ Rules:
 - Each query is something a person would actually type: specific, natural, under 12 words, no numbering. No two queries with the same intent.`, ask)
 	user := fmt.Sprintf("Business: %s\nWhat: %s\nAudience: %s\nCategory: %s\nLocation: %s\nCompetitors: %s",
 		p.Name, p.What, p.Audience, p.Category, p.Location, strings.Join(p.Competitors, ", "))
+	if good = capList(good, 5, 200); len(good) > 0 {
+		user += "\n\nQueries that worked for this audience (assistants recommended products in answer). Write new ones in that spirit with different intents, never these or paraphrases of these:\n- " + strings.Join(good, "\n- ")
+	}
+	if avoid = capList(avoid, 20, 200); len(avoid) > 0 {
+		user += "\n\nDo not write these or paraphrases of them; assistants answered them without recommending anyone:\n- " + strings.Join(avoid, "\n- ")
+	}
 	var out struct {
 		Queries []string `json:"queries"`
 	}

@@ -42,6 +42,9 @@ type Options struct {
 	// OnProgress, when set, gets a snapshot at every stage change and every
 	// engine answer, so a page can show the run as it happens.
 	OnProgress func(Progress)
+	// Good and Avoid steer the query top-up from the site's own history:
+	// queries that drew recommendations, and retired ones (spec/09).
+	Good, Avoid []string
 }
 
 // BudgetHit reports whether the run stopped asking engines at its cost cap.
@@ -274,7 +277,10 @@ func fallbackHeadline(r *Rating) string {
 	return s + "."
 }
 
-// queries keeps the customer's list and only asks the model for the shortfall.
+// queries keeps the customer's list and only asks the model for the
+// shortfall. Generated queries that share an intent with the customer's own,
+// with a retired one, or with each other are dropped; the customer's rows
+// are never dropped.
 func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
@@ -292,7 +298,7 @@ func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, e
 	if need <= 0 {
 		return out, nil
 	}
-	gen, err := d.LLM.Queries(ctx, p, need)
+	gen, err := d.LLM.Queries(ctx, p, need, o.Good, o.Avoid)
 	if err != nil {
 		// A tracked run still has the customer's own list; only a run with
 		// nothing to ask is a failure.
@@ -302,7 +308,7 @@ func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, e
 		}
 		return nil, err
 	}
-	for _, q := range gen {
+	for _, q := range Dedupe(gen, append(append([]string{}, out...), o.Avoid...)) {
 		add(q)
 	}
 	return out, nil

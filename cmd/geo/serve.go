@@ -191,9 +191,21 @@ func runWeekly(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mai
 		fail(err)
 		return
 	}
+	// The top-up learns from history: the last run's best queries as the
+	// shape to follow, retired ones as the shape to avoid.
+	prev := previousRating(ctx, d, site, runID)
+	var good, avoid []string
+	if prev != nil {
+		good = rating.GoodQueries(prev, 5)
+	}
+	if rs, err := d.RetiredQueries(jctx, site.ID); err == nil {
+		for _, q := range rs {
+			avoid = append(avoid, q.Text)
+		}
+	}
 	cap := runMaxUSD()
 	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
-		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap,
+		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap, Good: good, Avoid: avoid,
 	})
 	if err != nil {
 		fail(err)
@@ -212,7 +224,13 @@ func runWeekly(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mai
 			log.Printf("run %d: add queries: %v", runID, err)
 		}
 	}
-	prev := previousRating(ctx, d, site, runID)
+	// Queries no engine recommended anyone on, twice running, retire; the
+	// next run's top-up replaces them.
+	if retired, err := d.RecordQueryResults(ctx, site.ID, rating.DeadQueries(r)); err != nil {
+		log.Printf("run %d: query results: %v", runID, err)
+	} else if len(retired) > 0 {
+		log.Printf("run %d: retired %d queries: %q", runID, len(retired), retired)
+	}
 	if err := d.FinishRun(ctx, runID, raw, r.CostUSD, ""); err != nil {
 		d.FinishJob(ctx, job.ID, err)
 		return
