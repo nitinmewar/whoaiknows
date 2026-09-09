@@ -1,6 +1,7 @@
 package report
 
 import (
+	"sort"
 	"strings"
 	"testing"
 
@@ -74,5 +75,58 @@ func TestWeeklyReportUnchangedScoreSaysSo(t *testing.T) {
 	subject, body := Weekly(now, prev, "https://app.example/app")
 	if !strings.Contains(subject, "unchanged") || !strings.Contains(body, "unchanged") {
 		t.Fatalf("an unchanged score is reported as such: %q\n%s", subject, body)
+	}
+}
+
+func withQueries(r *rating.Rating, named map[string]bool) *rating.Rating {
+	for q, ok := range named {
+		r.Queries = append(r.Queries, q)
+		r.Results = append(r.Results, rating.Result{Engine: "chatgpt", Query: q, Mentioned: ok})
+	}
+	sort.Strings(r.Queries)
+	return r
+}
+
+// The weekly mail leads with what went wrong, because that is the only part
+// worth interrupting someone for.
+func TestWeeklyLeadsWithWhatWentWrong(t *testing.T) {
+	prev := withQueries(sample(58, map[string]int{"chatgpt": 71}), map[string]bool{"best widgets": true, "widgets for teams": true})
+	now := withQueries(sample(49, map[string]int{"chatgpt": 60}), map[string]bool{"best widgets": true, "widgets for teams": false})
+	now.Overall.Mentioned, prev.Overall.Mentioned = 8, 12
+	now.Competitors = []rating.Competitor{{Name: "Widgetron", Mentions: 20}, {Name: "Gizmo", Mentions: 9}}
+	prev.Competitors = []rating.Competitor{{Name: "Widgetron", Mentions: 20}, {Name: "Gizmo", Mentions: 4}}
+
+	subject, body := Weekly(now, prev, "https://app.example/app")
+	if !strings.Contains(subject, "acme.com") || !strings.Contains(subject, "fell 9 points") {
+		t.Fatalf("the subject leads with the drop: %q", subject)
+	}
+	for _, want := range []string{
+		"What changed",
+		"Your score fell 9 points, from 58 to 49.",
+		"Gizmo overtook you: named in 9 answers to your 8.",
+		"You lost prompts you used to win: widgets for teams.",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q:\n%s", want, body)
+		}
+	}
+	// Widgetron was already ahead last week, so it is not news.
+	if strings.Contains(body, "Widgetron overtook") {
+		t.Fatalf("only a new overtake is an alert:\n%s", body)
+	}
+
+	// A good week says so and raises no alarm.
+	up := withQueries(sample(62, map[string]int{"chatgpt": 75}), map[string]bool{"best widgets": true, "widgets for teams": true})
+	up.Overall.Mentioned = 14
+	up.Competitors = prev.Competitors
+	subject, body = Weekly(up, prev, "https://app.example/app")
+	if strings.Contains(body, "What changed") || !strings.Contains(subject, "up 4") {
+		t.Fatalf("a good week has no alerts: %q\n%s", subject, body)
+	}
+	// A one-point wobble is noise, not an alert.
+	small := withQueries(sample(57, map[string]int{"chatgpt": 70}), map[string]bool{"best widgets": true, "widgets for teams": true})
+	small.Overall.Mentioned, small.Competitors = 12, prev.Competitors
+	if _, body := Weekly(small, prev, "u"); strings.Contains(body, "What changed") {
+		t.Fatalf("a one-point move is not an alert:\n%s", body)
 	}
 }

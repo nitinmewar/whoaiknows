@@ -34,12 +34,60 @@ func move(now, prev int) string {
 	}
 }
 
+// namedQueries is the set of prompts at least one engine named the brand on.
+func namedQueries(r *rating.Rating) map[string]bool {
+	out := map[string]bool{}
+	for _, res := range r.Results {
+		if !res.Missing && res.Mentioned {
+			out[res.Query] = true
+		}
+	}
+	return out
+}
+
+// alerts are the changes worth interrupting someone for, worst first: a real
+// drop, a competitor passing them, prompts they used to win going quiet.
+// Everything else is in the report and does not need announcing.
+func alerts(now, prev *rating.Rating) []string {
+	if prev == nil {
+		return nil
+	}
+	var out []string
+	if d := prev.Overall.Score - now.Overall.Score; d >= 3 {
+		out = append(out, fmt.Sprintf("Your score fell %d points, from %d to %d.", d, prev.Overall.Score, now.Overall.Score))
+	}
+	was := map[string]int{}
+	for _, c := range prev.Competitors {
+		was[c.Name] = c.Mentions
+	}
+	for _, c := range now.Competitors {
+		if c.Mentions > now.Overall.Mentioned && was[c.Name] <= prev.Overall.Mentioned {
+			out = append(out, fmt.Sprintf("%s overtook you: named in %d answers to your %d.", c.Name, c.Mentions, now.Overall.Mentioned))
+		}
+	}
+	lost := []string{}
+	nowNamed := namedQueries(now)
+	for _, q := range prev.Queries {
+		if namedQueries(prev)[q] && !nowNamed[q] {
+			lost = append(lost, q)
+		}
+	}
+	if len(lost) > 0 {
+		if len(lost) > 3 {
+			lost = lost[:3]
+		}
+		out = append(out, fmt.Sprintf("You lost prompts you used to win: %s.", strings.Join(lost, "; ")))
+	}
+	return out
+}
+
 // Weekly returns the subject and plain-text body for a finished run. prev is
 // the run before it, or nil for the first one; nothing is invented when
 // there is nothing to compare.
 func Weekly(now, prev *rating.Rating, dashboardURL string) (subject, body string) {
 	score := now.Overall.Score
 	var b strings.Builder
+	al := alerts(now, prev)
 
 	switch {
 	case prev == nil:
@@ -55,6 +103,16 @@ func Weekly(now, prev *rating.Rating, dashboardURL string) (subject, body string
 		}
 	}
 	fmt.Fprintf(&b, "Named in %d of %d answers.\n", now.Overall.Mentioned, now.Overall.Attempted)
+
+	// The one thing a customer wants at the top of a weekly mail is what went
+	// wrong, if anything did.
+	if len(al) > 0 {
+		subject = now.Domain + ": " + strings.TrimSuffix(al[0], ".")
+		b.WriteString("\nWhat changed\n")
+		for _, a := range al {
+			b.WriteString("  " + a + "\n")
+		}
+	}
 
 	b.WriteString("\nBy engine\n")
 	prevEngine := map[string]int{}

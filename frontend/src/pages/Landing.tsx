@@ -310,7 +310,7 @@ export default function Landing() {
                   'Competitor share of voice on your queries',
                   'Accuracy check: what engines get wrong about you',
                   'Source map of every page engines cite',
-                  'Alerts when you drop or a competitor overtakes',
+                  'An alert when you drop or a competitor overtakes you',
                 ].map((s) => <Typography key={s} variant="body2" color="text.secondary">{s}</Typography>)}
               </Stack>
             </Box>
@@ -321,7 +321,7 @@ export default function Landing() {
                   'Prioritised fix list tied to the queries it affects',
                   'Validated JSON-LD, entity and FAQ page drafts',
                   'Technical crawl: AI crawler blocks, sitemap, schema',
-                  'Weekly report email and PDF export',
+                  'Weekly report email, leading with what changed',
                 ].map((s) => <Typography key={s} variant="body2" color="text.secondary">{s}</Typography>)}
               </Stack>
             </Box>
