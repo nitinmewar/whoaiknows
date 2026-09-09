@@ -79,10 +79,13 @@ type Competitor struct {
 }
 
 type Source struct {
-	Host   string
-	Count  int
-	Own    bool
-	Type   string // review_site|forum|listicle|competitor|docs|news|directory|other
+	Host  string
+	Count int
+	Own   bool
+	Type  string // review_site|forum|listicle|competitor|docs|news|directory|other
+	// URLs are the actual pages cited on this host, most recently seen first,
+	// capped. A host is a fact; the page is where the work happens.
+	URLs   []string
 	Action string
 }
 
@@ -432,18 +435,33 @@ func canonicalBrand(b string, merged map[string]int) string {
 	return best
 }
 
+// maxSourceURLs is how many pages we show per host: enough to act on, short
+// of a list nobody reads.
+const maxSourceURLs = 3
+
 func sources(as []engine.Answer, m *match.Matcher) []Source {
 	counts := map[string]int{}
+	pages := map[string][]string{}
+	seen := map[string]bool{}
 	for _, a := range as {
 		for _, u := range a.CitedURLs {
-			if p, err := url.Parse(u); err == nil && p.Hostname() != "" {
-				counts[strings.TrimPrefix(strings.ToLower(p.Hostname()), "www.")]++
+			p, err := url.Parse(u)
+			if err != nil || p.Hostname() == "" || p.Scheme != "http" && p.Scheme != "https" {
+				continue
+			}
+			h := strings.TrimPrefix(strings.ToLower(p.Hostname()), "www.")
+			counts[h]++
+			// Engine text is untrusted, so only well-formed http(s) URLs of a
+			// sane length are ever handed to the page as links.
+			if !seen[u] && len(pages[h]) < maxSourceURLs && len(u) <= 300 {
+				seen[u] = true
+				pages[h] = append(pages[h], u)
 			}
 		}
 	}
 	var out []Source
 	for h, c := range counts {
-		out = append(out, Source{Host: h, Count: c, Own: m.Mentioned("", []string{"https://" + h + "/"})})
+		out = append(out, Source{Host: h, Count: c, URLs: pages[h], Own: m.Mentioned("", []string{"https://" + h + "/"})})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Count > out[j].Count || out[i].Count == out[j].Count && out[i].Host < out[j].Host

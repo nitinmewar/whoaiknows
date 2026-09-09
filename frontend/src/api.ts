@@ -22,7 +22,24 @@ export type Signals = {
   ServerRendered: boolean; Definition: boolean; QuestionHeadings: boolean; CitableBlock: boolean
 }
 export type SignalDetail = { Words: number; QuestionHeading: string; CitableWords: number }
-export type Source = { Host: string; Count: number; Own: boolean; Type: string; Action: string }
+export type Source = { Host: string; Count: number; Own: boolean; Type: string; URLs: string[] | null; Action: string }
+
+// Engine answers are untrusted, so a cited link is only ever rendered when it
+// is a well-formed http(s) URL.
+export function safeURL(raw: string): string | null {
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null
+  } catch {
+    return null
+  }
+}
+export const pagePath = (raw: string) => {
+  const u = safeURL(raw)
+  if (!u) return raw
+  const { pathname, search } = new URL(u)
+  return pathname === '/' && !search ? 'home page' : (pathname + search).slice(0, 60)
+}
 
 export type Rating = {
   Domain: string
