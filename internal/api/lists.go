@@ -67,14 +67,23 @@ func queryViews(qs []db.Query) []map[string]any {
 	return out
 }
 
+// writeQueries answers with the active list and the retired ones, each with
+// its reason, so the page can show what the runs stopped asking and why.
 func (s *Server) writeQueries(ctx context.Context, w http.ResponseWriter, siteID int64) {
 	qs, err := s.DB.Queries(ctx, siteID)
-	if err != nil {
-		log.Printf("queries: %v", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
-		return
+	if err == nil {
+		var rs []db.RetiredQuery
+		if rs, err = s.DB.RetiredQueries(ctx, siteID); err == nil {
+			retired := make([]map[string]any, 0, len(rs))
+			for _, q := range rs {
+				retired = append(retired, map[string]any{"id": q.ID, "text": q.Text, "reason": q.Reason, "retired_at": q.RetiredAt})
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"queries": queryViews(qs), "retired": retired})
+			return
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"queries": queryViews(qs)})
+	log.Printf("queries: %v", err)
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
 }
 
 func (s *Server) getQueries(w http.ResponseWriter, r *http.Request, u db.User) {

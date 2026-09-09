@@ -123,8 +123,12 @@ export type Query = { id: number; text: string; source: 'auto' | 'user' }
 export const MAX_QUERIES = 100
 export const MAX_COMPETITORS = 5
 const put = <T,>(path: string, body: unknown) => call<T>(path, { method: 'PUT', body: JSON.stringify(body) })
-export const getQueries = () => call<{ queries: Query[] }>('/api/site/queries')
-export const setQueries = (queries: string[]) => put<{ queries: Query[] }>('/api/site/queries', { queries })
+// A retired query is one the runs stopped asking, with the reason. Sending
+// its text back in the list restores it.
+export type RetiredQuery = { id: number; text: string; reason: string; retired_at: string }
+export type QueryLists = { queries: Query[]; retired: RetiredQuery[] }
+export const getQueries = () => call<QueryLists>('/api/site/queries')
+export const setQueries = (queries: string[]) => put<QueryLists>('/api/site/queries', { queries })
 export const getCompetitors = () => call<{ competitors: string[] }>('/api/site/competitors')
 
 // Every run the site has had, newest first. The free rating it was claimed

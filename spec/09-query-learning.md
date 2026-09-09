@@ -24,9 +24,11 @@ brands the answer named. That gives three kinds of query:
   in this spirit, different intents" and the retired texts as "not these
   or paraphrases of these". The generator learns the shape of a buying
   question for this audience from this audience's own results.
-- **Near-duplicates never make the list.** Deterministic, in Go: two
-  queries whose normalised word sets overlap above 0.7 are one intent; the
-  later one is dropped, at generation and on PUT. No LLM involved.
+- **Near-duplicates never come from the generator.** Deterministic, in Go:
+  two queries whose intent words overlap 0.6 or more are one intent, and a
+  generated one that matches the customer's list, a retired query or an
+  earlier generated one is dropped. The customer's own list is stored as
+  typed: their paraphrase is their call. No LLM involved.
 - **The customer sees and overrides everything.** The Queries page shows
   retired queries in their own section with the reason ("no engine
   recommended anyone, 2 runs") and a Restore. Adding a retired text back

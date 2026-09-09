@@ -134,3 +134,36 @@ func TestListsNeedASession(t *testing.T) {
 		t.Fatalf("anonymous write: %d", st)
 	}
 }
+
+// Retired queries come back with their reason, and sending one back in the
+// list restores it: the customer always has the last word.
+func TestRetiredQueriesAreShownAndRestoredByReAdding(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	slug := finishedRating(t, s, "acme.com", "owner@b.co")
+	s.DB.CreateUser(context.Background(), "owner@b.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	c.post("/api/site", map[string]string{"slug": slug}, true)
+	site, _ := s.DB.SiteByUser(context.Background(), mustUser(t, s, "owner@b.co").ID)
+	for i := 0; i < 2; i++ {
+		if _, err := s.DB.RecordQueryResults(context.Background(), site.ID, []string{"widgets for teams"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, out := c.get("/api/site/queries")
+	active, _ := out["queries"].([]any)
+	retired, _ := out["retired"].([]any)
+	if len(active) != 1 || len(retired) != 1 {
+		t.Fatalf("one active, one retired: %v", out)
+	}
+	row := retired[0].(map[string]any)
+	if row["text"] != "widgets for teams" || !strings.Contains(row["reason"].(string), "2 runs") || row["retired_at"] == nil {
+		t.Fatalf("retired row: %v", row)
+	}
+	st, out := c.put("/api/site/queries", map[string]any{"queries": []string{"best widgets", "widgets for teams"}}, true)
+	active, _ = out["queries"].([]any)
+	retired, _ = out["retired"].([]any)
+	if st != 200 || len(active) != 2 || len(retired) != 0 {
+		t.Fatalf("re-adding restores: %d %v", st, out)
+	}
+}
