@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Outlet, Route, Routes, Link as RouterLink, useLocation } from 'react-router-dom'
 import { ThemeProvider, CssBaseline, Box, Button, Container, Link, Stack, Typography } from '@mui/material'
 import { ThemeModeCtx, makeTheme, readStoredMode, storeMode } from './theme'
+import { me as fetchMe, type Me } from './api'
+import { SessionCtx } from './session'
 import { EngineName, engineOrder } from './components/EngineLogo'
 import Landing from './pages/Landing'
 import ResultPage from './pages/Result'
@@ -26,9 +28,17 @@ function Wordmark({ size = 15 }: { size?: number }) {
   )
 }
 
+// The public shell knows whether you are signed in, so a customer who lands
+// on the marketing page sees their dashboard, not a login button.
 function PublicShell() {
+  const [session, setSession] = useState<Me | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    fetchMe().then((m) => { if (!cancelled) setSession(m) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
   return (
-    <>
+    <SessionCtx.Provider value={session}>
       <Container maxWidth={false} sx={{ maxWidth: MAX }}>
         <Stack direction="row" component="header" sx={{ alignItems: 'center', justifyContent: 'space-between', height: 64, gap: 3 }}>
           <Wordmark />
@@ -38,8 +48,14 @@ function PublicShell() {
             <Link component={RouterLink} to="/#sample" color="text.secondary" variant="body1">Sample report</Link>
           </Stack>
           <Stack direction="row" sx={{ gap: 1 }}>
-            <Button component={RouterLink} to="/login" variant="outlined" size="small">Log in</Button>
-            <Button component={RouterLink} to="/" variant="contained" size="small">Rate my site</Button>
+            {session ? (
+              <Button component={RouterLink} to="/app" variant="contained" size="small">Dashboard</Button>
+            ) : (
+              <>
+                <Button component={RouterLink} to="/login" variant="outlined" size="small">Log in</Button>
+                <Button component={RouterLink} to="/" variant="contained" size="small">Rate my site</Button>
+              </>
+            )}
           </Stack>
         </Stack>
       </Container>
@@ -47,7 +63,7 @@ function PublicShell() {
         <Outlet />
       </Container>
       <PublicFooter />
-    </>
+    </SessionCtx.Provider>
   )
 }
 

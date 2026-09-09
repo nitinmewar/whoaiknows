@@ -35,3 +35,5 @@ Read `PRD.md` and the step spec in `spec/` before changing anything.
 - Never chain a commit after a piped test run: `go test ... | grep` exits with grep's status, so a red suite still commits. Run the tests as their own command, or `set -o pipefail`, before any `git commit`.
 - `make test` and any `go test` of api or db truncate the local database, accounts and sessions included. Do browser checks before running tests, or recreate the local account after; a login that suddenly 401s after a test run is this, not a bug.
 - The dev backend is a compiled binary. After a Go change, `go build` and restart `geo serve`, or the browser keeps talking to the old code while tests pass against the new.
+- `aria-label` on a MUI `TextField` lands on the wrapper div, not the input; put it in `slotProps.htmlInput` or screen readers and `input[aria-label]` selectors both miss it.
+- The browser pane throttles CSS transitions as well as animation frames, so a transitioned width or layout reads mid-flight for seconds. To verify layout at rest, set `transition: none` on the element in the page, measure, then restore.

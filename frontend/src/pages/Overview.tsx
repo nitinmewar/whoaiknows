@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
 import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded'
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
@@ -11,9 +11,10 @@ import {
   BrandMark, BrandRow, Card, CardHead, FilterChip, IconButtonSquare, MetricCell, MetricTabs, OpenIcon,
   RankBadge, Tag, VerdictLine, tabular,
 } from '../components/ui'
-import { ApiError, band, categoryLabel, createSite, engineShort, getTrend, sourceTypeLabel, type Rating, type TrendPoint } from '../api'
+import { ApiError, band, categoryLabel, createRating, createSite, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
 import { seriesColor, useTokens, type Tone } from '../theme'
-import { bandTone } from '../components/ResultView'
+import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
+import LiveRun, { useRatingPoll } from '../components/LiveRun'
 
 const sourceTone: Record<string, Tone> = {
   review_site: 'orange', listicle: 'orange', news: 'orange', forum: 'blue', competitor: 'violet', docs: 'green', directory: 'grey', other: 'grey',
@@ -56,33 +57,124 @@ function ClaimCard({ slug, domain, onClaimed }: { slug: string; domain: string; 
   )
 }
 
-function Empty({ title, body, cta, to }: { title: string; body: string; cta: string; to: string }) {
+// Rating starts here, with the account's email, so nobody has to leave the
+// app to get their first scores. A fixed domain (a site with no history yet)
+// needs only the button.
+function StartCard({ email, domain, onStarted }: { email: string; domain?: string; onStarted: (slug: string) => void }) {
+  const [value, setValue] = useState(domain ?? '')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<{ msg: string; field?: string } | null>(null)
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setErr(null)
+    try {
+      const { slug } = await createRating(value, email)
+      onStarted(slug)
+    } catch (x) {
+      setErr(x instanceof ApiError ? { msg: x.message, field: x.field } : { msg: 'Network error, please try again.' })
+      setBusy(false)
+    }
+  }
   return (
     <Card sx={{ p: 3, maxWidth: 560 }}>
-      <Typography variant="h3" component="h1">{title}</Typography>
-      <Typography color="text.secondary" sx={{ mt: 1 }}>{body}</Typography>
-      <Button component={RouterLink} to={to} variant="contained" sx={{ mt: 2.5 }}>{cta}</Button>
+      <Typography variant="h3" component="h1">{domain ? `Rate ${domain}` : 'Which site should we track?'}</Typography>
+      <Typography color="text.secondary" sx={{ mt: 1 }}>
+        We read the site, ask four engines the questions your buyers ask, and score the answers. About two minutes, and you watch it happen.
+        The finished rating becomes this account's site.
+      </Typography>
+      <Stack component="form" onSubmit={submit} direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1, mt: 2.5 }}>
+        {!domain && (
+          <TextField
+            placeholder="yourcompany.com" value={value} onChange={(e) => setValue(e.target.value)}
+            required autoFocus slotProps={{ htmlInput: { maxLength: 253, 'aria-label': 'Your website' } }}
+            error={err?.field === 'domain'} helperText={err?.field === 'domain' ? err.msg : ' '}
+          />
+        )}
+        <Button type="submit" variant="contained" size="large" disabled={busy} sx={{ flex: 'none', alignSelf: { xs: 'stretch', sm: 'flex-start' } }}>
+          {busy ? 'Starting' : 'Rate my site'}
+        </Button>
+      </Stack>
+      {err && !err.field && <Alert severity="error" sx={{ mt: 1 }}>{err.msg}</Alert>}
+      <Typography variant="body2" color="text.disabled" sx={{ mt: domain ? 1.5 : 0 }}>Runs as {email}. One rating per domain a month.</Typography>
     </Card>
   )
+}
+
+// The score counts up before the dashboard appears; the site attaches in the
+// background so opening the dashboard is one click with nothing to wait for.
+function Reveal({ row, slug }: { row: RatingRow; slug: string }) {
+  const { reload } = useApp()
+  const [claimed, setClaimed] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    createSite({ slug })
+      .then(() => { if (!cancelled) setClaimed(true) })
+      .catch((x) => {
+        if (cancelled) return
+        // Already attached (a second mount, or an earlier click) is not a failure.
+        if (x instanceof ApiError && x.status === 409) setClaimed(true)
+        else setErr(x instanceof ApiError ? x.message : 'Could not attach the rating to this account.')
+      })
+    return () => { cancelled = true }
+  }, [slug])
+  const r = row.rating!
+  return (
+    <Stack sx={{ gap: 2, maxWidth: 880 }}>
+      <Card sx={{ p: 3 }}>
+        <ScoreHeader r={r} />
+        <Box sx={{ mt: 3, pt: 2.5, borderTop: 1, borderColor: 'divider' }}><ResultStats r={r} /></Box>
+      </Card>
+      {err ? (
+        <Alert severity="error" action={<Button component={RouterLink} to={`/r/${slug}`} size="small">See the public page</Button>}>{err}</Alert>
+      ) : (
+        <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+          <Button variant="contained" size="large" onClick={reload} disabled={!claimed}>{claimed ? 'Open your dashboard' : 'Attaching to your account'}</Button>
+          <Button component={RouterLink} to={`/r/${slug}`} variant="outlined" size="large">Public page</Button>
+        </Stack>
+      )}
+    </Stack>
+  )
+}
+
+function LiveRating({ slug, onReset }: { slug: string; onReset: () => void }) {
+  const { row, err } = useRatingPoll(slug)
+  if (err && !row) return <Alert severity="error">{err}</Alert>
+  if (!row) return <Skeleton variant="rounded" height={320} />
+  if (row.status === 'pending') return <Box sx={{ maxWidth: 960 }}><LiveRun row={row} /></Box>
+  if (row.status === 'failed' || !row.rating) {
+    return (
+      <Card sx={{ p: 3, maxWidth: 560 }}>
+        <Typography variant="h3" component="h1">We could not rate {row.domain}</Typography>
+        <Typography color="text.secondary" sx={{ mt: 1 }}>
+          The crawl or the engines failed on three attempts. Check the site is reachable from the public internet, then try again or try another domain.
+        </Typography>
+        <Button variant="contained" onClick={onReset} sx={{ mt: 2.5 }}>Try another domain</Button>
+      </Card>
+    )
+  }
+  return <Reveal row={row} slug={slug} />
 }
 
 export default function Overview() {
   const { me, reload } = useApp()
   const { slug, row, err } = useSiteRating()
+  const [live, setLive] = useState<string | null>(null)
 
   if (!me.site) {
-    return me.claimable
-      ? <ClaimCard slug={me.claimable.slug} domain={me.claimable.domain} onClaimed={reload} />
-      : <Empty title="No site yet" body="Run a free rating for your domain with this email address and it will appear here to attach." cta="Rate my site" to="/" />
+    if (live) return <LiveRating slug={live} onReset={() => setLive(null)} />
+    if (me.claimable?.status === 'pending') return <LiveRating slug={me.claimable.slug} onReset={reload} />
+    if (me.claimable) return <ClaimCard slug={me.claimable.slug} domain={me.claimable.domain} onClaimed={reload} />
+    return <StartCard email={me.user.email} onStarted={setLive} />
   }
   if (!slug) {
-    return <Empty title={`No run yet for ${me.site.domain}`} body="Weekly tracking has not run for this site. Run a free rating to get the first scores." cta="Rate my site" to="/" />
+    if (live) return <LiveRating slug={live} onReset={() => setLive(null)} />
+    return <StartCard email={me.user.email} domain={me.site.domain} onStarted={setLive} />
   }
   if (err) return <Alert severity="error">{err}</Alert>
   if (!row) return <Skeleton variant="rounded" height={520} />
-  if (row.status !== 'done' || !row.rating) {
-    return <Empty title={`The rating for ${row.domain} is not finished`} body="It usually takes about two minutes. Check the public page for progress." cta="Open the rating" to={`/r/${slug}`} />
-  }
+  if (row.status !== 'done' || !row.rating) return <Box sx={{ maxWidth: 960 }}><LiveRun row={row} /></Box>
   return <Dashboard r={row.rating} slug={slug} ranAt={row.created_at} />
 }
 
