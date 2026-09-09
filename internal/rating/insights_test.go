@@ -289,3 +289,36 @@ func TestAnalysisInputCarriesTheLosingPassage(t *testing.T) {
 		t.Fatalf("excerpt budget: %d", n)
 	}
 }
+
+// A host is a fact; the page is where the work happens. Sources carry the
+// pages the engines actually cited, and only well-formed links.
+func TestSourcesCarryTheCitedPages(t *testing.T) {
+	as := []engine.Answer{
+		{CitedURLs: []string{"https://reviews.example/best-widgets", "https://reviews.example/best-widgets", "javascript:alert(1)", "https://reviews.example/guide"}},
+		{CitedURLs: []string{"https://www.reviews.example/third", "https://reviews.example/fourth", "https://acme.com/about"}},
+	}
+	got := sources(as, match.New("Acme", "acme.com", nil))
+	var reviews, own Source
+	for _, s := range got {
+		switch s.Host {
+		case "reviews.example":
+			reviews = s
+		case "acme.com":
+			own = s
+		}
+	}
+	if reviews.Count != 5 {
+		t.Fatalf("every citation counts: %+v", reviews)
+	}
+	if len(reviews.URLs) != maxSourceURLs || reviews.URLs[0] != "https://reviews.example/best-widgets" || reviews.URLs[2] != "https://www.reviews.example/third" {
+		t.Fatalf("pages, deduplicated and capped: %v", reviews.URLs)
+	}
+	for _, u := range reviews.URLs {
+		if !strings.HasPrefix(u, "https://") {
+			t.Fatalf("only http(s) links reach the page: %q", u)
+		}
+	}
+	if !own.Own || len(own.URLs) != 1 {
+		t.Fatalf("our own pages are sources too: %+v", own)
+	}
+}

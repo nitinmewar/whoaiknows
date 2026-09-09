@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useApp, useSiteRating } from '../AppLayout'
 import { BrandRow, Card, Tag, tabular } from '../components/ui'
 import { Gain } from '../components/ResultView'
 import { NoSite } from './Lists'
-import { categoryLabel, getFixesDone, markFixDone, sourceTypeLabel, unmarkFix, type Fix, type FixDone, type Rating } from '../api'
+import {
+  categoryLabel, getFixesDone, markFixDone, pagePath, safeURL, sourceTypeLabel, unmarkFix,
+  type Fix, type FixDone, type Rating,
+} from '../api'
 import { useTokens, type Tone } from '../theme'
 
 const sourceTone: Record<string, Tone> = {
@@ -61,7 +64,7 @@ export function SourcesPage() {
           <Stack sx={{ gap: 2, maxWidth: 960 }}>
             <PageHead
               title="Sources"
-              lead={`Every site the engines cited when answering your queries, most cited first. ${total ? `${own} of ${total} citations point at you.` : ''} The move column is how to get onto each one.`}
+              lead={`Every page the engines cited when answering your prompts, most cited first. ${total ? `${own} of ${total} citations point at you.` : ''} The move column is how to get onto each one.`}
               action={<Button component={RouterLink} to={`${full}#sources`} variant="outlined" size="small">Full report</Button>}
             />
             {sources.length ? (
@@ -81,7 +84,17 @@ export function SourcesPage() {
                       {sources.map((s, i) => (
                         <TableRow key={s.Host} sx={s.Own ? { bgcolor: t.sunken } : undefined}>
                           <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                          <TableCell sx={{ fontWeight: s.Own ? 600 : 400 }}><BrandRow name={s.Host} index={s.Own ? 0 : i + 3} /></TableCell>
+                          <TableCell sx={{ fontWeight: s.Own ? 600 : 400, whiteSpace: 'normal' }}>
+                            <BrandRow name={s.Host} index={s.Own ? 0 : i + 3} />
+                            {/* The page, not just the host: this is where the work happens. */}
+                            <Stack sx={{ gap: 0.25, mt: 0.5, ml: 3.5 }}>
+                              {(s.URLs ?? []).map(safeURL).filter((u): u is string => !!u).map((u) => (
+                                <Link key={u} href={u} target="_blank" rel="noopener noreferrer nofollow" variant="caption" sx={{ wordBreak: 'break-all' }}>
+                                  {pagePath(u)}
+                                </Link>
+                              ))}
+                            </Stack>
+                          </TableCell>
                           <TableCell><Tag tone={s.Own ? 'green' : sourceTone[s.Type] ?? 'grey'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
                           <TableCell align="right" sx={tabular}>{s.Count}</TableCell>
                           <TableCell sx={{ whiteSpace: 'normal', color: 'text.secondary' }}>{s.Own ? 'Already citing you. Keep those pages current.' : s.Action}</TableCell>
