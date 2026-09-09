@@ -577,7 +577,9 @@ func TestAnalysisMustExplainFromTheAnswer(t *testing.T) {
 // because a real assistant thinks before it answers a buyer.
 func TestJSONTasksTurnThinkingOff(t *testing.T) {
 	var calls []map[string]any
-	srv := fakeRouter(t, &calls, func(map[string]any, int) string { return `{"queries":["a","b","c","d","e","f","g","h","i","j","k","l","m"]}` })
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"queries":["a","b","c","d","e","f","g","h","i","j","k","l","m"]}`
+	})
 	defer srv.Close()
 	c := New("test-key", "judge-model")
 	c.BaseURL = srv.URL

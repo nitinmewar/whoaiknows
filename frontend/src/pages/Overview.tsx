@@ -159,7 +159,7 @@ function LiveRating({ slug, onReset }: { slug: string; onReset: () => void }) {
 
 export default function Overview() {
   const { me, reload } = useApp()
-  const { slug, row, err } = useSiteRating()
+  const { row, full, missing, err } = useSiteRating()
   const [live, setLive] = useState<string | null>(null)
 
   if (!me.site) {
@@ -168,14 +168,14 @@ export default function Overview() {
     if (me.claimable) return <ClaimCard slug={me.claimable.slug} domain={me.claimable.domain} onClaimed={reload} />
     return <StartCard email={me.user.email} onStarted={setLive} />
   }
-  if (!slug) {
+  if (missing) {
     if (live) return <LiveRating slug={live} onReset={() => setLive(null)} />
     return <StartCard email={me.user.email} domain={me.site.domain} onStarted={setLive} />
   }
   if (err) return <Alert severity="error">{err}</Alert>
   if (!row) return <Skeleton variant="rounded" height={520} />
   if (row.status !== 'done' || !row.rating) return <Box sx={{ maxWidth: 960 }}><LiveRun row={row} /></Box>
-  return <Dashboard r={row.rating} slug={slug} ranAt={row.created_at} />
+  return <Dashboard r={row.rating} full={full} weekly={row.kind === 'weekly'} ranAt={row.created_at} />
 }
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
@@ -191,7 +191,7 @@ function trendLines(points: TrendPoint[]): { lines: Line[]; labels: string[] } {
   return { lines, labels: points.map((p) => shortDate(p.at)) }
 }
 
-function Dashboard({ r, slug, ranAt }: { r: Rating; slug: string; ranAt?: string }) {
+function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly: boolean; ranAt?: string }) {
   const t = useTokens()
   const [metric, setMetric] = useState<'score' | 'visibility'>('score')
   const [trend, setTrend] = useState<TrendPoint[]>([])
@@ -220,14 +220,15 @@ function Dashboard({ r, slug, ranAt }: { r: Rating; slug: string; ranAt?: string
   const ownCites = sources.filter((s) => s.Own).reduce((a, s) => a + s.Count, 0)
 
   const fixes = (r.Fixes ?? []).slice(0, 3)
-  const full = `/r/${slug}/full`
 
   return (
     <Stack sx={{ gap: 1 }}>
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1.5, minHeight: 44, flexWrap: 'wrap' }}>
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
           <FilterChip icon={<BrandMark name={r.Domain} index={0} size={16} />}>{r.Domain}</FilterChip>
-          <FilterChip icon={<CalendarTodayRoundedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />}>Run 1 · {when(ranAt)}</FilterChip>
+          <FilterChip icon={<CalendarTodayRoundedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />}>
+            {weekly ? 'Latest run' : 'First rating'} · {when(ranAt)}
+          </FilterChip>
           <FilterChip icon={
             <Stack direction="row" sx={{ '& > *': { mr: '-3px' } }}>
               {engines.map((e) => <EngineLogo key={e.Engine} engine={e.Engine} size={15} />)}

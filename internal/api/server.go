@@ -73,6 +73,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/runs", s.authed(s.getRuns))
 	mux.HandleFunc("POST /api/site/runs", s.active(s.postRun))
 	mux.HandleFunc("GET /api/site/trend", s.authed(s.getTrend))
+	mux.HandleFunc("GET /api/site/latest", s.authed(s.getLatest))
+	mux.HandleFunc("GET /api/site/runs/{id}/full", s.active(s.getRunReport))
 	mux.HandleFunc("POST /api/billing/checkout", s.authed(s.checkout))
 	mux.HandleFunc("POST /api/billing/portal", s.authed(s.portal))
 	mux.HandleFunc("POST /api/billing/webhook", s.billingWebhook)

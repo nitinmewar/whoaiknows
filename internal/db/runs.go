@@ -116,3 +116,34 @@ func (d *DB) ActiveSites(ctx context.Context) ([]Site, error) {
 	}
 	return out, rows.Err()
 }
+
+// LatestRun is the newest finished tracked run for a site, the one the
+// dashboard should be showing. ErrNotFound when the site has never had one.
+func (d *DB) LatestRun(ctx context.Context, siteID int64) (Run, error) {
+	var r Run
+	err := d.QueryRow(ctx, `SELECT id, site_id, status, result, cost_usd, created_at, finished_at
+		FROM runs WHERE site_id = $1 AND status = 'done' AND result IS NOT NULL
+		ORDER BY created_at DESC LIMIT 1`, siteID).
+		Scan(&r.ID, &r.SiteID, &r.Status, &r.Result, &r.CostUSD, &r.CreatedAt, &r.FinishedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	return r, err
+}
+
+// RunForSite loads one run, with ownership in the query rather than in the
+// caller, so a run id alone can never read another account's report.
+func (d *DB) RunForSite(ctx context.Context, siteID, runID int64) (Run, error) {
+	var r Run
+	var errText *string
+	err := d.QueryRow(ctx, `SELECT id, site_id, status, result, error, cost_usd, created_at, finished_at
+		FROM runs WHERE id = $1 AND site_id = $2`, runID, siteID).
+		Scan(&r.ID, &r.SiteID, &r.Status, &r.Result, &errText, &r.CostUSD, &r.CreatedAt, &r.FinishedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	if errText != nil {
+		r.Error = *errText
+	}
+	return r, err
+}

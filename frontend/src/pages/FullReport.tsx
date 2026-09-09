@@ -9,7 +9,7 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import {
-  ApiError, band, categoryLabel, engineShort, getFullRating, signalRows, sourceTypeLabel,
+  ApiError, band, categoryLabel, engineShort, getFullRating, getRunReport, signalRows, sourceTypeLabel,
   type Answer, type Artifact, type Rating, type RatingRow, type Result,
 } from '../api'
 import { EngineStrip, Gain, QueryGrid, ScoreRing, bandTone } from '../components/ResultView'
@@ -135,7 +135,7 @@ function AnswerBlock({ a, res }: { a: Answer; res?: Result }) {
   )
 }
 
-function Report({ r, slug }: { r: Rating; slug: string }) {
+function Report({ r, slug }: { r: Rating; slug?: string }) {
   const t = useTokens()
   const [artifact, setArtifact] = useState(0)
   const resultFor = (e: string, q: string) => r.Results.find((x) => x.Engine === e && x.Query === q)
@@ -168,7 +168,9 @@ function Report({ r, slug }: { r: Rating; slug: string }) {
       </Box>
 
       <Box id="verdict" sx={{ scrollMarginTop: 72 }}>
-        <Link component={RouterLink} to={`/r/${slug}`} variant="body2">Public score page</Link>
+        {slug
+          ? <Link component={RouterLink} to={`/r/${slug}`} variant="body2">Public score page</Link>
+          : <Link component={RouterLink} to="/app" variant="body2">Back to the dashboard</Link>}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'auto 1fr' }, gap: { xs: 3, md: 5 }, alignItems: 'center', mt: 2 }}>
           <ScoreRing value={r.Overall.Score} size={160} />
           <Box sx={{ minWidth: 0 }}>
@@ -420,4 +422,39 @@ export default function FullReportPage() {
     )
   }
   return <Report r={row.rating} slug={slug} />
+}
+
+// The same report for a tracked run, which has no public page: it belongs to
+// the account, so it is read through the app rather than by slug.
+export function RunReportPage() {
+  const { id = '' } = useParams()
+  const nav = useNavigate()
+  const [row, setRow] = useState<RatingRow | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+
+  useEffect(() => {
+    getRunReport(Number(id))
+      .then(setRow)
+      .catch((x) => {
+        if (!(x instanceof ApiError)) return setErr('Could not load the report.')
+        if (x.status === 403) return nav('/app/billing', { replace: true })
+        if (x.status === 404) return setErr('There is no report for this run.')
+        return setErr(x.message)
+      })
+  }, [id, nav])
+
+  useEffect(() => {
+    if (row) document.title = `Full report: ${row.domain}`
+  }, [row])
+
+  if (err) {
+    return (
+      <Stack spacing={2}>
+        <Typography variant="h3" component="h1">{err}</Typography>
+        <Button component={RouterLink} to="/app/runs" variant="outlined" sx={{ alignSelf: 'flex-start' }}>Back to runs</Button>
+      </Stack>
+    )
+  }
+  if (!row?.rating) return <Skeleton variant="rounded" height={400} />
+  return <Report r={row.rating} />
 }

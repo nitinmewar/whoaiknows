@@ -5,6 +5,16 @@ buyer does not pay to be told they are invisible; they suspect that already.
 They pay to know why, to be handed the move, and to see the move worked.
 Four changes, in value order. This spec covers all four; PR 1 is the first.
 
+## 0. The dashboard shows the newest run
+Found while building 2: every app page rendered the free rating the site was
+claimed from, for ever, because `useSiteRating` loaded it by slug. A weekly
+run changed the trend chart and nothing else, which made the paid feature
+almost invisible. `GET /api/site/latest` returns the newest finished tracked
+run, or that free rating when there is none, with answers and our cost
+stripped as the public page does. A tracked run has no public page, so its
+full report lives at `GET /api/site/runs/{id}/full` behind an active plan,
+rendered at `/app/runs/{id}/report` by the same component as the public one.
+
 ## 1. The analysis reads the answers
 Today the analysis sees brand names, hosts and booleans, so "why you lose"
 comes back as "Cutshort took it, citing cutshort.io", which restates the

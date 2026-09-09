@@ -15,16 +15,16 @@ const categoryTone: Record<string, Tone> = { technical: 'grey', entity: 'grey', 
 
 // Every detail page renders the site's rating, so the states before there is
 // one to render live here once: no site, a bare site, loading, failed.
-export function RatingGate({ children }: { children: (r: Rating, slug: string) => ReactNode }) {
+export function RatingGate({ children }: { children: (r: Rating, full: string) => ReactNode }) {
   const { me } = useApp()
-  const { slug, row, err } = useSiteRating()
+  const { row, full, missing, err } = useSiteRating()
   if (!me.site) return <NoSite />
-  if (!slug) {
+  if (missing) {
     return (
       <Card sx={{ p: 3, maxWidth: 560 }}>
         <Typography variant="h3" component="h1">No run yet for {me.site.domain}</Typography>
-        <Typography color="text.secondary" sx={{ mt: 1 }}>Run a free rating for this domain and its detail appears here.</Typography>
-        <Button component={RouterLink} to="/" variant="contained" sx={{ mt: 2.5 }}>Rate my site</Button>
+        <Typography color="text.secondary" sx={{ mt: 1 }}>Rate the site from the Overview and its detail appears here.</Typography>
+        <Button component={RouterLink} to="/app" variant="contained" sx={{ mt: 2.5 }}>Go to Overview</Button>
       </Card>
     )
   }
@@ -33,7 +33,7 @@ export function RatingGate({ children }: { children: (r: Rating, slug: string) =
   if (row.status !== 'done' || !row.rating) {
     return <Alert severity="info">The rating for {row.domain} is still running. It usually takes about two minutes.</Alert>
   }
-  return <>{children(row.rating, slug)}</>
+  return <>{children(row.rating, full)}</>
 }
 
 export function PageHead({ title, lead, action }: { title: string; lead: string; action?: ReactNode }) {
@@ -52,7 +52,7 @@ export function SourcesPage() {
   const t = useTokens()
   return (
     <RatingGate>
-      {(r, slug) => {
+      {(r, full) => {
         const sources = r.Sources ?? []
         const own = sources.filter((s) => s.Own).reduce((a, s) => a + s.Count, 0)
         const total = sources.reduce((a, s) => a + s.Count, 0)
@@ -61,7 +61,7 @@ export function SourcesPage() {
             <PageHead
               title="Sources"
               lead={`Every site the engines cited when answering your queries, most cited first. ${total ? `${own} of ${total} citations point at you.` : ''} The move column is how to get onto each one.`}
-              action={<Button component={RouterLink} to={`/r/${slug}/full#sources`} variant="outlined" size="small">Full report</Button>}
+              action={<Button component={RouterLink} to={`${full}#sources`} variant="outlined" size="small">Full report</Button>}
             />
             {sources.length ? (
               <Card sx={{ p: 0, overflow: 'hidden' }}>
@@ -103,7 +103,7 @@ export function SourcesPage() {
 export function FixesPage() {
   return (
     <RatingGate>
-      {(r, slug) => {
+      {(r, full) => {
         const fixes = r.Fixes ?? []
         const total = fixes.reduce((a, f) => a + (f.EstGain || 0), 0)
         return (
@@ -111,7 +111,7 @@ export function FixesPage() {
             <PageHead
               title="Fixes"
               lead={`Ranked by expected gain: each one is your score recomputed with that fix applied, so the order is the order to work in. ${total ? `${total} points available in total.` : ''}`}
-              action={<Button component={RouterLink} to={`/r/${slug}/full#artifacts`} variant="outlined" size="small">Paste-ready code</Button>}
+              action={<Button component={RouterLink} to={`${full}#artifacts`} variant="outlined" size="small">Paste-ready code</Button>}
             />
             {fixes.length ? fixes.map((f, i) => (
               <Card key={f.ID} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '72px 1fr' }, gap: { xs: 1, sm: 2.5 } }}>
@@ -133,7 +133,7 @@ export function FixesPage() {
                     </Stack>
                   ) : null}
                   {f.Artifact && (
-                    <Button component={RouterLink} to={`/r/${slug}/full#artifacts`} size="small" variant="text" sx={{ mt: 1.5, ml: -1 }}>
+                    <Button component={RouterLink} to={`${full}#artifacts`} size="small" variant="text" sx={{ mt: 1.5, ml: -1 }}>
                       Open the ready-to-paste code
                     </Button>
                   )}
