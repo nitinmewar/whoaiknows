@@ -20,10 +20,24 @@ import (
 const maxResponse = 2 << 20
 
 type Client struct {
-	HTTP       *http.Client
-	BaseURL    string
-	key        string
-	JudgeModel string // cheap model for profile, queries and judging
+	HTTP    *http.Client
+	BaseURL string
+	key     string
+	// JudgeModel does the bulk work nobody reads: profile extraction and
+	// judging, hundreds of calls a run, so it is the cheap one.
+	JudgeModel string
+	// WriterModel writes what the customer reads: the prompts we track, the
+	// analysis, the fixes and the artifacts. Five calls a run, and the whole
+	// product is those five. Empty falls back to JudgeModel.
+	WriterModel string
+}
+
+// writer is the model for customer-facing text.
+func (c *Client) writer() string {
+	if c.WriterModel != "" {
+		return c.WriterModel
+	}
+	return c.JudgeModel
 }
 
 func New(key, judgeModel string) *Client {
@@ -57,9 +71,18 @@ type chatReq struct {
 	Messages       []Msg           `json:"messages"`
 	Plugins        []plugin        `json:"plugins,omitempty"`
 	ResponseFormat map[string]any  `json:"response_format,omitempty"`
+	Reasoning      *reasoningOpt   `json:"reasoning,omitempty"`
 	MaxTokens      int             `json:"max_tokens,omitempty"`
 	Usage          map[string]bool `json:"usage"`
 }
+
+type reasoningOpt struct {
+	Enabled bool `json:"enabled"`
+}
+
+// reasoningHeadroom is the extra budget given to a model that refuses to
+// stop thinking, so its thoughts and its answer both fit.
+const reasoningHeadroom = 8000
 
 type chatResp struct {
 	Choices []struct {
@@ -125,25 +148,23 @@ func (c *Client) chat(ctx context.Context, model string, msgs []Msg, o Opts) (Re
 	}
 	if o.JSON {
 		req.ResponseFormat = map[string]any{"type": "json_object"}
+		// A reasoning model can spend the entire token budget thinking and
+		// return an empty answer: Claude Sonnet 5 burned all 6000 tokens of
+		// an analysis call on thoughts. JSON tasks turn thinking off, so
+		// MaxTokens means the reply, which is what every caller assumes.
+		req.Reasoning = &reasoningOpt{}
 	}
-	body, _ := json.Marshal(req)
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return Resp{}, err
+	raw, status, err := c.send(ctx, req)
+	// Some models refuse to turn thinking off. Ask again with room for both.
+	if status == http.StatusBadRequest && req.Reasoning != nil && strings.Contains(strings.ToLower(string(raw)), "reasoning is mandatory") {
+		req.Reasoning, req.MaxTokens = nil, o.MaxTokens+reasoningHeadroom
+		raw, status, err = c.send(ctx, req)
 	}
-	hr.Header.Set("Authorization", "Bearer "+c.key)
-	hr.Header.Set("Content-Type", "application/json")
-	res, err := c.HTTP.Do(hr)
 	if err != nil {
 		return Resp{}, fmt.Errorf("openrouter %s: %w", model, err) // wraps *url.Error
 	}
-	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponse))
-	if err != nil {
-		return Resp{}, err
-	}
-	if res.StatusCode != 200 {
-		return Resp{}, fmt.Errorf("openrouter %s: %w", model, httpStatusError{res.StatusCode})
+	if status != http.StatusOK {
+		return Resp{}, fmt.Errorf("openrouter %s: %w", model, httpStatusError{status})
 	}
 	var cr chatResp
 	if err := json.Unmarshal(raw, &cr); err != nil {
@@ -199,13 +220,18 @@ func NormalizeCitation(raw, title string) string {
 	return u.String()
 }
 
-// jsonTask runs a JSON-producing prompt on the judge model, retrying once on
-// unparseable output. maxTokens must fit the whole reply: a model that cannot
-// fit its answer silently returns a shorter one rather than failing.
+// jsonTask runs a JSON-producing prompt on the judge model. jsonTaskOn names
+// the model instead. Both retry once on unparseable output; maxTokens must fit
+// the whole reply, since a model that cannot fit its answer silently returns a
+// shorter one rather than failing.
 func (c *Client) jsonTask(ctx context.Context, system, user string, v any, cost *float64, maxTokens int) error {
+	return c.jsonTaskOn(ctx, c.JudgeModel, system, user, v, cost, maxTokens)
+}
+
+func (c *Client) jsonTaskOn(ctx context.Context, model, system, user string, v any, cost *float64, maxTokens int) error {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
-		res, err := c.Chat(ctx, c.JudgeModel, []Msg{{"system", system}, {"user", user}}, Opts{JSON: true, MaxTokens: maxTokens})
+		res, err := c.Chat(ctx, model, []Msg{{"system", system}, {"user", user}}, Opts{JSON: true, MaxTokens: maxTokens})
 		if err != nil {
 			return err
 		}
@@ -217,6 +243,25 @@ func (c *Client) jsonTask(ctx context.Context, system, user string, v any, cost 
 		}
 	}
 	return fmt.Errorf("llm: invalid json after retry: %w", lastErr)
+}
+
+// send posts one request and returns the body and status; the caller decides
+// what a status means.
+func (c *Client) send(ctx context.Context, req chatReq) ([]byte, int, error) {
+	body, _ := json.Marshal(req)
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, err
+	}
+	hr.Header.Set("Authorization", "Bearer "+c.key)
+	hr.Header.Set("Content-Type", "application/json")
+	res, err := c.HTTP.Do(hr)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponse))
+	return raw, res.StatusCode, err
 }
 
 func stripFence(s string) string {

@@ -55,7 +55,7 @@ func router(t *testing.T) *httptest.Server {
 		case strings.Contains(body.Messages[0].Content, "GEO (generative engine optimization) analyst"):
 			content = `{"headline":"Acme wins on ChatGPT but Widgetron owns Perplexity.","diagnoses":[{"query":"best widgets in berlin","why":"Perplexity only names Widgetron, citing reviews.example."}],"fixes":[{"id":1,"title":"Custom title one","detail":"Custom detail one."}],"sources":[{"host":"reviews.example","type":"review_site","action":"Claim your listing on reviews.example."}]}`
 		case strings.Contains(body.Messages[0].Content, "write website content"):
-			content = `{"llms_txt":"# Acme Widgets\n> Widgets for teams","entity_page_md":"Acme Widgets is a Berlin widget maker.","comparison_outline_md":"## Acme Widgets vs Widgetron"}`
+			content = `{"llms_txt":"# Acme Widgets\n> Widgets for teams","entity_page_md":"Acme Widgets is a Berlin widget maker.","comparison_page_md":"## Acme Widgets vs Widgetron"}`
 		case strings.Contains(body.Messages[0].Content, "FAQ page"):
 			content = `{"faq":[{"q":"How does Acme Widgets make widgets in Berlin?","a":"Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week."}]}`
 		case strings.Contains(body.Messages[0].Content, "analyse AI assistant answers"):
@@ -219,7 +219,7 @@ func TestRunTopsUpShortQueryLists(t *testing.T) {
 		case strings.Contains(body.Messages[0].Content, "FAQ page"):
 			content = `{"faq":[]}`
 		case strings.Contains(body.Messages[0].Content, "write website content"):
-			content = `{"llms_txt":"x","entity_page_md":"x","comparison_outline_md":"x"}`
+			content = `{"llms_txt":"x","entity_page_md":"x","comparison_page_md":"x"}`
 		}
 		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}],"usage":{"cost":0.01}}`, content)
 	}))
