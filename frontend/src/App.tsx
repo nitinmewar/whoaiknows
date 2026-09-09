@@ -117,6 +117,30 @@ function PublicFooter() {
   )
 }
 
+// React Router pushes the URL without the browser's native anchor jump, so a
+// link to /#pricing changed the address and scrolled nowhere. This scrolls on
+// every navigation: to the named element when there is a hash, retrying for
+// a moment so a page that renders after a fetch still lands, else to the top.
+function ScrollOnNavigate() {
+  const { pathname, hash, key } = useLocation()
+  useEffect(() => {
+    if (!hash) {
+      window.scrollTo({ top: 0 })
+      return
+    }
+    const id = decodeURIComponent(hash.slice(1))
+    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    let tries = 0
+    const timer = setInterval(() => {
+      const el = document.getElementById(id)
+      if (el) el.scrollIntoView({ behavior, block: 'start' })
+      if (el || ++tries > 20) clearInterval(timer)
+    }, 50)
+    return () => clearInterval(timer)
+  }, [pathname, hash, key])
+  return null
+}
+
 export default function App() {
   const isApp = useLocation().pathname.startsWith('/app')
   const [stored, setStored] = useState(readStoredMode)
@@ -134,6 +158,7 @@ export default function App() {
     <ThemeModeCtx.Provider value={{ dark: stored, toggle }}>
       <ThemeProvider theme={theme}>
         <CssBaseline />
+        <ScrollOnNavigate />
         <Routes>
           <Route element={<PublicShell />}>
             <Route path="/" element={<Landing />} />

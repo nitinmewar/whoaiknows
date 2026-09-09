@@ -64,7 +64,7 @@ is 401.
   scores out of the stored result, which is cheap at one run a week, and rows
   nothing reads are not worth writing.
 - Cost cap per run from `GEO_RUN_MAX_USD`, default 10, the PRD acceptance
-  number for 100 queries on four engines. The run stops enqueuing engine calls once the cap is reached and is
+  number for 100 queries on five engines. The run stops enqueuing engine calls once the cap is reached and is
   marked `failed` with the reason.
 - `geo enqueue-weekly` inserts one job per active site; Cloud Scheduler calls
   it weekly. `POST /api/site/runs` (`active`) enqueues a manual run and returns

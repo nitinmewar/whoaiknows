@@ -75,5 +75,5 @@ export function EngineName({ engine, size = 18, bold }: { engine: string; size?:
 // Every engine we can measure honestly: each answers through its own native
 // web search, so what we score is what the product tells real users. Meta AI,
 // DeepSeek and Copilot are absent because they cannot be reached that way.
-// Which four of these a run queries is the backend's engine list.
+// Which of these a run queries is the backend's engine list.
 export const engineOrder = ['chatgpt', 'gemini', 'perplexity', 'aio', 'claude', 'grok']

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { Alert, Box, Button, Paper, Stack, TextField, Typography } from '@mui/material'
 import { useReducedMotion } from 'motion/react'
 import { ApiError, createRating, engineShort } from '../api'
@@ -217,9 +217,9 @@ export default function Landing() {
 
       <Box id="how" sx={{ scrollMarginTop: 24 }}>
         <Eyebrow>How the score works</Eyebrow>
-        <Typography variant="h2" sx={{ mt: 1, mb: 1 }}>Forty answers, one number</Typography>
+        <Typography variant="h2" sx={{ mt: 1, mb: 1 }}>Fifty answers, one number</Typography>
         <Typography color="text.secondary" sx={{ maxWidth: '62ch', mb: 3.5 }}>
-          We crawl your site, write ten questions a buyer would ask an AI assistant, run each on four engines, and score the forty answers.
+          We crawl your site, write ten questions a buyer would ask an AI assistant, run each on five engines, and score the fifty answers.
         </Typography>
         <Stack direction="row" sx={{ height: 10, borderRadius: '999px', overflow: 'hidden', gap: '2px', mb: 3 }}>
           {weights.map((w, i) => (
@@ -298,7 +298,7 @@ export default function Landing() {
         <Eyebrow>Pricing</Eyebrow>
         <Typography variant="h2" sx={{ mt: 1, mb: 1 }}>Track it weekly, get every fix</Typography>
         <Typography color="text.secondary" sx={{ maxWidth: '62ch', mb: 3.5 }}>
-          One plan. One hundred tracked queries, five competitors, four engines of your choice, a weekly run, and the full fix list with code you can paste.
+          One plan. One hundred tracked queries, five competitors, five engines, a weekly run, and the full fix list with code you can paste.
         </Typography>
         <Paper sx={{ p: { xs: 2.5, md: 4 }, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '2fr 1fr' }, gap: { xs: 3, md: 5 } }}>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 3 }}>
@@ -334,8 +334,8 @@ export default function Landing() {
               <Typography sx={{ fontSize: 40, fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1, ...tabular }}>$129</Typography>
               <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>per month, one domain, cancel anytime</Typography>
             </Box>
-            <Button variant="contained" size="large" href="mailto:hello@example.com?subject=GEO%20tracking%20early%20access">
-              Get early access
+            <Button component={RouterLink} to={session ? '/app/billing' : `/signup?next=${encodeURIComponent('/app/billing')}`} variant="contained" size="large">
+              Start the plan
             </Button>
             <Typography variant="body2" color="text.secondary">
               Not ready? Start with the free rating above.

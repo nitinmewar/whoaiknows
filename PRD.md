@@ -14,7 +14,7 @@ Show a business whether AI engines (ChatGPT, Perplexity, Gemini, Google AI Overv
 Flow: user enters a domain and email. Job runs, result page appears in about 2 minutes.
 1. Crawl homepage + up to 10 internal pages. LLM extracts: what the business does, category, location, 3 named competitors if visible.
 2. LLM generates 10 buyer-intent queries ("best X in Y", "X vs Z", "is X worth it", "X for small teams").
-3. Run all 10 queries on all 4 engines once (40 calls). Record: is the brand mentioned, position among mentioned brands, sentiment, which URLs the engine cited.
+3. Run all 10 queries on all 5 engines once (50 calls). Record: is the brand mentioned, position among mentioned brands, sentiment, which URLs the engine cited.
 4. Score 0 to 100 = weighted mix of mention rate (50%), average position (20%), accuracy of description (15%), presence of AI-readable signals: schema, llms.txt, clear entity page (15%).
 5. Public shareable result page: score, per-engine breakdown, top 3 competitors that got mentioned instead, top 3 fixes described in one line each (locked details). OG image with the score for sharing.
 6. CTA: "Track this weekly and get the full fix list" to the paid plan.
@@ -75,7 +75,7 @@ Go, templ + htmx + Tailwind, PostgreSQL, Docker Compose locally, Cloud Run in pr
 
 ## Acceptance criteria
 1. Free rating completes in under 3 minutes at p95 and costs under $0.60.
-2. Weekly paid run for 100 queries x 4 engines completes in under 30 minutes and costs under $10.
+2. Weekly paid run for 100 queries x 5 engines completes in under 30 minutes and costs under $15.
 3. Mention detection agrees with a human on 95%+ of 100 sampled answers (brand aliases and misspellings handled).
 4. Every generated JSON-LD artifact passes schema.org validation.
 5. Source map lists at least 20 distinct cited URLs for a site with 100 queries.

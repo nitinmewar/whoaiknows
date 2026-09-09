@@ -80,7 +80,7 @@ function StartCard({ email, domain, onStarted }: { email: string; domain?: strin
     <Card sx={{ p: 3, maxWidth: 560 }}>
       <Typography variant="h3" component="h1">{domain ? `Rate ${domain}` : 'Which site should we track?'}</Typography>
       <Typography color="text.secondary" sx={{ mt: 1 }}>
-        We read the site, ask four engines the questions your buyers ask, and score the answers. About two minutes, and you watch it happen.
+        We read the site, ask five engines the questions your buyers ask, and score the answers. About two minutes, and you watch it happen.
         The finished rating becomes this account's site.
       </Typography>
       <Stack component="form" onSubmit={submit} direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1, mt: 2.5 }}>
