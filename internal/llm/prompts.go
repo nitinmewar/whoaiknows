@@ -82,7 +82,7 @@ Rules:
 		Queries []string `json:"queries"`
 	}
 	var cost float64
-	if err := c.jsonTask(ctx, system, user, &out, &cost, 4000); err != nil {
+	if err := c.jsonTaskOn(ctx, c.writer(), system, user, &out, &cost, 4000); err != nil {
 		return nil, err
 	}
 	// Filter before capping, or the extras are cut before they can replace

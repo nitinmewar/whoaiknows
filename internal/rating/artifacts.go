@@ -114,8 +114,8 @@ func buildArtifacts(r *Rating, a llm.Artifacts) []Artifact {
 			out = append(out, Artifact{"jsonld_faq", "FAQPage JSON-LD", "json", s})
 		}
 	}
-	if a.ComparisonOutline != "" {
-		out = append(out, Artifact{"comparison", "Comparison page outline", "markdown", a.ComparisonOutline})
+	if a.ComparisonPage != "" {
+		out = append(out, Artifact{"comparison", "Comparison page draft", "markdown", a.ComparisonPage})
 	}
 	return out
 }

@@ -1,6 +1,7 @@
 package rating
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -197,7 +198,7 @@ func TestApplyAnalysisKeepsFallbacks(t *testing.T) {
 func TestArtifactsAndJSONLD(t *testing.T) {
 	r, _ := fixture()
 	r.Profile.Aliases = []string{"Acme"}
-	arts := buildArtifacts(r, llm.Artifacts{LLMsTxt: "# Acme", EntityPage: "Acme Widgets is...", FAQ: []llm.FAQ{{Q: "q?", A: "a."}}, ComparisonOutline: "## x"})
+	arts := buildArtifacts(r, llm.Artifacts{LLMsTxt: "# Acme", EntityPage: "Acme Widgets is...", FAQ: []llm.FAQ{{Q: "q?", A: "a."}}, ComparisonPage: "## x"})
 	kinds := map[string]Artifact{}
 	for _, a := range arts {
 		kinds[a.Kind] = a
@@ -223,5 +224,68 @@ func TestArtifactsAndJSONLD(t *testing.T) {
 	// LLM failure: only the Go-generated block remains.
 	if arts := buildArtifacts(r, llm.Artifacts{}); len(arts) != 1 || arts[0].Kind != "jsonld_org" {
 		t.Fatalf("%+v", arts)
+	}
+}
+
+// The analysis gets the passage that won the slot, and only for slots we
+// lost: an answer that names us needs no explaining, and the budget bounds
+// what a hundred-query run sends.
+func TestAnalysisInputCarriesTheLosingPassage(t *testing.T) {
+	won := "Acme Widgets is the one to use for teams in Berlin."
+	lost := "For this I would use Widgetron, which ships in two days and is trusted by 400 factories. Others exist."
+	r := &Rating{
+		Queries: []string{"q1", "q2"},
+		Answers: []engine.Answer{
+			{Engine: "chatgpt", Query: "q1", Text: won, CitedURLs: []string{"https://acme.com/x"}},
+			{Engine: "gemini", Query: "q1", Text: lost, CitedURLs: []string{"https://reviews.example/best?a=1"}},
+			{Engine: "chatgpt", Query: "q2", Text: lost, CitedURLs: nil},
+		},
+		Results: []Result{
+			{Engine: "chatgpt", Query: "q1", Mentioned: true, Brands: []string{"Acme Widgets"}},
+			{Engine: "gemini", Query: "q1", Mentioned: false, Brands: []string{"Widgetron"}},
+			{Engine: "chatgpt", Query: "q2", Mentioned: false, Brands: []string{"Widgetron"}},
+		},
+	}
+	in := analysisInput(r, match.New("Acme Widgets", "acme.com", nil))
+	if len(in.Queries) != 2 {
+		t.Fatalf("queries: %+v", in.Queries)
+	}
+	q1 := in.Queries[0].Engines
+	if q1[0].Excerpt != "" {
+		t.Fatalf("an answer that names us needs no excerpt: %q", q1[0].Excerpt)
+	}
+	if !strings.Contains(q1[1].Excerpt, "trusted by 400 factories") {
+		t.Fatalf("the losing passage must reach the analysis: %q", q1[1].Excerpt)
+	}
+	if len(q1[1].URLs) != 1 || q1[1].URLs[0] != "https://reviews.example/best?a=1" {
+		t.Fatalf("the cited URL, not just the host: %+v", q1[1].URLs)
+	}
+
+	// The excerpt is a window around the winner, and the budget is a cap.
+	long := strings.Repeat("filler words here. ", 200) + "Widgetron wins because it is cheap. " + strings.Repeat("more filler. ", 200)
+	e := excerpt(long, []string{"Widgetron"}, 700)
+	if len([]rune(e)) != 700 || !strings.Contains(e, "Widgetron wins because it is cheap") {
+		t.Fatalf("window of %d runes: %q", len([]rune(e)), e)
+	}
+	if excerpt("", []string{"x"}, 700) != "" {
+		t.Fatal("empty answer, empty excerpt")
+	}
+	big := &Rating{}
+	for i := 0; i < maxExcerpts+5; i++ {
+		q := fmt.Sprintf("q%d", i)
+		big.Queries = append(big.Queries, q)
+		big.Answers = append(big.Answers, engine.Answer{Engine: "chatgpt", Query: q, Text: lost})
+		big.Results = append(big.Results, Result{Engine: "chatgpt", Query: q, Brands: []string{"Widgetron"}})
+	}
+	n := 0
+	for _, qe := range analysisInput(big, match.New("Acme", "acme.com", nil)).Queries {
+		for _, ee := range qe.Engines {
+			if ee.Excerpt != "" {
+				n++
+			}
+		}
+	}
+	if n != maxExcerpts {
+		t.Fatalf("excerpt budget: %d", n)
 	}
 }

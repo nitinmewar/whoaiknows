@@ -28,7 +28,7 @@ const artifactHint: Record<string, string> = {
   llms_txt: 'Save as /llms.txt at your domain root. Optional: Google ignores it, so treat it as a courtesy to developer-facing agents.',
   entity_page: 'Publish as /about or /who-we-are. Replace bracketed placeholders with real facts.',
   faq_page: 'Publish as a FAQ page. Every tracked query is answered in your voice, with the question as the heading and answers at the length engines quote.',
-  comparison: 'Outline for the comparison page that wins the "vs" queries. Fill each section from your own facts.',
+  comparison: 'A publishable comparison page for the "vs" prompts. Check every claim against your own facts before publishing.',
 }
 
 function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: ReactNode }) {

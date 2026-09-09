@@ -55,6 +55,10 @@ func main() {
 
 func deps() rating.Deps {
 	c := llm.New(os.Getenv("OPENROUTER_API_KEY"), env("GEO_JUDGE_MODEL", "openai/gpt-5.4-mini"))
+	// Judging is hundreds of calls a run and nobody reads it; the analysis,
+	// the prompts and the artifacts are the product, so they get the better
+	// model. See spec/12.
+	c.WriterModel = env("GEO_WRITER_MODEL", "anthropic/claude-sonnet-5")
 	if dir := os.Getenv("GEO_FIXTURES"); dir != "" {
 		// Record real calls to disk, or replay them with no key and no cost.
 		c.HTTP.Transport = &fixture.Transport{Dir: dir, Record: os.Getenv("GEO_RECORD") == "1", Next: http.DefaultTransport}

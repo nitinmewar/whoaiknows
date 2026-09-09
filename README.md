@@ -36,7 +36,8 @@ then drop `GEO_RECORD` (and the key) to replay.
 |---|---|---|
 | `OPENROUTER_API_KEY` | | required for ratings |
 | `SERPER_API_KEY` | | Google AI Overviews; missing = engine reported as n/a |
-| `GEO_JUDGE_MODEL` | `openai/gpt-5.4-mini` | profile, queries, judging |
+| `GEO_JUDGE_MODEL` | `openai/gpt-5.4-mini` | profile extraction and judging: hundreds of calls a run |
+| `GEO_WRITER_MODEL` | `anthropic/claude-sonnet-5` | prompts, analysis, fixes, artifacts: what the customer reads |
 | `GEO_MODEL_CHATGPT` etc. | see `internal/engine` | per-engine model slugs |
 | `GEO_ENGINES` | `chatgpt,gemini,perplexity,aio,claude` | add `grok` to enable it |
 | `DATABASE_URL` | | Postgres DSN for `serve` |

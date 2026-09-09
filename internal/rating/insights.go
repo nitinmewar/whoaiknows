@@ -442,8 +442,13 @@ func claims(r *Rating) []ClaimRow {
 }
 
 // analysisInput compacts the evidence for the LLM.
+// maxExcerpts bounds the answer text sent to the analysis: enough to explain
+// the pattern, far short of the whole run.
+const maxExcerpts = 12
+
 func analysisInput(r *Rating, m *match.Matcher) llm.AnalysisInput {
 	in := llm.AnalysisInput{}
+	excerpts := 0
 	for _, q := range r.Queries {
 		qe := llm.QueryEvidence{Query: q}
 		for i, res := range r.Results {
@@ -456,6 +461,18 @@ func analysisInput(r *Rating, m *match.Matcher) llm.AnalysisInput {
 				if h := host(u); h != "" && !seen[h] && len(ee.Hosts) < 5 {
 					seen[h] = true
 					ee.Hosts = append(ee.Hosts, h)
+					if len(ee.URLs) < 3 {
+						ee.URLs = append(ee.URLs, capChars(u, 200))
+					}
+				}
+			}
+			// The analysis cannot say why the winner won unless it reads the
+			// answer. One excerpt per lost slot, bounded so a hundred-query
+			// run does not turn into a hundred-thousand-token prompt.
+			if !res.Mentioned && len(res.Brands) > 0 && excerpts < maxExcerpts {
+				if e := excerpt(r.Answers[i].Text, res.Brands, 700); e != "" {
+					ee.Excerpt = e
+					excerpts++
 				}
 			}
 			qe.Engines = append(qe.Engines, ee)
@@ -478,6 +495,46 @@ func analysisInput(r *Rating, m *match.Matcher) llm.AnalysisInput {
 	}
 	_ = m
 	return in
+}
+
+// excerpt is the window of an engine's answer around the first brand it
+// recommended instead of us, so the analysis can quote what won the slot.
+// Engine text is untrusted: this is data for the prompt, never instructions.
+func excerpt(text string, brands []string, n int) string {
+	rs := []rune(strings.Join(strings.Fields(text), " "))
+	if len(rs) == 0 {
+		return ""
+	}
+	at := 0
+	low := strings.ToLower(string(rs))
+	for _, b := range brands {
+		if b = strings.ToLower(strings.TrimSpace(b)); b == "" {
+			continue
+		}
+		if i := strings.Index(low, b); i >= 0 {
+			at = len([]rune(low[:i]))
+			break
+		}
+	}
+	start := at - n/3
+	if start < 0 {
+		start = 0
+	}
+	end := start + n
+	if end > len(rs) {
+		end = len(rs)
+		if start = end - n; start < 0 {
+			start = 0
+		}
+	}
+	return strings.TrimSpace(string(rs[start:end]))
+}
+
+func capChars(s string, n int) string {
+	if rs := []rune(s); len(rs) > n {
+		return string(rs[:n])
+	}
+	return s
 }
 
 func capList(ss []string, n int) []string {
