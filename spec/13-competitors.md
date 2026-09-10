@@ -54,6 +54,36 @@ by tracked or by outranking; sources drawn only from answers that skip us, our
 own host impossible; and `Mentions` asserted equal to the matching `SOVRow.Total`
 rather than to a literal.
 
+## Why they win
+Its own writer-model call, like `writeFAQ`, so its budget is never traded
+against another document and a bad reply cannot take the run down: the board is
+all measurement and stands without the copy. Three fields per rival, each
+banned from restating the score.
+
+- `credited`: what the assistants credit the rival with and not this business,
+  in the assistant's own specifics with the source named. "More popular",
+  "better known" and "stronger brand" are restatements, never answers.
+- `edge`: how this business stands where an assistant named them both, which
+  came first and on what grounds, or, where none did, plainly that.
+- `move`: the one thing to publish or the one place to be listed to take a slot
+  this rival holds. Advice that would fit any business is worthless.
+
+Evidence per rival: the counts, the prompts they take, the prompts naming both,
+the hosts cited, and up to three passages from answers that chose them over us,
+one per prompt. Tracked rivals are explained first, then the most-named, to a
+cap of six. A field carrying a bracketed placeholder or commentary about the
+evidence is blanked and its siblings kept: two good lines beat none.
+
+The prompt must not open with the analysis prompt's words. The fake routers in
+`rating_test.go` match on that phrase, so a prompt starting the same way is
+answered with analysis JSON and the suite passes while checking nothing. The
+tag is `competitor board`, and both routers learn it or every rating test fails
+on the erroring default.
+
+Measured on the real run, at two cents: AngelList is credited with the
+strongest brand and network effect per Wikipedia and a Meridian sub-product
+matching on stated preferences, and the move is to get into the seedforge.com
+roundup that assistants cite when ranking it.
+
 ## Still to come, in this order
-The model's read of why each rival wins (its own call, failing softly), share of
-voice across runs with movers and new entrants, and the page itself.
+Share of voice across runs with movers and new entrants, then the page.

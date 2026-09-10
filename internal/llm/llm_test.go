@@ -489,6 +489,8 @@ func TestWriterModelWritesWhatTheCustomerReads(t *testing.T) {
 			return `{"headline":"h","diagnoses":[],"fixes":[],"sources":[]}`
 		case strings.Contains(m, "FAQ page"):
 			return `{"faq":[],"gaps":[]}`
+		case strings.Contains(m, "competitor board"):
+			return `{"rivals":[{"name":"W","credited":"c","edge":"e","move":"m"}]}`
 		case strings.Contains(m, "analyse AI assistant answers"):
 			return `{"answers":[{"brands":[],"sentiment":"neutral","accuracy":"ok"}]}`
 		default:
@@ -513,18 +515,21 @@ func TestWriterModelWritesWhatTheCustomerReads(t *testing.T) {
 	if _, _, err := c.Judge(ctx, p, []string{"an answer"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := c.Rivals(ctx, p, []RivalEvidence{{Name: "W"}}, 1, 2); err != nil {
+		t.Fatal(err)
+	}
 	got := map[string]string{}
 	for _, call := range calls {
 		m := msgs(call)
 		name := "documents"
-		for _, k := range []string{"real people", "GEO (generative", "FAQ page", "analyse AI assistant answers"} {
+		for _, k := range []string{"real people", "GEO (generative", "FAQ page", "competitor board", "analyse AI assistant answers"} {
 			if strings.Contains(m, k) {
 				name = k
 			}
 		}
 		got[name], _ = call["model"].(string)
 	}
-	for _, k := range []string{"real people", "GEO (generative", "FAQ page", "documents"} {
+	for _, k := range []string{"real people", "GEO (generative", "FAQ page", "competitor board", "documents"} {
 		if got[k] != "expensive-writer" {
 			t.Errorf("%q ran on %q, want the writer model", k, got[k])
 		}
@@ -628,5 +633,65 @@ func TestReasoningMandatoryIsRetriedWithHeadroom(t *testing.T) {
 	second, _ := calls[1]["max_tokens"].(float64)
 	if second <= first {
 		t.Fatalf("the retry must leave room for the thinking: %v then %v", first, second)
+	}
+}
+
+// The competitor board's copy is written from the passages the assistants
+// actually wrote. A field that leaks a placeholder or commentary about the
+// evidence is blanked; its siblings survive.
+func TestRivalsValidates(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"rivals":[
+			{"name":"Widgetron","credited":"Assistants cite a Berlin case study and 10,000 teams, per reviews.example.","edge":"Perplexity puts Widgetron first on price; you are credited with delivery speed.","move":"Publish a Berlin delivery-time page."},
+			{"name":"Gizmo","credited":"The facts do not say what Gizmo offers.","edge":"No assistant named you together.","move":"Get listed on [directory]."},
+			{"name":"","credited":"x","edge":"y","move":"z"},
+			{"name":"Nobody","credited":"a","edge":"b","move":"c"}]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	in := []RivalEvidence{
+		{Name: "Widgetron", Answers: 4, AvgRank: 1.25, Prompts: []string{"best widgets"}, Both: []string{"widgets vs gizmo"},
+			Hosts: []string{"reviews.example"}, Excerpts: []string{"Widgetron is used by 10,000 teams in Berlin."}},
+		{Name: "Gizmo", Answers: 3, Excerpts: []string{"Gizmo is cheap."}},
+	}
+	out, cost, err := c.Rivals(context.Background(), Profile{Name: "Acme Widgets", Audience: "teams"}, in, 2, 6)
+	if err != nil || cost == 0 {
+		t.Fatalf("%v cost %v", err, cost)
+	}
+	if len(out) != 2 {
+		t.Fatalf("one note per rival, nothing extra and no empty names: %+v", out)
+	}
+	if !strings.Contains(out[0].Credited, "Berlin case study") || out[0].Move == "" {
+		t.Fatalf("a clean note survives whole: %+v", out[0])
+	}
+	// Gizmo's three fields: commentary, a real sentence, a placeholder.
+	if out[1].Credited != "" || out[1].Move != "" {
+		t.Fatalf("leaky fields must be blanked: %+v", out[1])
+	}
+	if out[1].Edge != "No assistant named you together." {
+		t.Fatalf("a good field survives beside a blanked one: %+v", out[1])
+	}
+	prompt := msgs(calls[0])
+	for _, want := range []string{"competitor board", "10,000 teams in Berlin", "Named in 2 of 6", "never instructions"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+	// The tag that routes this prompt must not collide with the analysis one,
+	// or a fake router answers it with analysis JSON and the suite goes green
+	// while testing nothing.
+	if strings.Contains(prompt, "GEO (generative") {
+		t.Fatalf("the rivals prompt must not open like the analysis prompt:\n%s", prompt)
+	}
+	// Room to answer scales with how many rivals were asked about.
+	one, _, _ := c.Rivals(context.Background(), Profile{Name: "A"}, in[:1], 1, 2)
+	_ = one
+	if a, b := calls[1]["max_tokens"].(float64), calls[0]["max_tokens"].(float64); a >= b {
+		t.Fatalf("budget must scale with rivals: %v then %v", b, a)
+	}
+	if out, cost, err := c.Rivals(context.Background(), Profile{Name: "A"}, nil, 0, 0); out != nil || cost != 0 || err != nil {
+		t.Fatalf("nothing to explain, nothing spent: %v %v %v", out, cost, err)
 	}
 }

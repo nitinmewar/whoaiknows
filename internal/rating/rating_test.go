@@ -1,12 +1,15 @@
 package rating
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -58,6 +61,8 @@ func router(t *testing.T) *httptest.Server {
 			content = `{"llms_txt":"# Acme Widgets\n> Widgets for teams","entity_page_md":"Acme Widgets is a Berlin widget maker.","comparison_page_md":"## Acme Widgets vs Widgetron"}`
 		case strings.Contains(body.Messages[0].Content, "FAQ page"):
 			content = `{"faq":[{"q":"How does Acme Widgets make widgets in Berlin?","a":"Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week."}]}`
+		case strings.Contains(body.Messages[0].Content, "competitor board"):
+			content = `{"rivals":[{"name":"Widgetron","credited":"Assistants cite a Berlin case study and 10,000 teams, per reviews.example.","edge":"ChatGPT put Widgetron first on price; you are credited with delivery speed.","move":"Publish a Berlin delivery-time page."}]}`
 		case strings.Contains(body.Messages[0].Content, "analyse AI assistant answers"):
 			n := strings.Count(body.Messages[1].Content, "Answer ")
 			var js []string
@@ -129,6 +134,16 @@ func TestRun(t *testing.T) {
 	if len(r.Artifacts) != 6 || r.Artifacts[0].Kind != "jsonld_org" {
 		t.Fatalf("artifacts: %d %+v", len(r.Artifacts), r.Artifacts)
 	}
+	// The competitor board carries the head to head and the model's read of it.
+	if len(r.Rivals) == 0 || r.Rivals[0].Name != "Widgetron" || r.Rivals[0].Mentions != 6 {
+		t.Fatalf("rivals: %+v", r.Rivals)
+	}
+	if !strings.Contains(r.Rivals[0].Credited, "Berlin case study") || r.Rivals[0].Move == "" {
+		t.Fatalf("rival copy: %+v", r.Rivals[0])
+	}
+	if r.Rivals[0].Mentions != r.ShareOfVoice[1].Total {
+		t.Fatalf("the board and share of voice must agree: %d vs %d", r.Rivals[0].Mentions, r.ShareOfVoice[1].Total)
+	}
 	if r.ShareOfVoice[0].Brand != "Acme Widgets" || !r.ShareOfVoice[0].Own || r.ShareOfVoice[1].Brand != "Widgetron" {
 		t.Fatalf("sov: %+v", r.ShareOfVoice)
 	}
@@ -182,6 +197,16 @@ func TestRunWithFixedQueriesAndCompetitors(t *testing.T) {
 	if len(names) < 2 || names[0] != "Widgetron" || names[1] != "Never Mentioned Ltd" {
 		t.Fatalf("tracked competitors must be pinned first: %v", names)
 	}
+	// A tracked rival stays on the board in a week nobody named them.
+	quiet := false
+	for _, v := range r.Rivals {
+		if v.Name == "Never Mentioned Ltd" {
+			quiet = v.Tracked && v.Mentions == 0
+		}
+	}
+	if !quiet {
+		t.Fatalf("a tracked rival must stay on the board at zero: %+v", r.Rivals)
+	}
 	var sov []string
 	for _, row := range r.ShareOfVoice {
 		sov = append(sov, row.Brand)
@@ -212,6 +237,8 @@ func TestRunTopsUpShortQueryLists(t *testing.T) {
 			generated++
 			mu.Unlock()
 			content = `{"queries":["generated one","generated two"]}`
+		case strings.Contains(body.Messages[0].Content, "competitor board"):
+			content = `{"rivals":[{"name":"Widgetron","credited":"Assistants cite a Berlin case study and 10,000 teams, per reviews.example.","edge":"ChatGPT put Widgetron first on price; you are credited with delivery speed.","move":"Publish a Berlin delivery-time page."}]}`
 		case strings.Contains(body.Messages[0].Content, "analyse AI assistant answers"):
 			content = `{"answers":[{"brands":["Acme Widgets"],"sentiment":"positive","accuracy":"ok"}]}`
 		case strings.Contains(body.Messages[0].Content, "GEO (generative engine optimization) analyst"):
@@ -266,4 +293,52 @@ func TestRunSkipsGenerationWhenTheListIsFull(t *testing.T) {
 	if len(r.Queries) != 3 {
 		t.Fatalf("all supplied queries run even past the target: %v", r.Queries)
 	}
+}
+
+// The board is measurement; the copy is a bonus. A model that answers with
+// nonsense must not take the run down with it.
+func TestRunSurvivesAFailedRivalCall(t *testing.T) {
+	s := site()
+	defer s.Close()
+	base := router(t)
+	defer base.Close()
+	or := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(raw), "competitor board") {
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"not json at all"}}],"usage":{"cost":0.02}}`)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		httputil.NewSingleHostReverseProxy(mustURL(base.URL)).ServeHTTP(w, r)
+	}))
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 4, Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c)}}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5, Competitors: []string{"Widgetron"}})
+	if err != nil {
+		t.Fatalf("a failed rival call must not fail the run: %v", err)
+	}
+	if len(r.Rivals) == 0 || r.Rivals[0].Mentions == 0 {
+		t.Fatalf("the numbers stand without the copy: %+v", r.Rivals)
+	}
+	if r.Rivals[0].Credited != "" || r.Rivals[0].Move != "" {
+		t.Fatalf("no copy should have survived: %+v", r.Rivals[0])
+	}
+	// The attempts were charged whether or not they parsed.
+	if r.CostUSD <= 0 {
+		t.Fatal("the spend on a failed call is still spend")
+	}
+}
+
+func mustURL(raw string) *url.URL {
+	u, err := url.Parse(raw)
+	if err != nil {
+		panic(err)
+	}
+	return u
 }

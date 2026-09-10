@@ -110,9 +110,9 @@ type Rival struct {
 	ByPrompt map[string]int // engines naming them, per query
 	AvgRank  float64        // mean position in the answer's brand list; 1 is first
 	Prompts  int            // queries at least one engine named them on
-	Steals   int            // of those, queries no engine named us on
-	Head     int            // queries where one answer named both of us
-	HeadWins int            // of those, queries where they were listed first
+	Takes    []string       // of those, the queries no engine named us on
+	Both     []string       // queries where one answer named both of us
+	HeadWins int            // of Both, queries where they were listed first
 	Sources  []RivalSource
 	Credited string // what assistants credit them with
 	Edge     string // how we stand where an assistant named us both
@@ -263,8 +263,14 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	var wg sync.WaitGroup
 	var analysis llm.Analysis
 	var arts llm.Artifacts
-	var aErr, wErr error
-	wg.Add(2)
+	var notes []llm.RivalNote
+	var rivalCost float64
+	var aErr, wErr, rErr error
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		notes, rivalCost, rErr = d.LLM.Rivals(ctx, r.Profile, rivalEvidence(r), r.Overall.Mentioned, r.Overall.Attempted)
+	}()
 	go func() {
 		defer wg.Done()
 		analysis, aErr = d.LLM.Analyze(ctx, r.Profile, analysisInput(r, m))
@@ -287,7 +293,14 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		arts, wErr = d.LLM.WriteArtifacts(ctx, r.Profile, pages, losingFirst(r.Queries, r.Diagnoses), comps, r.Profile.Facts)
 	}()
 	wg.Wait()
-	r.CostUSD += analysis.CostUSD + arts.CostUSD
+	// Every call is charged per attempt, so the spend is added whether or not
+	// the reply parsed.
+	r.CostUSD += analysis.CostUSD + arts.CostUSD + rivalCost
+	if rErr != nil {
+		log.Printf("rating %s: rivals: %v", domain, rErr)
+	} else {
+		applyRivalNotes(r, notes)
+	}
 	if aErr != nil {
 		log.Printf("rating %s: analysis: %v", domain, aErr)
 	} else {

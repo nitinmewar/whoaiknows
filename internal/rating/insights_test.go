@@ -341,12 +341,12 @@ func TestRivalsCountTheHeadToHead(t *testing.T) {
 	vs := rivals(r, nil)
 
 	w := rivalNamed(vs, "Widgetron")
-	if w.Mentions != 4 || w.Prompts != 2 || w.Steals != 0 {
+	if w.Mentions != 4 || w.Prompts != 2 || len(w.Takes) != 0 {
 		t.Fatalf("widgetron: %+v", w)
 	}
 	// Both "vs" answers name the two of us; only the one that lists Widgetron
 	// first is a win.
-	if w.Head != 2 || w.HeadWins != 1 {
+	if len(w.Both) != 2 || w.HeadWins != 1 {
 		t.Fatalf("head to head: %+v", w)
 	}
 	if w.ByEngine["chatgpt"] != 2 || w.ByEngine["gemini"] != 2 {
@@ -363,7 +363,7 @@ func TestRivalsCountTheHeadToHead(t *testing.T) {
 	// Gizmo takes "cheap widgets", which no engine names us on, and is never
 	// named in the same answer as us.
 	g := rivalNamed(vs, "Gizmo")
-	if g.Mentions != 3 || g.Steals != 1 || g.Head != 0 || g.HeadWins != 0 {
+	if g.Mentions != 3 || strings.Join(g.Takes, "|") != "cheap widgets" || len(g.Both) != 0 || g.HeadWins != 0 {
 		t.Fatalf("gizmo: %+v", g)
 	}
 
@@ -390,7 +390,7 @@ func TestRivalsNeverReadOurRankWhenWeAreAbsent(t *testing.T) {
 	r.Results[3].Brands = []string{"Widgetron", "Acme Widgets"}
 	r.ShareOfVoice = shareOfVoice(r, m, nil)
 	w := rivalNamed(rivals(r, nil), "Widgetron")
-	if w.Head != 2 || w.HeadWins != 1 {
+	if len(w.Both) != 2 || w.HeadWins != 1 {
 		t.Fatalf("an answer that does not name us is not a head to head: %+v", w)
 	}
 }
