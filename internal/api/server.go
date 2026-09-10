@@ -79,6 +79,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/site/fixes/done", s.authed(s.postFixDone))
 	mux.HandleFunc("DELETE /api/site/fixes/done/{key}", s.authed(s.deleteFixDone))
 	mux.HandleFunc("GET /api/site/runs/{id}/full", s.active(s.getRunReport))
+	// Export: the same data the pages show, as a file. Paid, like the pages.
+	mux.HandleFunc("GET /api/site/runs/{id}/results.csv", s.active(s.getResultsCSV))
+	mux.HandleFunc("GET /api/site/history.csv", s.active(s.getHistoryCSV))
 	mux.HandleFunc("POST /api/billing/checkout", s.authed(s.checkout))
 	mux.HandleFunc("POST /api/billing/portal", s.authed(s.portal))
 	mux.HandleFunc("POST /api/billing/webhook", s.billingWebhook)

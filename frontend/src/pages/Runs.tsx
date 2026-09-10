@@ -4,7 +4,7 @@ import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, Table
 import { useApp } from '../AppLayout'
 import { Card, MetricCell, Tag, tabular } from '../components/ui'
 import { NoSite } from './Lists'
-import { ApiError, band, getRuns, startRun, type Run } from '../api'
+import { ApiError, band, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
 
 const statusTone: Record<Run['status'], Tone> = { pending: 'blue', done: 'green', failed: 'red' }
@@ -57,9 +57,14 @@ export default function RunsPage() {
           </Typography>
         </Box>
         {paid && (
-          <Button variant="contained" onClick={runNow} disabled={busy || pending} sx={{ flex: 'none' }}>
-            {pending ? 'Run in progress' : busy ? 'Starting' : 'Run now'}
-          </Button>
+          <Stack direction="row" sx={{ gap: 1, flex: 'none' }}>
+            <Button component="a" href={historyCSVHref} download variant="outlined" sx={{ flex: 'none' }}>
+              History CSV
+            </Button>
+            <Button variant="contained" onClick={runNow} disabled={busy || pending} sx={{ flex: 'none' }}>
+              {pending ? 'Run in progress' : busy ? 'Starting' : 'Run now'}
+            </Button>
+          </Stack>
         )}
       </Stack>
       {err && <Alert severity="error">{err}</Alert>}
@@ -101,9 +106,16 @@ export default function RunsPage() {
                 </TableCell>
                 <TableCell align="right">
                   {r.status === 'done' && (
-                    <Button component={RouterLink} to={r.slug ? `/r/${r.slug}` : `/app/runs/${r.id}/report`} size="small" variant="text">
-                      {r.slug ? 'Open' : 'Report'}
-                    </Button>
+                    <Stack direction="row" sx={{ gap: 0.5, justifyContent: 'flex-end' }}>
+                      {paid && r.kind === 'weekly' && (
+                        <Button component="a" href={resultsCSVHref(r.id)} download size="small" variant="text" aria-label={`Download run ${r.id} as CSV`}>
+                          CSV
+                        </Button>
+                      )}
+                      <Button component={RouterLink} to={r.slug ? `/r/${r.slug}` : `/app/runs/${r.id}/report`} size="small" variant="text">
+                        {r.slug ? 'Open' : 'Report'}
+                      </Button>
+                    </Stack>
                   )}
                 </TableCell>
               </TableRow>

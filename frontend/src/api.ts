@@ -219,6 +219,11 @@ export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/a
 export const fullHref = (row: { kind: 'free' | 'weekly'; id?: number; slug?: string }) =>
   row.kind === 'weekly' ? `/app/runs/${row.id}/report` : `/r/${row.slug}/full`
 
+// CSV downloads are plain links, not fetches: the session cookie authenticates
+// them and the browser saves the file. An API token works on them too.
+export const resultsCSVHref = (runID: number) => `/api/site/runs/${runID}/results.csv`
+export const historyCSVHref = '/api/site/history.csv'
+
 export const getRating = (slug: string) => call<RatingRow>(`/api/r/${encodeURIComponent(slug)}`)
 export const getFullRating = (slug: string) => call<RatingRow>(`/api/r/${encodeURIComponent(slug)}/full`)
 

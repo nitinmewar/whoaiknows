@@ -222,6 +222,39 @@ func trendOf(result []byte) (int, map[string]int, bool) {
 	return r.Overall.Score, engines, true
 }
 
+// finished is one stored rating in the site's history: a tracked run, or the
+// free rating it was claimed from, with the JSON still undecoded so each
+// caller reads only the fields it prints.
+type finished struct {
+	ID     int64
+	Kind   string
+	At     time.Time
+	Result []byte
+}
+
+// history is every finished rating for the site, oldest first, starting with
+// the free rating it was claimed from. The trend chart and the CSV export
+// both walk it, so they can never disagree about which runs count.
+func (s *Server) history(ctx context.Context, site db.Site) ([]finished, error) {
+	runs, err := s.DB.Runs(ctx, site.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]finished, 0, len(runs)+1)
+	for _, x := range runs {
+		if x.Status == "done" && len(x.Result) > 0 {
+			out = append(out, finished{ID: x.ID, Kind: "weekly", At: x.CreatedAt, Result: x.Result})
+		}
+	}
+	if site.Slug != "" {
+		if fr, err := s.DB.Rating(ctx, site.Slug); err == nil && fr.Status == "done" && len(fr.Result) > 0 {
+			out = append(out, finished{ID: fr.ID, Kind: "free", At: fr.CreatedAt, Result: fr.Result})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	return out, nil
+}
+
 // getTrend is the chart: one point per finished run, oldest first, starting
 // with the free rating the site was claimed from.
 func (s *Server) getTrend(w http.ResponseWriter, r *http.Request, u db.User) {
@@ -231,28 +264,17 @@ func (s *Server) getTrend(w http.ResponseWriter, r *http.Request, u db.User) {
 	if !ok {
 		return
 	}
-	runs, err := s.DB.Runs(ctx, site.ID)
+	runs, err := s.history(ctx, site)
 	if err != nil {
 		log.Printf("trend: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
 		return
 	}
-	points := make([]trendPoint, 0, len(runs)+1)
+	points := make([]trendPoint, 0, len(runs))
 	for _, x := range runs {
-		if x.Status != "done" {
-			continue
-		}
 		if score, engines, ok := trendOf(x.Result); ok {
-			points = append(points, trendPoint{ID: x.ID, Kind: "weekly", At: x.CreatedAt, Score: score, Engines: engines})
+			points = append(points, trendPoint{ID: x.ID, Kind: x.Kind, At: x.At, Score: score, Engines: engines})
 		}
 	}
-	if site.Slug != "" {
-		if fr, err := s.DB.Rating(ctx, site.Slug); err == nil && fr.Status == "done" {
-			if score, engines, ok := trendOf(fr.Result); ok {
-				points = append(points, trendPoint{ID: fr.ID, Kind: "free", At: fr.CreatedAt, Score: score, Engines: engines})
-			}
-		}
-	}
-	sort.SliceStable(points, func(i, j int) bool { return points[i].At.Before(points[j].At) })
 	writeJSON(w, http.StatusOK, map[string]any{"runs": points})
 }
