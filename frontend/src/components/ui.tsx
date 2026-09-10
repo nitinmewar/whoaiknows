@@ -13,12 +13,12 @@ export function Card({ children, sx, ...rest }: React.ComponentProps<typeof Pape
   return <Paper {...rest} sx={{ p: 2, minWidth: 0, ...sx }}>{children}</Paper>
 }
 
-export function CardHead({ title, sub, action, tabs }: { title?: string; sub?: string; action?: ReactNode; tabs?: ReactNode }) {
+export function CardHead({ title, sub, action, tabs }: { title?: ReactNode; sub?: string; action?: ReactNode; tabs?: ReactNode }) {
   return (
     <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, mb: 1.5, flexWrap: 'wrap' }}>
       {tabs ?? (
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="h4" component="h2">{title}</Typography>
+          <Typography variant="h4" component="h2" sx={{ minWidth: 0 }}>{title}</Typography>
           {sub && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>{sub}</Typography>}
         </Box>
       )}

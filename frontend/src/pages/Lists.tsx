@@ -15,13 +15,20 @@ const same = (a: Item[], b: Item[]) => a.length === b.length && a.every((x, i) =
 
 // One editor for both lists. The whole list is sent on save and the stored
 // list comes back, so what is on screen after saving is what the server has.
-function ListEditor({ title, lead, max, maxLen, placeholder, noun, load, save }: {
+function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page', refresh, load, save }: {
   title: string
   lead: string
   max: number
   maxLen: number
   placeholder: string
   noun: string
+  // A section heading when the editor sits inside another page: two h1s on
+  // one page is wrong, and the type scale should say which is the subject.
+  level?: 'page' | 'section'
+  // Bumped by the page when it changes the list behind the editor's back.
+  // ponytail: a reload discards an unsaved draft in the add field; make the
+  // editor controlled if that ever bites.
+  refresh?: number
   load: () => Promise<Lists>
   save: (texts: string[]) => Promise<Lists>
 }) {
@@ -39,7 +46,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, load, save }:
       .then((l) => { if (!cancelled) { setItems(l.items); setSaved(l.items); setRetired(l.retired ?? []) } })
       .catch(() => { if (!cancelled) setErr(`Could not load your ${noun}s.`) })
     return () => { cancelled = true }
-  }, [load, noun])
+  }, [load, noun, refresh])
 
   if (err && !items) return <Alert severity="error">{err}</Alert>
   if (!items) return <Skeleton variant="rounded" height={360} />
@@ -80,7 +87,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, load, save }:
     <Stack sx={{ gap: 2, maxWidth: 760 }}>
       <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="h3" component="h1">{title}</Typography>
+          <Typography variant={level === 'page' ? 'h3' : 'h4'} component={level === 'page' ? 'h1' : 'h2'}>{title}</Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '62ch' }}>{lead}</Typography>
         </Box>
         <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', pt: 0.75, ...tabular }}>
@@ -188,17 +195,18 @@ export function QueriesPage() {
   )
 }
 
-export function CompetitorsPage() {
-  const { me } = useApp()
-  if (!me.site) return <NoSite />
+// The tracked list, for the Competitors page to render below the board.
+export function CompetitorList({ level, refresh }: { level?: 'page' | 'section'; refresh?: number }) {
   return (
     <ListEditor
-      title="Competitors"
-      lead="The brands you want to be measured against. Share of voice and rank are computed across this set."
+      title="Tracked competitors"
+      lead="The brands you want measured against you every run. A tracked rival stays on the board even in a week nobody named them."
       max={MAX_COMPETITORS}
       maxLen={80}
       placeholder="Competitor name"
       noun="competitor"
+      level={level}
+      refresh={refresh}
       load={loadCompetitors}
       save={saveCompetitors}
     />
