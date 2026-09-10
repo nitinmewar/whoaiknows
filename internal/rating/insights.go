@@ -2,7 +2,9 @@ package rating
 
 import (
 	"fmt"
+	"log"
 	"maps"
+	"math"
 	"net/url"
 	"sort"
 	"strings"
@@ -522,10 +524,16 @@ func rivalOf(r *Rating, row SOVRow, key string, merged map[string]int, tracked b
 			}
 		}
 	}
-	v.Prompts, v.Head, v.HeadWins = len(named), len(head), len(wins)
-	for q := range named {
-		if !ours[q] {
-			v.Steals++
+	// The prompt names, not just how many: the page shows them and the model
+	// is asked about them. Query order, so the lists read the way the tracked
+	// list does.
+	v.Prompts, v.HeadWins = len(named), len(wins)
+	for _, q := range r.Queries {
+		if named[q] && !ours[q] {
+			v.Takes = append(v.Takes, q)
+		}
+		if head[q] {
+			v.Both = append(v.Both, q)
 		}
 	}
 	if answers > 0 {
@@ -547,6 +555,94 @@ func rivalIndex(brands []string, key string, merged map[string]int) int {
 		}
 	}
 	return -1
+}
+
+const (
+	// maxRivalNotes bounds what the model is asked to explain: the rivals the
+	// customer chose, then the ones the engines name most.
+	maxRivalNotes = 6
+	// maxRivalExcerpts is how many passages per rival the model reads. Three
+	// is enough to see a pattern and short of a prompt nobody can afford.
+	maxRivalExcerpts = 3
+)
+
+// rivalEvidence is what the model reads to explain the board. Tracked rivals
+// come first: the customer chose them, so they are explained even in a week
+// the engines barely named them.
+func rivalEvidence(r *Rating) []llm.RivalEvidence {
+	merged := map[string]int{}
+	for _, c := range r.Competitors {
+		merged[c.Name] = c.Mentions
+	}
+	var pick []Rival
+	for _, v := range r.Rivals {
+		if v.Tracked && len(pick) < maxRivalNotes {
+			pick = append(pick, v)
+		}
+	}
+	for _, v := range r.Rivals {
+		if !v.Tracked && len(pick) < maxRivalNotes {
+			pick = append(pick, v)
+		}
+	}
+	out := make([]llm.RivalEvidence, 0, len(pick))
+	for _, v := range pick {
+		e := llm.RivalEvidence{
+			Name: v.Name, Answers: v.Mentions, AvgRank: math.Round(v.AvgRank*100) / 100,
+			Prompts: capList(v.Takes, 5), Both: capList(v.Both, 5),
+		}
+		for _, s := range v.Sources {
+			e.Hosts = append(e.Hosts, s.Host)
+		}
+		key, seen := brandKey(v.Name), map[string]bool{}
+		for i, res := range r.Results {
+			// The passages worth reading are the ones where they were chosen
+			// and we were not, one per prompt so three excerpts are three
+			// different questions.
+			if res.Missing || res.Mentioned || seen[res.Query] || len(e.Excerpts) >= maxRivalExcerpts {
+				continue
+			}
+			if rivalIndex(res.Brands, key, merged) < 0 {
+				continue
+			}
+			if x := excerpt(r.Answers[i].Text, []string{v.Name}, 700); x != "" {
+				seen[res.Query] = true
+				e.Excerpts = append(e.Excerpts, x)
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// applyRivalNotes merges the model's copy onto the board, keyed the way every
+// other brand lookup here is keyed. A note for a brand that is not on the
+// board is dropped rather than guessed at.
+func applyRivalNotes(r *Rating, notes []llm.RivalNote) {
+	merged := map[string]int{}
+	for _, c := range r.Competitors {
+		merged[c.Name] = c.Mentions
+	}
+	byKey := map[string]*Rival{}
+	for i := range r.Rivals {
+		byKey[brandKey(r.Rivals[i].Name)] = &r.Rivals[i]
+	}
+	for _, n := range notes {
+		v := byKey[brandKey(canonicalBrand(n.Name, merged))]
+		if v == nil {
+			log.Printf("rivals: no board row for %q", capChars(n.Name, 60))
+			continue
+		}
+		if n.Credited != "" {
+			v.Credited = n.Credited
+		}
+		if n.Edge != "" {
+			v.Edge = n.Edge
+		}
+		if n.Move != "" {
+			v.Move = n.Move
+		}
+	}
 }
 
 func claims(r *Rating) []ClaimRow {
