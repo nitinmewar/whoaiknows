@@ -89,6 +89,36 @@ type Source struct {
 	Action string
 }
 
+// RivalSource is a page the engines read when they chose a rival over us.
+type RivalSource struct {
+	Host  string
+	URL   string // one page actually cited on that host
+	Count int
+}
+
+// Rival is one competitor's board row: how often the engines name them, where
+// they take a prompt we are absent from, where an assistant listed us both and
+// who came first, the pages that drove it, and the writer model's read of why.
+// Built from ShareOfVoice, so Mentions and ByEngine agree with that table by
+// construction. The copy fields are empty when the model call failed or the
+// rival fell outside maxRivalNotes.
+type Rival struct {
+	Name     string         // canonical display name, as in ShareOfVoice
+	Tracked  bool           // on the customer's list at run time
+	Mentions int            // answers naming them
+	ByEngine map[string]int // answers naming them, per engine
+	ByPrompt map[string]int // engines naming them, per query
+	AvgRank  float64        // mean position in the answer's brand list; 1 is first
+	Prompts  int            // queries at least one engine named them on
+	Steals   int            // of those, queries no engine named us on
+	Head     int            // queries where one answer named both of us
+	HeadWins int            // of those, queries where they were listed first
+	Sources  []RivalSource
+	Credited string // what assistants credit them with
+	Edge     string // how we stand where an assistant named us both
+	Move     string // the one thing to publish to take a slot
+}
+
 type Rating struct {
 	Domain        string
 	Profile       llm.Profile
@@ -105,6 +135,7 @@ type Rating struct {
 	Artifacts     []Artifact
 	Claims        []ClaimRow
 	ShareOfVoice  []SOVRow
+	Rivals        []Rival
 	Signals       score.Signals
 	Detail        crawl.SignalDetail
 	BlockedAIBots []string
@@ -221,6 +252,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	r.Fixes = fixCandidates(r, m)
 	r.Diagnoses = diagnoses(r, m)
 	r.ShareOfVoice = shareOfVoice(r, m, o.Competitors)
+	r.Rivals = rivals(r, o.Competitors)
 	r.Claims = claims(r)
 	r.Headline = fallbackHeadline(r)
 	prog.Stage = "analyze"

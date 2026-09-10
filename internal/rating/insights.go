@@ -2,6 +2,7 @@ package rating
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"sort"
 	"strings"
@@ -433,6 +434,119 @@ func shareOfVoice(r *Rating, m *match.Matcher, tracked []string) []SOVRow {
 		out = append(out, *row)
 	}
 	return out
+}
+
+// maxRivalSources is how many pages we show behind one rival: enough to act
+// on, short of a list nobody reads.
+const maxRivalSources = 3
+
+// rivals is the competitor board: the rivals the customer tracks, plus anyone
+// the engines name more often than them. It is built from ShareOfVoice so the
+// two never disagree, and every count comes from the same Results the score
+// does. See spec/13-competitors.md.
+func rivals(r *Rating, tracked []string) []Rival {
+	trackedKey := map[string]bool{}
+	for _, t := range tracked {
+		if k := brandKey(t); k != "" {
+			trackedKey[k] = true
+		}
+	}
+	merged := map[string]int{}
+	for _, c := range r.Competitors {
+		merged[c.Name] = c.Mentions
+	}
+	ownTotal := 0
+	for _, row := range r.ShareOfVoice {
+		if row.Own {
+			ownTotal = row.Total
+		}
+	}
+	var out []Rival
+	for _, row := range r.ShareOfVoice {
+		k := brandKey(row.Brand)
+		// The own row is never a rival, and a brand nobody chose to track and
+		// that we outrank is not news.
+		if row.Own || k == "" || !trackedKey[k] && row.Total <= ownTotal {
+			continue
+		}
+		out = append(out, rivalOf(r, row, k, merged, trackedKey[k]))
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Mentions > out[j].Mentions || out[i].Mentions == out[j].Mentions && out[i].Name < out[j].Name
+	})
+	return out
+}
+
+func rivalOf(r *Rating, row SOVRow, key string, merged map[string]int, tracked bool) Rival {
+	v := Rival{Name: row.Brand, Tracked: tracked, Mentions: row.Total, ByEngine: maps.Clone(row.ByEngine), ByPrompt: map[string]int{}}
+	if v.ByEngine == nil {
+		v.ByEngine = map[string]int{}
+	}
+	hosts, pages := newCounter(), map[string]string{}
+	named, ours, head, wins := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	answers, ranks := 0, 0
+	for i, res := range r.Results {
+		if res.Missing {
+			continue
+		}
+		if res.Mentioned {
+			ours[res.Query] = true
+		}
+		// A judge failure leaves Brands nil, so that answer counts for nobody
+		// and falls out of the head to head on its own.
+		j := rivalIndex(res.Brands, key, merged)
+		if j < 0 {
+			continue
+		}
+		named[res.Query] = true
+		v.ByPrompt[res.Query]++
+		answers++
+		ranks += j + 1
+		if res.Mentioned {
+			// Who came first exists only inside one answer, and Position is
+			// zero unless this answer named us, so it is read only here.
+			head[res.Query] = true
+			if j < res.Position-1 {
+				wins[res.Query] = true
+			}
+			continue
+		}
+		for _, u := range r.Answers[i].CitedURLs {
+			h := host(u)
+			if h == "" {
+				continue
+			}
+			hosts.add(h)
+			if _, ok := pages[h]; !ok && len(u) <= 300 && (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) {
+				pages[h] = u
+			}
+		}
+	}
+	v.Prompts, v.Head, v.HeadWins = len(named), len(head), len(wins)
+	for q := range named {
+		if !ours[q] {
+			v.Steals++
+		}
+	}
+	if answers > 0 {
+		v.AvgRank = float64(ranks) / float64(answers)
+	}
+	for _, h := range hosts.top(maxRivalSources) {
+		v.Sources = append(v.Sources, RivalSource{Host: h, URL: pages[h], Count: hosts.n[h]})
+	}
+	return v
+}
+
+// rivalIndex is where a rival sits in one answer's brand list, or -1. The fold
+// is canonicalBrand's, so "Widgetron Analytics" resolves to Widgetron exactly
+// as the share-of-voice table resolves it.
+func rivalIndex(brands []string, key string, merged map[string]int) int {
+	for i, b := range brands {
+		if brandKey(canonicalBrand(b, merged)) == key {
+			return i
+		}
+	}
+	return -1
 }
 
 func claims(r *Rating) []ClaimRow {

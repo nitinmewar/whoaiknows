@@ -322,3 +322,129 @@ func TestSourcesCarryTheCitedPages(t *testing.T) {
 		t.Fatalf("our own pages are sources too: %+v", own)
 	}
 }
+
+// rivalNamed returns the rival with that name, or the zero Rival.
+func rivalNamed(vs []Rival, name string) Rival {
+	for _, v := range vs {
+		if v.Name == name {
+			return v
+		}
+	}
+	return Rival{}
+}
+
+// The board is the head to head: how often each rival is named, where they
+// take a prompt we are absent from, and where an assistant listed us both.
+func TestRivalsCountTheHeadToHead(t *testing.T) {
+	r, m := fixture()
+	r.ShareOfVoice = shareOfVoice(r, m, nil)
+	vs := rivals(r, nil)
+
+	w := rivalNamed(vs, "Widgetron")
+	if w.Mentions != 4 || w.Prompts != 2 || w.Steals != 0 {
+		t.Fatalf("widgetron: %+v", w)
+	}
+	// Both "vs" answers name the two of us; only the one that lists Widgetron
+	// first is a win.
+	if w.Head != 2 || w.HeadWins != 1 {
+		t.Fatalf("head to head: %+v", w)
+	}
+	if w.ByEngine["chatgpt"] != 2 || w.ByEngine["gemini"] != 2 {
+		t.Fatalf("by engine: %+v", w.ByEngine)
+	}
+	if w.ByPrompt["best widgets for teams"] != 2 || w.ByPrompt["cheap widgets"] != 0 {
+		t.Fatalf("by prompt: %+v", w.ByPrompt)
+	}
+	// Listed second once and first three times.
+	if w.AvgRank != 1.25 {
+		t.Fatalf("average rank: %v", w.AvgRank)
+	}
+
+	// Gizmo takes "cheap widgets", which no engine names us on, and is never
+	// named in the same answer as us.
+	g := rivalNamed(vs, "Gizmo")
+	if g.Mentions != 3 || g.Steals != 1 || g.Head != 0 || g.HeadWins != 0 {
+		t.Fatalf("gizmo: %+v", g)
+	}
+
+	// The board and the share-of-voice table must never disagree.
+	for _, v := range vs {
+		for _, row := range r.ShareOfVoice {
+			if row.Brand == v.Name && row.Total != v.Mentions {
+				t.Fatalf("%s: board says %d, share of voice says %d", v.Name, v.Mentions, row.Total)
+			}
+		}
+		if v.Name == r.Profile.Name {
+			t.Fatal("we are not our own rival")
+		}
+	}
+}
+
+// Position is zero when no engine named us, so it is only ever read on an
+// answer that did. Reading it anyway credits a rival with first place on
+// every answer we are absent from.
+func TestRivalsNeverReadOurRankWhenWeAreAbsent(t *testing.T) {
+	r, m := fixture()
+	// A losing answer that happens to list us after the winner: still a loss,
+	// because the matcher says we were not named.
+	r.Results[3].Brands = []string{"Widgetron", "Acme Widgets"}
+	r.ShareOfVoice = shareOfVoice(r, m, nil)
+	w := rivalNamed(rivals(r, nil), "Widgetron")
+	if w.Head != 2 || w.HeadWins != 1 {
+		t.Fatalf("an answer that does not name us is not a head to head: %+v", w)
+	}
+}
+
+// A rival earns the board by being tracked or by beating us, and a tracked
+// rival stays on it in a week nobody named them.
+func TestRivalsQualifyByTrackedOrOutranking(t *testing.T) {
+	r, m := fixture()
+	tracked := []string{"Never Mentioned Ltd"}
+	r.ShareOfVoice = shareOfVoice(r, m, tracked)
+	vs := rivals(r, tracked)
+
+	quiet := rivalNamed(vs, "Never Mentioned Ltd")
+	if !quiet.Tracked || quiet.Mentions != 0 || quiet.ByEngine == nil {
+		t.Fatalf("a tracked rival stays listed at zero: %+v", quiet)
+	}
+	if w := rivalNamed(vs, "Widgetron"); w.Tracked {
+		t.Fatalf("untracked rivals are not marked tracked: %+v", w)
+	}
+	// Ordered by how often they are named.
+	if len(vs) < 2 || vs[0].Name != "Widgetron" || vs[1].Name != "Gizmo" {
+		t.Fatalf("order: %+v", vs)
+	}
+	// Nobody named less often than us earns a place unless tracked.
+	r2, m2 := fixture()
+	r2.Results[2].Mentioned, r2.Results[3].Mentioned, r2.Results[5].Mentioned = true, true, true
+	r2.ShareOfVoice = shareOfVoice(r2, m2, nil)
+	if g := rivalNamed(rivals(r2, nil), "Gizmo"); g.Name != "" {
+		t.Fatalf("a brand named less often than us is not a rival: %+v", g)
+	}
+}
+
+// The pages that drive a rival are the ones cited when they won and we were
+// not there. Our own pages cannot appear: citing us makes us named.
+func TestRivalSourcesComeFromTheAnswersThatSkipUs(t *testing.T) {
+	r, m := fixture()
+	r.ShareOfVoice = shareOfVoice(r, m, nil)
+	w := rivalNamed(rivals(r, nil), "Widgetron")
+	if len(w.Sources) == 0 || len(w.Sources) > maxRivalSources {
+		t.Fatalf("sources: %+v", w.Sources)
+	}
+	if w.Sources[0].Host != "reviews.example" || w.Sources[0].Count != 2 {
+		t.Fatalf("most cited first: %+v", w.Sources[0])
+	}
+	for _, s := range w.Sources {
+		if s.Host == "acme.com" {
+			t.Fatal("our own host cannot drive a rival")
+		}
+		if s.URL != "" && !strings.HasPrefix(s.URL, "https://") && !strings.HasPrefix(s.URL, "http://") {
+			t.Fatalf("only http(s) pages are kept: %q", s.URL)
+		}
+	}
+	// The rival's own site stays: that the engines read it is the evidence.
+	if s := w.Sources[len(w.Sources)-1]; s.Host != "widgetron.com" && s.Host != "reddit.com" {
+		t.Fatalf("unexpected host: %+v", s)
+	}
+}
