@@ -1,6 +1,6 @@
 import type { Tone } from './theme'
 
-// Example data for the Overview dashboard. The weekly-tracking API does not
+// Example data for the Overview dashboard. The tracking API does not
 // exist yet, so the page renders this behind an unmissable "example data"
 // banner rather than inventing numbers about the customer's own site. It
 // continues the Halden Bikes story used by the landing page sample, so the

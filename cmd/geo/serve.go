@@ -86,8 +86,10 @@ func worker(ctx context.Context, d *db.DB, deps rating.Deps, mailer *mail.Mailer
 }
 
 func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer *mail.Mailer, baseURL string) {
+	// The job kind is a value already stored in the jobs table; runs became
+	// daily without a migration to rename it.
 	if job.Kind == "weekly_run" {
-		runWeekly(ctx, d, deps, job, mailer, baseURL)
+		runTracked(ctx, d, deps, job, mailer, baseURL)
 		return
 	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
@@ -156,10 +158,10 @@ func runMaxUSD() float64 {
 	return 15
 }
 
-// runWeekly is a tracked run: the free-rating pipeline on the site's own
+// runTracked is a tracked run: the free-rating pipeline on the site's own
 // queries and competitors, under a cost cap, with the plan re-checked before
 // a cent is spent. The run row was created when the job was queued.
-func runWeekly(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer *mail.Mailer, baseURL string) {
+func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer *mail.Mailer, baseURL string) {
 	runID, siteID := job.Payload.RunID, job.Payload.SiteID
 	jctx, cancel := context.WithTimeout(ctx, 25*time.Minute)
 	defer cancel()
@@ -247,8 +249,12 @@ func runWeekly(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mai
 	log.Printf("run %d %s: score %d in %s, $%.3f", runID, site.Domain, r.Overall.Score, r.Duration.Round(time.Second), r.CostUSD)
 	d.FinishJob(ctx, job.ID, nil)
 
-	// The weekly report is the one message a customer gets from us. A mail
+	// The report is the one message a customer gets from us, and runs are
+	// daily, so it goes on Mondays and on any day something changed. A mail
 	// failure is logged, never retried into a second run.
+	if !report.Due(r, prev, time.Now()) {
+		return
+	}
 	subject, body := report.Weekly(r, prev, baseURL+"/app")
 	if err := mailer.Send(ctx, user.Email, subject, body); err != nil {
 		log.Printf("run %d: report mail: %v", runID, err)

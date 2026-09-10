@@ -1,4 +1,4 @@
-// Package report composes the weekly email. It is the one message a customer
+// Package report composes the customer's email. It is the one message a customer
 // gets from us, so it says the score, the move, the movers and the work, in
 // plain text, and stops.
 package report
@@ -6,6 +6,7 @@ package report
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"geo/internal/rating"
 )
@@ -79,6 +80,13 @@ func alerts(now, prev *rating.Rating) []string {
 		out = append(out, fmt.Sprintf("You lost prompts you used to win: %s.", strings.Join(lost, "; ")))
 	}
 	return out
+}
+
+// Due says whether a finished run earns an email. Runs are daily; mail is
+// not, or it becomes noise nobody opens. Monday carries the summary whatever
+// happened; any other day mails only when an alert fired.
+func Due(now, prev *rating.Rating, at time.Time) bool {
+	return at.Weekday() == time.Monday || len(alerts(now, prev)) > 0
 }
 
 // Weekly returns the subject and plain-text body for a finished run. prev is

@@ -53,7 +53,7 @@ export default function RunsPage() {
         <Box>
           <Typography variant="h3" component="h1">Runs</Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '64ch' }}>
-            Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1. Weekly runs happen on their own; this starts one now.
+            Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1. Tracked runs happen daily on their own; this starts one now.
           </Typography>
         </Box>
         {paid && (
@@ -66,7 +66,7 @@ export default function RunsPage() {
 
       {!paid && weekly === 0 && (
         <Alert severity="info" action={<Button component={RouterLink} to="/app/billing" size="small" variant="contained" sx={{ flex: 'none' }}>Start the plan</Button>}>
-          Weekly runs start with a plan. Each one re-asks every engine every tracked query and adds a point to your trend.
+          Daily runs start with a plan. Each one re-asks every engine every tracked query and adds a point to your trend.
         </Alert>
       )}
 
@@ -87,7 +87,7 @@ export default function RunsPage() {
               <TableRow key={`${r.kind}-${r.id}`}>
                 <TableCell sx={{ color: 'text.disabled', ...tabular }}>{runs.length - i}</TableCell>
                 <TableCell sx={tabular}>{when(r.created_at)}</TableCell>
-                <TableCell><Tag tone={r.kind === 'free' ? 'grey' : 'violet'}>{r.kind === 'free' ? 'Free rating' : 'Weekly'}</Tag></TableCell>
+                <TableCell><Tag tone={r.kind === 'free' ? 'grey' : 'violet'}>{r.kind === 'free' ? 'Free rating' : 'Tracked'}</Tag></TableCell>
                 <TableCell>
                   <Stack sx={{ alignItems: 'flex-start', gap: 0.25 }}>
                     <Tag tone={statusTone[r.status]}>{statusLabel[r.status]}</Tag>

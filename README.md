@@ -73,8 +73,8 @@ docker run -p 8080:8080 -e DATABASE_URL=... -e OPENROUTER_API_KEY=... geo
 from this repo. The web service reads `railway.json` (Dockerfile build,
 `/healthz` healthcheck, one replica: the in-process worker must not be
 doubled). The scheduler service reads `railway.cron.json` (set its config
-path in the service settings): the same image, run as `geo enqueue-weekly`
-every Monday at 06:00 UTC, which queues one tracked run per active site. Set
+path in the service settings): the same image, run as `geo enqueue` every
+day at 06:00 UTC, which queues one tracked run per active site. Set
 the variables below on both, and add `whoaiknows.com` and `www` as custom
 domains on the web service.
 

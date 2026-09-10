@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Box, Stack, Typography } from '@mui/material'
 import { useReducedMotion } from 'motion/react'
 import { easeCss, seriesColor, shadow, useTokens } from '../theme'
@@ -35,6 +35,16 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
   const x = (i: number) => PAD.l + (i * (W - PAD.l - PAD.r)) / (n - 1)
   const y = (v: number) => PAD.t + ((max - v) * (H - PAD.t - PAD.b)) / max
   const ticks = [max * 0.25, max * 0.5, max * 0.75, max]
+  // A month of daily runs is thirty labels in 600px, which collide into a
+  // grey smear. Draw at most eight, evenly spaced, first and last always.
+  const shown = useMemo(() => {
+    const keep = new Set<number>()
+    const step = Math.max(1, Math.ceil((labels.length - 1) / 7))
+    for (let i = 0; i < labels.length; i += step) keep.add(i)
+    keep.add(labels.length - 1)
+    return keep
+  }, [labels.length])
+
   const own = lines.find((l) => l.own)
 
   const path = (values: (number | null)[]) =>
@@ -72,7 +82,7 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
           </g>
         ))}
         {labels.map((l, i) => (
-          <text key={l + i} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill={t.faint}>{l}</text>
+          shown.has(i) && <text key={l + i} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill={t.faint}>{l}</text>
         ))}
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={H - PAD.b} stroke={t.borderStrong} strokeWidth="1" />}
         <defs>

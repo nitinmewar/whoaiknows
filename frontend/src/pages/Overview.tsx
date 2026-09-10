@@ -405,7 +405,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
               ))}
             </Box>
           ) : (
-            <Typography color="text.secondary">Nothing obvious to fix. Track weekly to keep it that way.</Typography>
+            <Typography color="text.secondary">Nothing obvious to fix. Track it daily to keep it that way.</Typography>
           )}
         </Card>
       </Box>
