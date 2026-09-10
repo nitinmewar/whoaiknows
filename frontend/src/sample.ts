@@ -60,6 +60,7 @@ export const sample: Rating = {
   Artifacts: null,
   Claims: null,
   ShareOfVoice: null,
+  Rivals: null,
   Signals: { JSONLD: true, LLMsTxt: false, EntityPage: true, AICrawlersAllowed: true, ServerRendered: true, Definition: false, QuestionHeadings: false, CitableBlock: false },
   Detail: { Words: 640, QuestionHeading: '', CitableWords: 0 },
   BlockedAIBots: null,
