@@ -83,6 +83,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/runs/{id}/results.csv", s.active(s.getResultsCSV))
 	mux.HandleFunc("GET /api/site/history.csv", s.active(s.getHistoryCSV))
 	// One read-only API token per account, so the data can leave the app.
+	mux.HandleFunc("PUT /api/site/market", s.authed(s.setMarket))
 	mux.HandleFunc("POST /api/token", s.authed(s.createAPIToken))
 	mux.HandleFunc("DELETE /api/token", s.authed(s.deleteAPIToken))
 	mux.HandleFunc("POST /api/billing/checkout", s.authed(s.checkout))

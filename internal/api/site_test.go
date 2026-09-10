@@ -158,3 +158,62 @@ func mustUser(t *testing.T, s *Server, email string) db.User {
 	}
 	return u
 }
+
+// The market decides which country's answers a run measures, so it is stored
+// exactly as ISO writes it and anything else is refused by field.
+func TestMarketIsValidatedAndVisibleOnTheAccount(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+
+	if _, out := c.get("/api/me"); out["site"].(map[string]any)["country"] != "" {
+		t.Fatalf("a new site has no market: %v", out["site"])
+	}
+	for _, bad := range []struct {
+		body  map[string]string
+		field string
+	}{
+		{map[string]string{"country": "usa", "language": "en"}, "country"},
+		{map[string]string{"country": "in", "language": "hi"}, "country"},
+		{map[string]string{"country": "IN", "language": "HI"}, "language"},
+		{map[string]string{"country": "IN", "language": "hindi"}, "language"},
+		{map[string]string{"country": "I1", "language": ""}, "country"},
+	} {
+		st, out := c.put("/api/site/market", bad.body, true)
+		if st != 422 || out["field"] != bad.field {
+			t.Fatalf("%v must be refused naming %q: %d %v", bad.body, bad.field, st, out)
+		}
+	}
+	// A language without a country is a market with nowhere to be.
+	if st, out := c.put("/api/site/market", map[string]string{"country": "", "language": "hi"}, true); st != 422 || out["field"] != "country" {
+		t.Fatalf("a language needs a country: %d %v", st, out)
+	}
+
+	if st, _ := c.put("/api/site/market", map[string]string{"country": "IN", "language": "hi"}, true); st != 200 {
+		t.Fatalf("set: %d", st)
+	}
+	_, out := c.get("/api/me")
+	site := out["site"].(map[string]any)
+	if site["country"] != "IN" || site["language"] != "hi" {
+		t.Fatalf("the account shows the market: %v", site)
+	}
+	// Clearing it goes back to the default, and a country alone is allowed:
+	// ask where they are, let the engine pick the language.
+	if st, _ := c.put("/api/site/market", map[string]string{"country": "DE", "language": ""}, true); st != 200 {
+		t.Fatalf("country only: %d", st)
+	}
+	if st, _ := c.put("/api/site/market", map[string]string{}, true); st != 200 {
+		t.Fatalf("clear: %d", st)
+	}
+	if _, out := c.get("/api/me"); out["site"].(map[string]any)["country"] != "" {
+		t.Fatalf("cleared: %v", out["site"])
+	}
+
+	// Someone else's session cannot move the market, and CSRF still guards it.
+	if st, _ := c.put("/api/site/market", map[string]string{"country": "IN"}, false); st != 403 {
+		t.Fatalf("csrf: %d", st)
+	}
+	if st, _ := newClient(t, srv).put("/api/site/market", map[string]string{"country": "IN"}, true); st != 401 {
+		t.Fatalf("anonymous: %d", st)
+	}
+}

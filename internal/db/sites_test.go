@@ -122,3 +122,52 @@ func TestQueryAndCompetitorEditing(t *testing.T) {
 		t.Fatalf("queries outlived the site: %+v", qs)
 	}
 }
+
+// The market is a site setting, empty by default, and every way of reading a
+// site carries it: the dashboard reads one, the scheduler reads them all.
+func TestSiteMarketRoundTripsEverywhereASiteIsRead(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, err := d.CreateUser(ctx, "market@b.co", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := d.CreateSite(ctx, u.ID, "acme.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if site.Country != "" || site.Language != "" {
+		t.Fatalf("a new site has no market: %+v", site)
+	}
+	if err := d.SetMarket(ctx, site.ID, "IN", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.SiteByUser(ctx, u.ID)
+	if err != nil || got.Country != "IN" || got.Language != "hi" {
+		t.Fatalf("SiteByUser: %+v %v", got, err)
+	}
+	if got, err := d.SiteByID(ctx, site.ID); err != nil || got.Country != "IN" {
+		t.Fatalf("SiteByID: %+v %v", got, err)
+	}
+
+	// The scheduler builds its runs from ActiveSites, so a market that does
+	// not survive that read is a market that never reaches an engine.
+	d.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID)
+	sites, err := d.ActiveSites(ctx)
+	if err != nil || len(sites) == 0 {
+		t.Fatalf("active sites: %v %v", sites, err)
+	}
+	for _, s := range sites {
+		if s.ID == site.ID && (s.Country != "IN" || s.Language != "hi") {
+			t.Fatalf("ActiveSites drops the market: %+v", s)
+		}
+	}
+
+	// Clearing it goes back to the default rather than storing a null.
+	if err := d.SetMarket(ctx, site.ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.SiteByUser(ctx, u.ID); got.Country != "" || got.Language != "" {
+		t.Fatalf("cleared: %+v", got)
+	}
+}

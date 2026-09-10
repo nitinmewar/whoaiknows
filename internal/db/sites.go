@@ -15,6 +15,30 @@ type Site struct {
 	UserID int64
 	Domain string
 	Slug   string // the free rating it was claimed from; empty for a bare site
+	// The market tracked runs ask in: ISO 3166-1 alpha-2 and ISO 639-1, both
+	// empty for US English. See spec/14.
+	Country  string
+	Language string
+}
+
+// siteCols and scanSite are shared by every site read, so a column added here
+// cannot reach one caller and not another.
+const siteCols = `s.id, s.user_id, s.domain, COALESCE(f.slug, ''), s.country, s.language`
+
+func scanSite(row pgx.Row) (Site, error) {
+	var s Site
+	err := row.Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug, &s.Country, &s.Language)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrNotFound
+	}
+	return s, err
+}
+
+// SetMarket stores the country and language tracked runs ask in. Empty means
+// the engine's own default, so clearing is storing empty, not null.
+func (d *DB) SetMarket(ctx context.Context, siteID int64, country, language string) error {
+	_, err := d.Exec(ctx, `UPDATE sites SET country = $2, language = $3 WHERE id = $1`, siteID, country, language)
+	return err
 }
 
 type Query struct {
@@ -43,29 +67,17 @@ const (
 )
 
 func (d *DB) SiteByUser(ctx context.Context, userID int64) (Site, error) {
-	var s Site
-	err := d.QueryRow(ctx, `
-		SELECT s.id, s.user_id, s.domain, COALESCE(f.slug, '')
+	return scanSite(d.QueryRow(ctx, `
+		SELECT `+siteCols+`
 		FROM sites s LEFT JOIN free_ratings f ON f.id = s.free_rating_id
-		WHERE s.user_id = $1`, userID).
-		Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return s, ErrNotFound
-	}
-	return s, err
+		WHERE s.user_id = $1`, userID))
 }
 
 func (d *DB) SiteByID(ctx context.Context, id int64) (Site, error) {
-	var s Site
-	err := d.QueryRow(ctx, `
-		SELECT s.id, s.user_id, s.domain, COALESCE(f.slug, '')
+	return scanSite(d.QueryRow(ctx, `
+		SELECT `+siteCols+`
 		FROM sites s LEFT JOIN free_ratings f ON f.id = s.free_rating_id
-		WHERE s.id = $1`, id).
-		Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return s, ErrNotFound
-	}
-	return s, err
+		WHERE s.id = $1`, id))
 }
 
 // CreateSite starts tracking a domain with no history behind it.

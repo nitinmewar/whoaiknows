@@ -96,7 +96,7 @@ func (d *DB) Runs(ctx context.Context, siteID int64) ([]Run, error) {
 // not silently skip a week.
 func (d *DB) ActiveSites(ctx context.Context) ([]Site, error) {
 	rows, err := d.Query(ctx, `
-		SELECT s.id, s.user_id, s.domain, COALESCE(f.slug, '')
+		SELECT `+siteCols+`
 		FROM sites s
 		JOIN users u ON u.id = s.user_id
 		LEFT JOIN free_ratings f ON f.id = s.free_rating_id
@@ -108,8 +108,8 @@ func (d *DB) ActiveSites(ctx context.Context) ([]Site, error) {
 	defer rows.Close()
 	out := []Site{}
 	for rows.Next() {
-		var s Site
-		if err := rows.Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug); err != nil {
+		s, err := scanSite(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, s)

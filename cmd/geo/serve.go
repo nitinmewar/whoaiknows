@@ -17,6 +17,7 @@ import (
 	"geo/internal/api"
 	"geo/internal/billing"
 	"geo/internal/db"
+	"geo/internal/engine"
 	"geo/internal/mail"
 	"geo/internal/rating"
 	"geo/internal/report"
@@ -217,6 +218,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	cap := runMaxUSD()
 	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
 		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap, Good: good, Avoid: avoid,
+		Market: engine.Market{Country: site.Country, Language: site.Language},
 	})
 	if err != nil {
 		fail(err)
