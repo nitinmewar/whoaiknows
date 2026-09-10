@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"geo/internal/auth"
@@ -124,5 +125,71 @@ func TestSessionsWithoutAPasswordAreRejected(t *testing.T) {
 		if st, _ := c.post("/api/auth/login", map[string]string{"email": "magic@b.co", "password": pw}, true); st != 401 {
 			t.Fatalf("password %q against a passwordless account: %d", pw, st)
 		}
+	}
+}
+
+// The API token is a second way to authenticate reads, and only reads: a
+// token that could start runs or edit lists would be a much worse thing to
+// leak than a read of data the customer already owns.
+func TestAPITokenReadsOnlyAndIsShownOnce(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+	ctx := context.Background()
+	u := mustUser(t, s, "owner@b.co")
+	s.DB.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID)
+
+	if _, out := c.get("/api/me"); out["user"].(map[string]any)["has_api_token"] != false {
+		t.Fatalf("no token yet: %v", out["user"])
+	}
+	st, out := c.post("/api/token", nil, true)
+	tok, _ := out["token"].(string)
+	if st != 201 || !strings.HasPrefix(tok, "wak_") || len(tok) < 24 {
+		t.Fatalf("mint: %d %v", st, out)
+	}
+	if _, out := c.get("/api/me"); out["user"].(map[string]any)["has_api_token"] != true {
+		t.Fatalf("the account now has a token: %v", out["user"])
+	}
+
+	// A bearer GET reads, with no session and no CSRF token.
+	bare := newClient(t, srv)
+	if st, _ := bare.bearer("GET", "/api/site/latest", tok); st != 200 {
+		t.Fatalf("bearer read: %d", st)
+	}
+	// A bearer write is anonymous even with a valid CSRF token in hand: the
+	// token authenticates GET and HEAD only, so this is the rule refusing it
+	// and not the CSRF gate.
+	if st, _ := bare.bearer("POST", "/api/site/runs", tok); st != 401 {
+		t.Fatalf("a token must not start a run: %d", st)
+	}
+	if st, _ := bare.bearer("DELETE", "/api/token", tok); st != 401 {
+		t.Fatalf("a token must not revoke itself or any other: %d", st)
+	}
+	if st, _ := bare.bearer("GET", "/api/site/latest", "wak_wrong"); st != 401 {
+		t.Fatalf("a wrong token is not a session: %d", st)
+	}
+
+	// Minting again rotates: the new one reads, the old one does not.
+	_, out = c.post("/api/token", nil, true)
+	next, _ := out["token"].(string)
+	if next == tok || next == "" {
+		t.Fatalf("a second mint returns a different token: %q", next)
+	}
+	if st, _ := bare.bearer("GET", "/api/site/latest", tok); st != 401 {
+		t.Fatalf("the replaced token must stop reading: %d", st)
+	}
+	if st, _ := bare.bearer("GET", "/api/site/latest", next); st != 200 {
+		t.Fatalf("the new token reads: %d", st)
+	}
+
+	// Revoking ends it, and the account shows no token again.
+	if st, _ := c.del("/api/token", true); st != 204 && st != 200 {
+		t.Fatalf("revoke: %d", st)
+	}
+	if st, _ := bare.bearer("GET", "/api/site/latest", next); st != 401 {
+		t.Fatalf("a revoked token is dead: %d", st)
+	}
+	if _, out := c.get("/api/me"); out["user"].(map[string]any)["has_api_token"] != false {
+		t.Fatalf("token gone: %v", out["user"])
 	}
 }
