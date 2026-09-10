@@ -94,6 +94,8 @@ func env(k, def string) string {
 func cmdQuery(args []string) error {
 	fs := flag.NewFlagSet("query", flag.ExitOnError)
 	name := fs.String("engine", "chatgpt", "chatgpt|gemini|perplexity|claude|aio")
+	country := fs.String("country", "", "ISO 3166-1 alpha-2, e.g. IN; empty asks as the engine's default buyer")
+	lang := fs.String("lang", "", "ISO 639-1, e.g. hi; empty leaves the reply language to the engine")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: geo query -engine chatgpt \"query\"")
@@ -109,7 +111,7 @@ func cmdQuery(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	a, err := e.Ask(ctx, fs.Arg(0))
+	a, err := e.Ask(ctx, fs.Arg(0), engine.Market{Country: *country, Language: *lang})
 	if err != nil {
 		return err
 	}

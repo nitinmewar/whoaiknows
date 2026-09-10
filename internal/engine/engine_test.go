@@ -30,7 +30,7 @@ func TestLLMEngineAsk(t *testing.T) {
 	c := llm.New("k", "j")
 	c.BaseURL = srv.URL
 	e := &LLMEngine{name: "chatgpt", model: "openai/test", c: c}
-	a, err := e.Ask(context.Background(), "best widgets")
+	a, err := e.Ask(context.Background(), "best widgets", Market{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,14 +50,14 @@ func TestPerplexitySendsNoPlugin(t *testing.T) {
 	defer srv.Close()
 	c := llm.New("k", "j")
 	c.BaseURL = srv.URL
-	if _, err := NewLLM("perplexity", "perplexity/sonar", c).Ask(context.Background(), "q"); err != nil {
+	if _, err := NewLLM("perplexity", "perplexity/sonar", c).Ask(context.Background(), "q", Market{}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestSerperStub(t *testing.T) {
 	e := &SerperEngine{}
-	if _, err := e.Ask(context.Background(), "q"); err == nil {
+	if _, err := e.Ask(context.Background(), "q", Market{}); err == nil {
 		t.Fatal("unconfigured serper must error")
 	}
 }
@@ -65,7 +65,7 @@ func TestSerperStub(t *testing.T) {
 type flaky struct{ n int }
 
 func (f *flaky) Name() string { return "flaky" }
-func (f *flaky) Ask(ctx context.Context, q string) (Answer, error) {
+func (f *flaky) Ask(ctx context.Context, q string, _ Market) (Answer, error) {
 	f.n++
 	if f.n == 1 {
 		return Answer{}, errors.New("boom")
@@ -76,12 +76,12 @@ func (f *flaky) Ask(ctx context.Context, q string) (Answer, error) {
 type dead struct{}
 
 func (dead) Name() string { return "dead" }
-func (dead) Ask(ctx context.Context, q string) (Answer, error) {
+func (dead) Ask(ctx context.Context, q string, _ Market) (Answer, error) {
 	return Answer{}, errors.New("down")
 }
 
 func TestRunRetriesAndNeverBlocks(t *testing.T) {
-	as := Run(context.Background(), []Engine{&flaky{}, dead{}}, []string{"q1"}, 2)
+	as := Run(context.Background(), []Engine{&flaky{}, dead{}}, []string{"q1"}, 2, Market{})
 	if len(as) != 2 {
 		t.Fatalf("got %d answers", len(as))
 	}
@@ -104,7 +104,7 @@ type fakeEngine struct {
 }
 
 func (f *fakeEngine) Name() string { return f.name }
-func (f *fakeEngine) Ask(_ context.Context, q string) (Answer, error) {
+func (f *fakeEngine) Ask(_ context.Context, q string, _ Market) (Answer, error) {
 	atomic.AddInt32(&f.calls, 1)
 	return Answer{Engine: f.name, Query: q, Text: "ok", CostUSD: f.cost}, nil
 }
@@ -118,7 +118,7 @@ func TestRunStopsDispatchingAtTheCostCap(t *testing.T) {
 	// Concurrency 1 makes the count exact: 0.5, 1.0, then 1.5 crosses 1.2 and
 	// nothing more is sent. Money already spent is spent; the cap bounds the
 	// overshoot to one in-flight call per worker.
-	out := RunBudget(context.Background(), []Engine{e}, qs, 1, 1.2, nil)
+	out := RunBudget(context.Background(), []Engine{e}, qs, 1, 1.2, Market{}, nil)
 	skipped := 0
 	for _, a := range out {
 		if a.Err != "" {
@@ -133,7 +133,7 @@ func TestRunStopsDispatchingAtTheCostCap(t *testing.T) {
 	}
 	// Zero means no cap, which is what a free rating uses.
 	e2 := &fakeEngine{name: "y", cost: 0.5}
-	for _, a := range Run(context.Background(), []Engine{e2}, qs, 4) {
+	for _, a := range Run(context.Background(), []Engine{e2}, qs, 4, Market{}) {
 		if a.Err != "" {
 			t.Fatalf("uncapped run skipped %q", a.Query)
 		}
@@ -147,7 +147,7 @@ func TestRunBudgetReportsEveryAnswer(t *testing.T) {
 	qs := []string{"q0", "q1", "q2", "q3"}
 	var mu sync.Mutex
 	var seen []Answer
-	out := RunBudget(context.Background(), []Engine{e, dead{}}, qs, 1, 1.2, func(a Answer) {
+	out := RunBudget(context.Background(), []Engine{e, dead{}}, qs, 1, 1.2, Market{}, func(a Answer) {
 		mu.Lock()
 		defer mu.Unlock()
 		seen = append(seen, a)
@@ -168,7 +168,133 @@ func TestRunBudgetReportsEveryAnswer(t *testing.T) {
 		t.Fatalf("skipped %d missing %d: every kind of answer is reported", skipped, missing)
 	}
 	// A nil callback is the common case and must cost nothing.
-	if got := RunBudget(context.Background(), []Engine{e}, qs, 2, 0, nil); len(got) != 4 {
+	if got := RunBudget(context.Background(), []Engine{e}, qs, 2, 0, Market{}, nil); len(got) != 4 {
 		t.Fatalf("nil callback: %d answers", len(got))
+	}
+}
+
+// A market is where the buyer is and what they read in. It reaches the model
+// as a system message naming the ISO codes, and Perplexity, which documents a
+// location parameter, gets that too.
+func TestMarketReachesTheModelAsCodesAndALocation(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body = map[string]any{}
+		json.Unmarshal(raw, &body)
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"ok"}}],"usage":{"cost":0.01}}`)
+	}))
+	defer srv.Close()
+	c := llm.New("k", "j")
+	c.BaseURL = srv.URL
+
+	system := func() string {
+		msgs, _ := body["messages"].([]any)
+		if len(msgs) == 0 {
+			return ""
+		}
+		first, _ := msgs[0].(map[string]any)
+		if first["role"] != "system" {
+			return ""
+		}
+		s, _ := first["content"].(string)
+		return s
+	}
+
+	// The zero value is what every run did before markets existed: no extra
+	// message, no location, the engine's own default.
+	if _, err := NewLLM("chatgpt", "openai/test", c).Ask(context.Background(), "q", Market{}); err != nil {
+		t.Fatal(err)
+	}
+	if system() != "" {
+		t.Fatalf("no market must add no system message: %v", body["messages"])
+	}
+	if _, ok := body["web_search_options"]; ok {
+		t.Fatalf("no market must send no location: %v", body["web_search_options"])
+	}
+
+	if _, err := NewLLM("chatgpt", "openai/test", c).Ask(context.Background(), "q", Market{Country: "IN", Language: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := system(); !strings.Contains(s, "IN") || !strings.Contains(s, "hi") {
+		t.Fatalf("system message must carry both codes: %q", s)
+	}
+	// A country with no language says nothing about what to reply in.
+	if _, err := NewLLM("chatgpt", "openai/test", c).Ask(context.Background(), "q", Market{Country: "DE"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := system(); !strings.Contains(s, "DE") || strings.Contains(s, "639-1") {
+		t.Fatalf("country only: %q", s)
+	}
+
+	// Perplexity documents user_location, so it gets it as well as the message.
+	if _, err := NewLLM("perplexity", "perplexity/sonar", c).Ask(context.Background(), "q", Market{Country: "IN"}); err != nil {
+		t.Fatal(err)
+	}
+	opts, _ := body["web_search_options"].(map[string]any)
+	loc, _ := opts["user_location"].(map[string]any)
+	if loc["country"] != "IN" {
+		t.Fatalf("perplexity location: %v", body["web_search_options"])
+	}
+	// A non-Perplexity model gets no location field: it is not in the
+	// OpenRouter contract and an unknown field can be rejected.
+	if _, err := NewLLM("chatgpt", "openai/test", c).Ask(context.Background(), "q", Market{Country: "IN"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := body["web_search_options"]; ok {
+		t.Fatalf("only perplexity carries a location: %v", body["web_search_options"])
+	}
+}
+
+func TestSerperAsksGoogleInTheRightCountryAndLanguage(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body = map[string]any{}
+		json.Unmarshal(raw, &body)
+		fmt.Fprint(w, `{"aiOverview":{"textBlocks":[{"snippet":"ok"}]}}`)
+	}))
+	defer srv.Close()
+	e := &SerperEngine{key: "k", http: srv.Client(), url: srv.URL}
+
+	if _, err := e.Ask(context.Background(), "q", Market{}); err != nil {
+		t.Fatal(err)
+	}
+	if body["gl"] != "us" || body["hl"] != "en" {
+		t.Fatalf("no market keeps today's defaults: %v", body)
+	}
+	if _, err := e.Ask(context.Background(), "q", Market{Country: "IN", Language: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	// Serper wants a lowercase country code where the ISO standard is upper.
+	if body["gl"] != "in" || body["hl"] != "hi" {
+		t.Fatalf("market must reach Google: %v", body)
+	}
+}
+
+type marketSpy struct {
+	mu   sync.Mutex
+	seen []Market
+}
+
+func (m *marketSpy) Name() string { return "spy" }
+func (m *marketSpy) Ask(_ context.Context, q string, mk Market) (Answer, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.seen = append(m.seen, mk)
+	return Answer{Engine: "spy", Query: q, Text: "ok"}, nil
+}
+
+func TestRunHandsTheMarketToEveryEngine(t *testing.T) {
+	spy := &marketSpy{}
+	want := Market{Country: "IN", Language: "hi"}
+	RunBudget(context.Background(), []Engine{spy}, []string{"q1", "q2"}, 2, 0, want, nil)
+	if len(spy.seen) != 2 {
+		t.Fatalf("got %d calls", len(spy.seen))
+	}
+	for _, got := range spy.seen {
+		if got != want {
+			t.Fatalf("every ask carries the market: %+v", got)
+		}
 	}
 }

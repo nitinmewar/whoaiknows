@@ -695,3 +695,36 @@ func TestRivalsValidates(t *testing.T) {
 		t.Fatalf("nothing to explain, nothing spent: %v %v %v", out, cost, err)
 	}
 }
+
+// A market changes who is asking: someone in India asks in their own words
+// about what they can actually get there.
+func TestQueriesAreWrittenForTheMarketWhenThereIsOne(t *testing.T) {
+	reply := func(map[string]any, int) string {
+		return `{"queries":["q1","q2","q3","q4","q5","q6","q7","q8","q9","q10","q11","q12","q13"]}`
+	}
+	ask := func(p Profile) string {
+		t.Helper()
+		var calls []map[string]any
+		srv := fakeRouter(t, &calls, reply)
+		defer srv.Close()
+		c := New("test-key", "judge-model")
+		c.BaseURL = srv.URL
+		if _, err := c.Queries(context.Background(), p, 10, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		return msgs(calls[0])
+	}
+
+	// No market is the prompt as it was: nothing about countries or codes.
+	if p := ask(Profile{Name: "Acme"}); strings.Contains(p, "ISO 3166") || strings.Contains(p, "639-1") {
+		t.Fatalf("no market must add nothing:\n%s", p)
+	}
+	full := ask(Profile{Name: "Acme", Country: "IN", Language: "hi"})
+	if !strings.Contains(full, "IN") || !strings.Contains(full, "639-1 code hi") {
+		t.Fatalf("prompt carries both codes:\n%s", full)
+	}
+	// A country with no language leaves the reply language alone.
+	if p := ask(Profile{Name: "Acme", Country: "DE"}); !strings.Contains(p, "DE") || strings.Contains(p, "639-1") {
+		t.Fatalf("country only:\n%s", p)
+	}
+}

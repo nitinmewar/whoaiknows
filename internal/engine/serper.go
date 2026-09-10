@@ -17,16 +17,32 @@ import (
 type SerperEngine struct {
 	key  string
 	http *http.Client
+	url  string // tests point this at a stub; empty means Serper itself
+}
+
+func (e *SerperEngine) endpoint() string {
+	if e.url != "" {
+		return e.url
+	}
+	return "https://google.serper.dev/search"
 }
 
 func (e *SerperEngine) Name() string { return "aio" }
 
-func (e *SerperEngine) Ask(ctx context.Context, q string) (Answer, error) {
+func (e *SerperEngine) Ask(ctx context.Context, q string, m Market) (Answer, error) {
 	if e.key == "" {
 		return Answer{}, errors.New("aio: SERPER_API_KEY not configured")
 	}
-	body, _ := json.Marshal(map[string]any{"q": q, "gl": "us", "hl": "en"})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://google.serper.dev/search", bytes.NewReader(body))
+	// Serper takes a lowercase country where the ISO standard is upper.
+	gl, hl := "us", "en"
+	if m.Country != "" {
+		gl = strings.ToLower(m.Country)
+	}
+	if m.Language != "" {
+		hl = m.Language
+	}
+	body, _ := json.Marshal(map[string]any{"q": q, "gl": gl, "hl": hl})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint(), bytes.NewReader(body))
 	if err != nil {
 		return Answer{}, err
 	}
