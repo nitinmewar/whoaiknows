@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"time"
 
 	"geo/internal/crawl"
@@ -84,5 +85,57 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, u db.User) {
 }
 
 func siteView(s db.Site) map[string]any {
-	return map[string]any{"id": s.ID, "domain": s.Domain, "slug": s.Slug}
+	return map[string]any{"id": s.ID, "domain": s.Domain, "slug": s.Slug, "country": s.Country, "language": s.Language}
+}
+
+// A market is two ISO codes and nothing else: alpha-2 upper for the country,
+// 639-1 lower for the language. Storing anything else would reach an engine
+// as a nonsense instruction and quietly skew a run.
+var (
+	countryRe = regexp.MustCompile(`^[A-Z]{2}$`)
+	langRe    = regexp.MustCompile(`^[a-z]{2}$`)
+)
+
+type marketReq struct {
+	Country  string `json:"country"`
+	Language string `json:"language"`
+}
+
+// setMarket stores the country and language tracked runs ask in. It needs a
+// session but not a plan: a customer picks their market before paying, and
+// the run that spends money is gated where the money is spent.
+func (s *Server) setMarket(w http.ResponseWriter, r *http.Request, u db.User) {
+	var req marketReq
+	if !decode(w, r, &req) {
+		return
+	}
+	bad := func(field, msg string) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": msg, "field": field})
+	}
+	if req.Country != "" && !countryRe.MatchString(req.Country) {
+		bad("country", "Pick a country from the list.")
+		return
+	}
+	if req.Language != "" && !langRe.MatchString(req.Language) {
+		bad("language", "Pick a language from the list.")
+		return
+	}
+	// A language with no country has nowhere to be asked from.
+	if req.Country == "" && req.Language != "" {
+		bad("country", "Pick a country to go with that language.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	site, ok := s.siteFor(ctx, w, u)
+	if !ok {
+		return
+	}
+	if err := s.DB.SetMarket(ctx, site.ID, req.Country, req.Language); err != nil {
+		log.Printf("set market: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	site.Country, site.Language = req.Country, req.Language
+	writeJSON(w, http.StatusOK, map[string]any{"site": siteView(site)})
 }

@@ -131,7 +131,7 @@ export const createRating = (domain: string, email: string) =>
 
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.
-  site: { id: number; domain: string; slug: string } | null
+  site: { id: number; domain: string; slug: string; country: string; language: string } | null
   // A free rating for this address no account has claimed: finished, or still
   // running so the app can show it live.
   claimable: { slug: string; domain: string; status: 'pending' | 'done' } | null
@@ -222,6 +222,11 @@ export const fullHref = (row: { kind: 'free' | 'weekly'; id?: number; slug?: str
 
 // CSV downloads are plain links, not fetches: the session cookie authenticates
 // them and the browser saves the file. An API token works on them too.
+// The market tracked runs ask in. Empty country means US English, which is
+// what the free rating always uses.
+export const setMarket = (country: string, language: string) =>
+  call<{ site: Me['site'] }>('/api/site/market', { method: 'PUT', body: JSON.stringify({ country, language }) })
+
 // The raw token comes back once and is never stored; a second create
 // replaces the old one, which is how a leaked token is revoked.
 export const createAPIToken = () => post<{ token: string }>('/api/token')

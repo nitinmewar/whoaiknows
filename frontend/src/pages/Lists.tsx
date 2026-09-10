@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Box, Button, Skeleton, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, MenuItem, Skeleton, Stack, TextField, Typography } from '@mui/material'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { useApp } from '../AppLayout'
 import { Card, IconButtonSquare, Tag, tabular } from '../components/ui'
 import {
-  ApiError, MAX_COMPETITORS, MAX_QUERIES, getCompetitors, getQueries, setCompetitors, setQueries, type RetiredQuery,
+  ApiError, MAX_COMPETITORS, MAX_QUERIES, getCompetitors, getQueries, setCompetitors, setMarket, setQueries,
+  type RetiredQuery,
 } from '../api'
 
 type Item = { text: string; source?: string }
@@ -178,20 +179,120 @@ const saveQueries = (texts: string[]) => setQueries(texts).then(queryLists)
 const loadCompetitors = () => getCompetitors().then((r): Lists => ({ items: r.competitors.map((text) => ({ text })) }))
 const saveCompetitors = (texts: string[]) => setCompetitors(texts).then((r): Lists => ({ items: r.competitors.map((text) => ({ text })) }))
 
+// The markets a customer can pick. Deliberately a short list of places people
+// actually ask us about rather than every ISO code: a wrong code is a whole
+// run asked in the wrong country.
+const COUNTRIES: [string, string][] = [
+  ['US', 'United States'], ['GB', 'United Kingdom'], ['IN', 'India'], ['CA', 'Canada'],
+  ['AU', 'Australia'], ['DE', 'Germany'], ['FR', 'France'], ['ES', 'Spain'], ['IT', 'Italy'],
+  ['NL', 'Netherlands'], ['SE', 'Sweden'], ['PL', 'Poland'], ['BR', 'Brazil'], ['MX', 'Mexico'],
+  ['AR', 'Argentina'], ['JP', 'Japan'], ['KR', 'South Korea'], ['CN', 'China'], ['SG', 'Singapore'],
+  ['ID', 'Indonesia'], ['AE', 'United Arab Emirates'], ['SA', 'Saudi Arabia'], ['ZA', 'South Africa'],
+  ['NG', 'Nigeria'], ['IL', 'Israel'], ['TR', 'Turkey'],
+]
+const LANGUAGES: [string, string][] = [
+  ['en', 'English'], ['hi', 'Hindi'], ['es', 'Spanish'], ['pt', 'Portuguese'], ['fr', 'French'],
+  ['de', 'German'], ['it', 'Italian'], ['nl', 'Dutch'], ['sv', 'Swedish'], ['pl', 'Polish'],
+  ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese'], ['ar', 'Arabic'], ['id', 'Indonesian'],
+  ['he', 'Hebrew'], ['tr', 'Turkish'],
+]
+
+// One market per site: where the buyer is, and what they ask in. Both empty
+// is a United States buyer asking in English, which is what every run did
+// before this existed and what the free rating still does.
+function MarketCard() {
+  const { me, reload } = useApp()
+  const site = me.site!
+  const [country, setCountry] = useState(site.country)
+  const [language, setLanguage] = useState(site.language)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+
+  const dirty = country !== site.country || language !== site.language
+
+  async function save() {
+    setBusy(true)
+    setErr(null)
+    try {
+      // A language with no country has nowhere to be asked from, so clearing
+      // the country clears both rather than sending a pair the server refuses.
+      const lang = country ? language : ''
+      await setMarket(country, lang)
+      setLanguage(lang)
+      setSaved(true)
+      await reload()
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : 'Could not save. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card sx={{ p: 3 }}>
+      <Typography variant="h4" component="h2">Market</Typography>
+      <Typography color="text.secondary" sx={{ mt: 1, maxWidth: '64ch' }}>
+        Where your buyers are, and what they ask in. Runs ask the engines as someone there, so the
+        answers name what is actually available and priced locally.
+      </Typography>
+      {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
+      <Stack direction="row" sx={{ gap: 1.5, mt: 2.5, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+        <TextField
+          select
+          size="small"
+          label="Country"
+          value={country}
+          onChange={(e) => { setCountry(e.target.value); setSaved(false) }}
+          sx={{ minWidth: 220 }}
+        >
+          <MenuItem value="">Default (United States)</MenuItem>
+          {COUNTRIES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
+        </TextField>
+        <TextField
+          select
+          size="small"
+          label="Language"
+          value={language}
+          disabled={!country}
+          onChange={(e) => { setLanguage(e.target.value); setSaved(false) }}
+          helperText={country ? undefined : 'Pick a country first'}
+          sx={{ minWidth: 220 }}
+        >
+          <MenuItem value="">Default (English)</MenuItem>
+          {LANGUAGES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
+        </TextField>
+        <Button variant="contained" disabled={!dirty || busy} onClick={save} sx={{ mt: 0.25 }}>
+          {busy ? 'Saving' : 'Save'}
+        </Button>
+      </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+        {saved && !dirty
+          ? 'Saved. It applies from the next run.'
+          : 'Applies from the next run. Your queries stay as written; delete the ones you no longer want and the next top-up writes new ones for this market.'}
+      </Typography>
+    </Card>
+  )
+}
+
 export function QueriesPage() {
   const { me } = useApp()
   if (!me.site) return <NoSite />
   return (
-    <ListEditor
-      title="Queries"
-      lead="What a buyer types into an AI assistant, in their own words and with their situation. Every daily run asks each of these on every engine. Suggested ones came from your rating or a run's top-up; edit freely."
-      max={MAX_QUERIES}
-      maxLen={200}
-      placeholder="I'm a freelance designer with 20 clients. What should I use for invoicing?"
-      noun="query"
-      load={loadQueries}
-      save={saveQueries}
-    />
+    <Stack sx={{ gap: 2 }}>
+      <ListEditor
+        title="Queries"
+        lead="What a buyer types into an AI assistant, in their own words and with their situation. Every daily run asks each of these on every engine. Suggested ones came from your rating or a run's top-up; edit freely."
+        max={MAX_QUERIES}
+        maxLen={200}
+        placeholder="I'm a freelance designer with 20 clients. What should I use for invoicing?"
+        noun="query"
+        load={loadQueries}
+        save={saveQueries}
+      />
+      {/* Below the list, so the page's h1 comes before this section's h2. */}
+      <MarketCard />
+    </Stack>
   )
 }
 
