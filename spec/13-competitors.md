@@ -96,5 +96,23 @@ before, which is how a customer hears about a rival they never thought to
 track. A run whose rating carries no share of voice is left out rather than
 plotted as a zero.
 
-## Still to come
-The page.
+## The page
+Top to bottom: a verdict line naming who is ahead and what has just changed;
+share of voice over time, once there are two runs; the board; the prompt-by-
+prompt grid; a card per rival with the write-up; and the tracked list at the
+bottom, outside the rating gate so a customer with no run yet can still choose
+who to measure against.
+
+The grid is the densest true thing on the page: a row per prompt, a column per
+brand, each cell the number of engines that named that brand there, tinted by
+strength. A row where the customer is blank and a rival is not is a prompt
+being lost outright, and it needs no prose to say so.
+
+`Rival.Tracked` is the list as it stood when the run happened, so it decides
+nothing on screen: the live list decides both the tag and whether Track is
+offered, or a rival untracked since the run would never offer it again. Track
+reads the list before writing it, and the server's 422 is the real cap.
+
+Degraded states: a rating from before the board falls back to share of voice
+with a line saying the rest arrives next run; no rivals invites adding one;
+copy that did not come back leaves the numbers untouched and says so.
