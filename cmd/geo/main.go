@@ -29,7 +29,7 @@ import (
 func main() {
 	loadDotEnv()
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: geo query|crawl|rate|serve|enqueue-weekly ...")
+		fmt.Fprintln(os.Stderr, "usage: geo query|crawl|rate|serve|enqueue ...")
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
@@ -43,8 +43,8 @@ func main() {
 		err = cmdRate(args)
 	case "serve":
 		err = serve()
-	case "enqueue-weekly":
-		err = enqueueWeekly()
+	case "enqueue":
+		err = enqueueRuns()
 	default:
 		err = fmt.Errorf("unknown command %q", cmd)
 	}
@@ -228,10 +228,10 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 
-// enqueueWeekly queues one run for every paying site. Cloud Scheduler calls
-// it once a week; the serve process's worker does the runs. A site with a
-// run already pending is skipped, so a double call cannot double-spend.
-func enqueueWeekly() error {
+// enqueueRuns queues one run for every paying site. The scheduler calls it
+// once a day; the serve process's worker does the runs. A site with a run
+// already pending is skipped, so a double call cannot double-spend.
+func enqueueRuns() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	dsn := os.Getenv("DATABASE_URL")

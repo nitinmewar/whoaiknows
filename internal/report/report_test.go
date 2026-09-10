@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"geo/internal/rating"
 	"geo/internal/score"
@@ -128,5 +129,32 @@ func TestWeeklyLeadsWithWhatWentWrong(t *testing.T) {
 	small.Overall.Mentioned, small.Competitors = 12, prev.Competitors
 	if _, body := Weekly(small, prev, "u"); strings.Contains(body, "What changed") {
 		t.Fatalf("a one-point move is not an alert:\n%s", body)
+	}
+}
+
+// Runs are daily but mail is not: the Monday summary always goes, and any
+// other day only when something changed that is worth interrupting for.
+func TestDueSendsTheMondaySummaryAndAlertDaysOnly(t *testing.T) {
+	monday := time.Date(2026, 9, 7, 6, 30, 0, 0, time.UTC)
+	tuesday := monday.AddDate(0, 0, 1)
+
+	prev := withQueries(sample(58, map[string]int{"chatgpt": 71}), map[string]bool{"best widgets": true})
+	quiet := withQueries(sample(58, map[string]int{"chatgpt": 71}), map[string]bool{"best widgets": true})
+	quiet.Overall.Mentioned, quiet.Competitors = prev.Overall.Mentioned, prev.Competitors
+	dropped := withQueries(sample(49, map[string]int{"chatgpt": 60}), map[string]bool{"best widgets": true})
+	dropped.Overall.Mentioned, dropped.Competitors = prev.Overall.Mentioned, prev.Competitors
+
+	if !Due(quiet, prev, monday) {
+		t.Fatal("the Monday summary goes out even when nothing changed")
+	}
+	if Due(quiet, prev, tuesday) {
+		t.Fatal("a quiet Tuesday run must not mail: that is the daily spam")
+	}
+	if !Due(dropped, prev, tuesday) {
+		t.Fatal("a nine-point drop on a Tuesday is worth an interruption")
+	}
+	// A first run has nothing to compare, so it waits for its Monday.
+	if Due(quiet, nil, tuesday) || !Due(quiet, nil, monday) {
+		t.Fatal("a first run mails on Monday only")
 	}
 }

@@ -240,7 +240,7 @@ export default function Landing() {
       <Box>
         <FeatureRow
           eyebrow="Measure"
-          title="Your score against theirs, every week"
+          title="Your score against theirs, every day"
           body="The same hundred queries on the same engines, for you and five competitors. One line per brand, and the verdict written out in plain language above it."
         >
           <Card sx={{ p: 2.5 }}>
@@ -296,9 +296,9 @@ export default function Landing() {
 
       <Box id="pricing" sx={{ scrollMarginTop: 24 }}>
         <Eyebrow>Pricing</Eyebrow>
-        <Typography variant="h2" sx={{ mt: 1, mb: 1 }}>Track it weekly, get every fix</Typography>
+        <Typography variant="h2" sx={{ mt: 1, mb: 1 }}>Track it daily, get every fix</Typography>
         <Typography color="text.secondary" sx={{ maxWidth: '62ch', mb: 3.5 }}>
-          One plan. One hundred tracked queries, five competitors, five engines, a weekly run, and the full fix list with code you can paste.
+          One plan. One hundred tracked queries, five competitors, five engines, a run every day, and the full fix list with code you can paste.
         </Typography>
         <Paper sx={{ p: { xs: 2.5, md: 4 }, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '2fr 1fr' }, gap: { xs: 3, md: 5 } }}>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 3 }}>
@@ -306,7 +306,7 @@ export default function Landing() {
               <Typography variant="h4" component="h3" sx={{ mb: 1.25 }}>Measure</Typography>
               <Stack sx={{ gap: 0.75 }}>
                 {[
-                  'Weekly score per engine, with last week’s diff',
+                  'Daily score per engine, with yesterday’s diff',
                   'Competitor share of voice on your queries',
                   'Accuracy check: what engines get wrong about you',
                   'Source map of every page engines cite',
@@ -321,7 +321,7 @@ export default function Landing() {
                   'Prioritised fix list tied to the queries it affects',
                   'Validated JSON-LD, entity and FAQ page drafts',
                   'Technical crawl: AI crawler blocks, sitemap, schema',
-                  'Weekly report email, leading with what changed',
+                  'Report email, leading with what changed',
                 ].map((s) => <Typography key={s} variant="body2" color="text.secondary">{s}</Typography>)}
               </Stack>
             </Box>

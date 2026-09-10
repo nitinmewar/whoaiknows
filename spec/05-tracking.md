@@ -66,7 +66,7 @@ is 401.
 - Cost cap per run from `GEO_RUN_MAX_USD`, default 15, the PRD acceptance
   number for 100 queries on five engines. The run stops enqueuing engine calls once the cap is reached and is
   marked `failed` with the reason.
-- `geo enqueue-weekly` inserts one job per active site; Cloud Scheduler calls
+- `geo enqueue` inserts one job per active site; the scheduler calls
   it weekly. `POST /api/site/runs` (`active`) enqueues a manual run and returns
   409 if one is pending.
 - `GET /api/site/trend` returns per-engine score series across finished runs.

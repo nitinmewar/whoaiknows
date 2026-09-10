@@ -223,7 +223,7 @@ export default function ResultView({ r, compact = false, fullHref }: { r: Rating
             ))}
           </Stack>
         ) : (
-          <Typography color="text.secondary">Nothing obvious to fix. Track weekly to keep it that way.</Typography>
+          <Typography color="text.secondary">Nothing obvious to fix. Track it daily to keep it that way.</Typography>
         )}
         {!compact && (
           <Button component={RouterLink} to={fullHref ?? '/#pricing'} variant="contained" size="large" sx={{ mt: 2.5 }}>
