@@ -85,5 +85,16 @@ strongest brand and network effect per Wikipedia and a Meridian sub-product
 matching on stated preferences, and the move is to get into the seedforge.com
 roundup that assistants cite when ranking it.
 
-## Still to come, in this order
-Share of voice across runs with movers and new entrants, then the page.
+## Movement
+`GET /api/site/share` returns share of voice per brand per run, oldest first,
+built the way the score trend is built and from data every stored run already
+carries, so the history works from the first week this ships. Percentages, not
+counts: a week with more prompts would otherwise look like a better one, and
+the case that matters is a brand named more often that still lost ground.
+`entered` names the brands in the newest run that were absent from the one
+before, which is how a customer hears about a rival they never thought to
+track. A run whose rating carries no share of voice is left out rather than
+plotted as a zero.
+
+## Still to come
+The page.

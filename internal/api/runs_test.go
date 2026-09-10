@@ -219,3 +219,61 @@ func TestLatestIsTheNewestRunNotTheFirstRating(t *testing.T) {
 		t.Fatalf("stranger with no site: %d", st)
 	}
 }
+
+// Share of voice per run is what makes the board worth opening again: the
+// customer sees who gained on them and who turned up for the first time.
+func TestShareTrendIsPercentPerRunWithEntrants(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ctx := context.Background()
+	slug := finishedRating(t, s, "acme.com", "owner@b.co")
+	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	c.post("/api/site", map[string]string{"slug": slug}, true)
+	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
+
+	share := func(rows ...rating.SOVRow) []byte {
+		raw, _ := json.Marshal(rating.Rating{Domain: "acme.com", ShareOfVoice: rows})
+		return raw
+	}
+	first, err := s.DB.CreateRun(ctx, site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.DB.FinishRun(ctx, first, share(
+		rating.SOVRow{Brand: "Acme Widgets", Own: true, Total: 5},
+		rating.SOVRow{Brand: "Widgetron", Total: 15},
+	), 1, "")
+	second, _ := s.DB.CreateRun(ctx, site.ID)
+	// A bigger week: counts rise but Acme's share of them falls.
+	s.DB.FinishRun(ctx, second, share(
+		rating.SOVRow{Brand: "Acme Widgets", Own: true, Total: 8},
+		rating.SOVRow{Brand: "Widgetron", Total: 24},
+		rating.SOVRow{Brand: "Gizmo", Total: 8},
+	), 1, "")
+
+	st, out := c.get("/api/site/share")
+	runs, _ := out["runs"].([]any)
+	// Two points, not three: the claimed free rating carries no share of
+	// voice, and a run with nothing to plot is left out rather than drawn
+	// as a zero.
+	if st != 200 || len(runs) != 2 {
+		t.Fatalf("oldest first, runs with share only: %d %v", st, out)
+	}
+	// Percent, not counts: Acme was named more often and still lost ground.
+	a := runs[0].(map[string]any)["share"].(map[string]any)
+	b := runs[1].(map[string]any)["share"].(map[string]any)
+	if a["Acme Widgets"].(float64) != 25 || b["Acme Widgets"].(float64) != 20 {
+		t.Fatalf("share must be a percentage: %v then %v", a, b)
+	}
+	if b["Widgetron"].(float64) != 60 {
+		t.Fatalf("widgetron: %v", b)
+	}
+	entered, _ := out["entered"].([]any)
+	if len(entered) != 1 || entered[0] != "Gizmo" {
+		t.Fatalf("a brand that was not there last week is news: %v", entered)
+	}
+	if st, _ := signedIn(t, s, srv, "stranger@b.co").get("/api/site/share"); st != 404 {
+		t.Fatalf("a stranger has no share to read: %d", st)
+	}
+}

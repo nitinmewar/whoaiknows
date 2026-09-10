@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"net/http"
 	"sort"
 	"time"
@@ -104,6 +105,90 @@ func (s *Server) postRun(w http.ResponseWriter, r *http.Request, u db.User) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"run": runView{ID: run.ID, Kind: "weekly", Status: run.Status, CreatedAt: run.CreatedAt}})
+}
+
+type sharePoint struct {
+	ID    int64              `json:"id"`
+	Kind  string             `json:"kind"`
+	At    time.Time          `json:"at"`
+	Share map[string]float64 `json:"share"` // brand to percent of all answers naming anyone
+}
+
+// shareOf reads share of voice out of a stored rating as percentages, so runs
+// with different numbers of prompts compare. Counts would make a bigger week
+// look like a better one.
+func shareOf(result []byte) (map[string]float64, bool) {
+	var r struct {
+		ShareOfVoice []struct {
+			Brand string
+			Own   bool
+			Total int
+		}
+	}
+	if len(result) == 0 || json.Unmarshal(result, &r) != nil || len(r.ShareOfVoice) == 0 {
+		return nil, false
+	}
+	sum := 0
+	for _, row := range r.ShareOfVoice {
+		sum += row.Total
+	}
+	if sum == 0 {
+		return nil, false
+	}
+	share := map[string]float64{}
+	for _, row := range r.ShareOfVoice {
+		if row.Brand != "" {
+			share[row.Brand] = math.Round(1000*float64(row.Total)/float64(sum)) / 10
+		}
+	}
+	return share, true
+}
+
+// getShareTrend is the competitor chart: share of voice per brand per run,
+// oldest first, plus the brands that appear in the newest run and did not in
+// the one before it. Every stored run already carries share of voice, so the
+// history works from the first week this ships.
+func (s *Server) getShareTrend(w http.ResponseWriter, r *http.Request, u db.User) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	site, ok := s.siteFor(ctx, w, u)
+	if !ok {
+		return
+	}
+	runs, err := s.DB.Runs(ctx, site.ID)
+	if err != nil {
+		log.Printf("share trend: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	points := make([]sharePoint, 0, len(runs)+1)
+	for _, x := range runs {
+		if x.Status != "done" {
+			continue
+		}
+		if share, ok := shareOf(x.Result); ok {
+			points = append(points, sharePoint{ID: x.ID, Kind: "weekly", At: x.CreatedAt, Share: share})
+		}
+	}
+	if site.Slug != "" {
+		if fr, err := s.DB.Rating(ctx, site.Slug); err == nil && fr.Status == "done" {
+			if share, ok := shareOf(fr.Result); ok {
+				points = append(points, sharePoint{ID: fr.ID, Kind: "free", At: fr.CreatedAt, Share: share})
+			}
+		}
+	}
+	sort.SliceStable(points, func(i, j int) bool { return points[i].At.Before(points[j].At) })
+	entered := []string{}
+	if n := len(points); n >= 2 {
+		for brand := range points[n-1].Share {
+			if _, was := points[n-2].Share[brand]; !was {
+				entered = append(entered, brand)
+			}
+		}
+		sort.Strings(entered)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"runs": points, "entered": entered})
 }
 
 type trendPoint struct {

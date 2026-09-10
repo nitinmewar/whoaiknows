@@ -22,6 +22,17 @@ export type Signals = {
   ServerRendered: boolean; Definition: boolean; QuestionHeadings: boolean; CitableBlock: boolean
 }
 export type SignalDetail = { Words: number; QuestionHeading: string; CitableWords: number }
+// A rival on the competitor board: what the engines did with them, and the
+// writer model's read of why. Go field names, no json tags on rating.Rating.
+export type RivalSource = { Host: string; URL: string; Count: number }
+export type Rival = {
+  Name: string; Tracked: boolean; Mentions: number
+  ByEngine: Record<string, number>; ByPrompt: Record<string, number>
+  AvgRank: number; Prompts: number; Takes: string[] | null; Both: string[] | null; HeadWins: number
+  Sources: RivalSource[] | null
+  Credited: string; Edge: string; Move: string
+}
+
 export type Source = { Host: string; Count: number; Own: boolean; Type: string; URLs: string[] | null; Action: string }
 
 // Engine answers are untrusted, so a cited link is only ever rendered when it
@@ -56,6 +67,7 @@ export type Rating = {
   Artifacts: Artifact[] | null
   Claims: ClaimRow[] | null
   ShareOfVoice: SOVRow[] | null
+  Rivals: Rival[] | null
   Signals: Signals
   Detail: SignalDetail
   BlockedAIBots: string[] | null
@@ -162,6 +174,12 @@ export type Run = {
 }
 export const getRuns = () => call<{ runs: Run[] }>('/api/site/runs')
 export const startRun = () => post<{ run: Run }>('/api/site/runs')
+
+// Share of voice per brand per run, oldest first, as percentages so runs with
+// different numbers of prompts compare. `entered` is the brands that appear in
+// the newest run and did not in the one before it.
+export type SharePoint = { id: number; kind: 'free' | 'weekly'; at: string; share: Record<string, number> }
+export const getShareTrend = () => call<{ runs: SharePoint[]; entered: string[] }>('/api/site/share')
 
 // One point per finished run, oldest first, the free rating included.
 export type TrendPoint = { id: number; kind: 'free' | 'weekly'; at: string; score: number; engines: Record<string, number> }
