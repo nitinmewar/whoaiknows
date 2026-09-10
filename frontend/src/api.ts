@@ -141,6 +141,7 @@ export type Me = {
     period_end: string | null
     cancel_at_period_end: boolean
     has_password: boolean
+    has_api_token: boolean
   }
 }
 
@@ -221,6 +222,11 @@ export const fullHref = (row: { kind: 'free' | 'weekly'; id?: number; slug?: str
 
 // CSV downloads are plain links, not fetches: the session cookie authenticates
 // them and the browser saves the file. An API token works on them too.
+// The raw token comes back once and is never stored; a second create
+// replaces the old one, which is how a leaked token is revoked.
+export const createAPIToken = () => post<{ token: string }>('/api/token')
+export const revokeAPIToken = () => call<unknown>('/api/token', { method: 'DELETE' })
+
 export const resultsCSVHref = (runID: number) => `/api/site/runs/${runID}/results.csv`
 export const historyCSVHref = '/api/site/history.csv'
 

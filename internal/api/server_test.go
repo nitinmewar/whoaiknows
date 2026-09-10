@@ -111,6 +111,32 @@ func (c *client) put(path string, body any, withToken bool) (int, map[string]any
 	return c.do(req)
 }
 
+// bearer sends an API token instead of a session cookie, and never a CSRF
+// token: the point of the token is that neither is needed.
+func (c *client) bearer(method, path, token string) (int, map[string]any) {
+	req, _ := http.NewRequest(method, c.url+path, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	// The CSRF token of this cookie-less client, so a write gets past the
+	// CSRF gate and is judged by the token rule rather than by that gate.
+	req.Header.Set("X-CSRF-Token", c.tok)
+	res, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out map[string]any
+	json.NewDecoder(res.Body).Decode(&out)
+	return res.StatusCode, out
+}
+
+func (c *client) del(path string, withToken bool) (int, map[string]any) {
+	req, _ := http.NewRequest("DELETE", c.url+path, nil)
+	if withToken {
+		req.Header.Set("X-CSRF-Token", c.tok)
+	}
+	return c.do(req)
+}
+
 func (c *client) get(path string) (int, map[string]any) {
 	req, _ := http.NewRequest("GET", c.url+path, nil)
 	return c.do(req)

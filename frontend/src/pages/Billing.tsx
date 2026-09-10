@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Alert, Box, Button, Stack, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
 import { Card, Tag } from '../components/ui'
-import { ApiError, billingCheckout, billingPortal } from '../api'
+import { ApiError, billingCheckout, billingPortal, createAPIToken, historyCSVHref, revokeAPIToken } from '../api'
 import type { Tone } from '../theme'
 
 const planTone: Record<string, Tone> = { active: 'green', past_due: 'orange', canceled: 'grey', none: 'grey' }
@@ -69,6 +69,103 @@ export default function BillingPage() {
           Payment is handled by Polar. We never see your card.
         </Typography>
       </Card>
+
+      <ApiAccess hasToken={u.has_api_token} paid={paid} />
     </Stack>
+  )
+}
+
+// The API is a second way to read what the pages show: one token per account,
+// shown once, and it authenticates reads only.
+function ApiAccess({ hasToken, paid }: { hasToken: boolean; paid: boolean }) {
+  const { reload } = useApp()
+  const [token, setToken] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  async function run(fn: () => Promise<unknown>) {
+    setBusy(true)
+    setErr(null)
+    try {
+      const out = await fn()
+      setToken((out as { token?: string })?.token ?? null)
+      await reload()
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : 'Could not reach the server. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card sx={{ p: 3 }}>
+      <Typography variant="h4" component="h2">API access</Typography>
+      <Typography color="text.secondary" sx={{ mt: 1, maxWidth: '60ch' }}>
+        One token per account for reading your own data. It works on GET requests only, so a leaked
+        token cannot start runs, edit your lists or touch your plan.
+      </Typography>
+      {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
+
+      {token && (
+        <Box sx={{ mt: 2 }}>
+          <Box
+            component="code"
+            sx={{
+              display: 'block', p: 1.5, borderRadius: '10px', bgcolor: 'action.hover',
+              fontSize: 13, wordBreak: 'break-all',
+            }}
+          >
+            {token}
+          </Box>
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 1, mt: 1 }}>
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => { navigator.clipboard?.writeText(token); setCopied(true) }}
+            >
+              {copied ? 'Copied' : 'Copy'}
+            </Button>
+            <Typography variant="body2" color="text.secondary">
+              Shown once. Creating another replaces this one.
+            </Typography>
+          </Stack>
+        </Box>
+      )}
+
+      <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>
+        <Button variant={hasToken ? 'outlined' : 'contained'} disabled={busy} onClick={() => run(createAPIToken)}>
+          {hasToken ? 'Replace token' : 'Create token'}
+        </Button>
+        {hasToken && (
+          <Button variant="text" disabled={busy} onClick={() => run(async () => { await revokeAPIToken(); return null })}>
+            Revoke
+          </Button>
+        )}
+      </Stack>
+
+      <Typography variant="overline" component="p" color="text.secondary" sx={{ mt: 3 }}>
+        Reading your data
+      </Typography>
+      <Box
+        component="pre"
+        sx={{
+          mt: 1, p: 1.5, borderRadius: '10px', bgcolor: 'action.hover', fontSize: 12,
+          overflowX: 'auto', mb: 0,
+        }}
+      >{`curl -H "Authorization: Bearer $TOKEN" \\
+  ${location.origin}/api/site/latest
+
+curl -H "Authorization: Bearer $TOKEN" \\
+  ${location.origin}/api/site/trend
+
+curl -H "Authorization: Bearer $TOKEN" \\
+  ${location.origin}${historyCSVHref} -o history.csv`}</Box>
+      {!paid && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+          The endpoints need a live plan; the token itself does not expire.
+        </Typography>
+      )}
+    </Card>
   )
 }

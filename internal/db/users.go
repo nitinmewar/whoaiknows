@@ -186,3 +186,36 @@ func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID 
 	}
 	return true, tx.Commit(ctx)
 }
+
+// SetAPIToken stores the digest of a read-only API token, replacing any the
+// account already had: one token per account, and creating a new one is how
+// a leaked one is revoked.
+func (d *DB) SetAPIToken(ctx context.Context, userID int64, tokenHash string) error {
+	_, err := d.Exec(ctx,
+		`INSERT INTO api_tokens (user_id, token_hash) VALUES ($1, $2)
+		 ON CONFLICT (user_id) DO UPDATE SET token_hash = EXCLUDED.token_hash, created_at = now(), last_used_at = NULL`,
+		userID, tokenHash)
+	return err
+}
+
+func (d *DB) DeleteAPIToken(ctx context.Context, userID int64) error {
+	_, err := d.Exec(ctx, `DELETE FROM api_tokens WHERE user_id = $1`, userID)
+	return err
+}
+
+func (d *DB) HasAPIToken(ctx context.Context, userID int64) (bool, error) {
+	var ok bool
+	err := d.QueryRow(ctx, `SELECT true FROM api_tokens WHERE user_id = $1`, userID).Scan(&ok)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return ok, err
+}
+
+// UserByAPIToken is the bearer-token authentication lookup. It stamps the use
+// and returns the account in one statement, so a request costs one query.
+func (d *DB) UserByAPIToken(ctx context.Context, tokenHash string) (User, error) {
+	return scanUser(d.QueryRow(ctx,
+		`WITH t AS (UPDATE api_tokens SET last_used_at = now() WHERE token_hash = $1 RETURNING user_id)
+		 SELECT `+userCols+` FROM users u JOIN t ON t.user_id = u.id`, tokenHash))
+}
