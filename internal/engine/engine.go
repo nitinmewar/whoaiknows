@@ -22,9 +22,28 @@ type Answer struct {
 	Err       string    `json:"err,omitempty"` // non-empty means missing result
 }
 
+// Market is where the buyer is and what they read in: ISO 3166-1 alpha-2 and
+// ISO 639-1. The zero value is the engine's own default, which is what every
+// run did before markets existed.
+type Market struct{ Country, Language string }
+
+// System is the market as an instruction, empty when there is no market. The
+// models read ISO codes, so there is no country-name table to keep current.
+func (m Market) System() string {
+	if m.Country == "" {
+		return ""
+	}
+	s := "The user is in the country with ISO 3166-1 alpha-2 code " + m.Country +
+		". Answer as you would for someone there: what is available, priced and used locally."
+	if m.Language != "" {
+		s += " Reply in the language with ISO 639-1 code " + m.Language + "."
+	}
+	return s
+}
+
 type Engine interface {
 	Name() string
-	Ask(ctx context.Context, query string) (Answer, error)
+	Ask(ctx context.Context, query string, m Market) (Answer, error)
 }
 
 // LLMEngine is any OpenRouter model with the provider's native web search.
@@ -38,8 +57,19 @@ func (e *LLMEngine) needsPlugin() bool { return !strings.HasPrefix(e.model, "per
 
 func (e *LLMEngine) Name() string { return e.name }
 
-func (e *LLMEngine) Ask(ctx context.Context, q string) (Answer, error) {
-	res, err := e.c.Chat(ctx, e.model, []llm.Msg{{Role: "user", Content: q}}, llm.Opts{WebSearch: e.needsPlugin(), MaxTokens: 1500})
+func (e *LLMEngine) Ask(ctx context.Context, q string, m Market) (Answer, error) {
+	msgs := []llm.Msg{{Role: "user", Content: q}}
+	if sys := m.System(); sys != "" {
+		msgs = append([]llm.Msg{{Role: "system", Content: sys}}, msgs...)
+	}
+	o := llm.Opts{WebSearch: e.needsPlugin(), MaxTokens: 1500}
+	// Perplexity documents a location filter; the others do not, and an
+	// unknown field is a 400 waiting to happen. The system message above is
+	// the lever that works everywhere.
+	if !e.needsPlugin() {
+		o.Country = m.Country
+	}
+	res, err := e.c.Chat(ctx, e.model, msgs, o)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -86,8 +116,8 @@ const BudgetExceeded = "skipped: run cost cap reached"
 
 // Run asks every engine every query with bounded concurrency. Each failure is
 // retried once, then recorded as a missing result. It never blocks on one engine.
-func Run(ctx context.Context, engines []Engine, queries []string, concurrency int) []Answer {
-	return RunBudget(ctx, engines, queries, concurrency, 0, nil)
+func Run(ctx context.Context, engines []Engine, queries []string, concurrency int, m Market) []Answer {
+	return RunBudget(ctx, engines, queries, concurrency, 0, m, nil)
 }
 
 // RunBudget is Run with a cap in dollars; zero means no cap. Dispatch stops
@@ -98,7 +128,7 @@ func Run(ctx context.Context, engines []Engine, queries []string, concurrency in
 // each, when set, sees every answer the moment it is decided, skipped ones
 // included, so a live page can fill its grid. It is called from the worker
 // goroutines concurrently; the caller serialises its own state.
-func RunBudget(ctx context.Context, engines []Engine, queries []string, concurrency int, maxUSD float64, each func(Answer)) []Answer {
+func RunBudget(ctx context.Context, engines []Engine, queries []string, concurrency int, maxUSD float64, m Market, each func(Answer)) []Answer {
 	type job struct {
 		e Engine
 		q string
@@ -133,9 +163,9 @@ func RunBudget(ctx context.Context, engines []Engine, queries []string, concurre
 				record(i, Answer{Engine: j.e.Name(), Query: j.q, RanAt: time.Now().UTC(), Err: BudgetExceeded})
 				return
 			}
-			a, err := j.e.Ask(ctx, j.q)
+			a, err := j.e.Ask(ctx, j.q, m)
 			if err != nil {
-				a, err = j.e.Ask(ctx, j.q)
+				a, err = j.e.Ask(ctx, j.q, m)
 			}
 			if err != nil {
 				a = Answer{Engine: j.e.Name(), Query: j.q, RanAt: time.Now().UTC(), Err: err.Error()}

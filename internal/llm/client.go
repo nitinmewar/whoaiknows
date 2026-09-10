@@ -53,6 +53,9 @@ type Opts struct {
 	WebSearch bool
 	JSON      bool
 	MaxTokens int
+	// Country is an ISO 3166-1 alpha-2 code sent as a search location. Only
+	// Perplexity documents it; callers send it for nothing else.
+	Country string
 }
 
 type Resp struct {
@@ -67,13 +70,14 @@ type plugin struct {
 }
 
 type chatReq struct {
-	Model          string          `json:"model"`
-	Messages       []Msg           `json:"messages"`
-	Plugins        []plugin        `json:"plugins,omitempty"`
-	ResponseFormat map[string]any  `json:"response_format,omitempty"`
-	Reasoning      *reasoningOpt   `json:"reasoning,omitempty"`
-	MaxTokens      int             `json:"max_tokens,omitempty"`
-	Usage          map[string]bool `json:"usage"`
+	Model            string          `json:"model"`
+	Messages         []Msg           `json:"messages"`
+	Plugins          []plugin        `json:"plugins,omitempty"`
+	WebSearchOptions map[string]any  `json:"web_search_options,omitempty"`
+	ResponseFormat   map[string]any  `json:"response_format,omitempty"`
+	Reasoning        *reasoningOpt   `json:"reasoning,omitempty"`
+	MaxTokens        int             `json:"max_tokens,omitempty"`
+	Usage            map[string]bool `json:"usage"`
 }
 
 type reasoningOpt struct {
@@ -145,6 +149,9 @@ func (c *Client) chat(ctx context.Context, model string, msgs []Msg, o Opts) (Re
 		// Explicit native engine: never let OpenRouter fall back to a third-party
 		// search, or the answer would not be what the engine tells real users.
 		req.Plugins = []plugin{{ID: "web", Engine: "native"}}
+	}
+	if o.Country != "" {
+		req.WebSearchOptions = map[string]any{"user_location": map[string]any{"country": o.Country}}
 	}
 	if o.JSON {
 		req.ResponseFormat = map[string]any{"type": "json_object"}

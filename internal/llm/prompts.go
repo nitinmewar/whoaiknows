@@ -22,6 +22,10 @@ type Profile struct {
 	Category    string   `json:"category"`
 	Location    string   `json:"location"`
 	Competitors []string `json:"competitors"`
+	// The market the run was asked in, set by the caller and never by the
+	// model: ISO 3166-1 alpha-2 and ISO 639-1, empty for US English.
+	Country  string `json:"country"`
+	Language string `json:"language"`
 	Facts       string   `json:"-"` // homepage excerpt, used by the judge and artifacts during the run only
 	CostUSD     float64  `json:"-"`
 }
@@ -72,6 +76,15 @@ Rules:
 - Each query is what that person would actually type into a chat assistant: first person, with their situation or constraint, as a full question or request of 12 to 30 words. Never a search-engine keyword string like "best X for Y". No numbering. No two queries with the same intent.`, ask)
 	user := fmt.Sprintf("Business: %s\nWhat: %s\nAudience: %s\nCategory: %s\nLocation: %s\nCompetitors: %s",
 		p.Name, p.What, p.Audience, p.Category, p.Location, strings.Join(p.Competitors, ", "))
+	// The market is the buyer's, not the business's: someone in India asking
+	// about a global product asks in their own words about what they can get.
+	if p.Country != "" {
+		user += "\n\nAudience country, ISO 3166-1 alpha-2: " + p.Country
+		if p.Language != "" {
+			user += "\nWrite every query in the language with ISO 639-1 code " + p.Language +
+				", phrased the way people there actually ask."
+		}
+	}
 	if good = capList(good, 5, 200); len(good) > 0 {
 		user += "\n\nQueries that worked for this audience (assistants recommended products in answer). Write new ones in that spirit with different intents, never these or paraphrases of these:\n- " + strings.Join(good, "\n- ")
 	}

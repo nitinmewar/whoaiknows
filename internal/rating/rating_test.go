@@ -342,3 +342,60 @@ func mustURL(raw string) *url.URL {
 	}
 	return u
 }
+
+// The market is set by the caller, stored on the rating, and reaches the
+// engines. It is never something the profile model decides.
+func TestRunCarriesTheMarketToTheProfileAndTheEngines(t *testing.T) {
+	s := site()
+	defer s.Close()
+	var mu sync.Mutex
+	var systems []string
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	// Wrap the router so the engine's own request is inspected: the market
+	// reaches a model as a system message, not as a field on the answer.
+	spy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body struct {
+			Messages []struct{ Role, Content string } `json:"messages"`
+		}
+		json.Unmarshal(raw, &body)
+		mu.Lock()
+		if len(body.Messages) > 0 && body.Messages[0].Role == "system" {
+			systems = append(systems, body.Messages[0].Content)
+		}
+		mu.Unlock()
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		or.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer spy.Close()
+	ec := llm.New("k", "judge")
+	ec.BaseURL = spy.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{engine.NewLLM("chatgpt", "m", ec)}}
+
+	r, err := Run(context.Background(), deps, "acmewidgets.com", Options{
+		BaseURL: s.URL, Queries: 2, Pages: 5, Fixed: []string{"one", "two"},
+		Market: engine.Market{Country: "IN", Language: "hi"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stored on the rating, so a report can say which market it measured.
+	if r.Profile.Country != "IN" || r.Profile.Language != "hi" {
+		t.Fatalf("the market is recorded on the profile: %+v", r.Profile)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(systems) == 0 {
+		t.Fatal("no engine call carried a system message")
+	}
+	for _, sys := range systems {
+		if !strings.Contains(sys, "IN") || !strings.Contains(sys, "hi") {
+			t.Fatalf("every engine call carries the market: %q", sys)
+		}
+	}
+}

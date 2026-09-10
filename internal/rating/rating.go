@@ -39,6 +39,10 @@ type Options struct {
 	// MaxUSD stops the engine calls once the run has spent this much; zero
 	// means no cap. Free ratings run uncapped because their size is fixed.
 	MaxUSD float64
+
+	// Market is the country and language the buyer is in. Zero is US English,
+	// which is what the free rating always uses.
+	Market engine.Market
 	// OnProgress, when set, gets a snapshot at every stage change and every
 	// engine answer, so a page can show the run as it happens.
 	OnProgress func(Progress)
@@ -172,6 +176,9 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		return nil, fmt.Errorf("profile: %w", err)
 	}
 	r.CostUSD += r.Profile.CostUSD
+	// The market is recorded on the profile, so it is stored with the rating
+	// and reaches the query writer without another parameter.
+	r.Profile.Country, r.Profile.Language = o.Market.Country, o.Market.Language
 	if len(site.Pages) > 0 {
 		r.Signals.Definition = crawl.HasDefinition(site.Pages[0].Text, match.Aliases(r.Profile.Name, domain, r.Profile.Aliases))
 	}
@@ -188,7 +195,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	prog.Stage, prog.Queries, prog.Engines = "engines", r.Queries, engineNames(d.Engines)
 	report()
 	var pmu sync.Mutex
-	r.Answers = engine.RunBudget(ctx, d.Engines, r.Queries, d.Concurrency, o.MaxUSD, func(a engine.Answer) {
+	r.Answers = engine.RunBudget(ctx, d.Engines, r.Queries, d.Concurrency, o.MaxUSD, o.Market, func(a engine.Answer) {
 		pmu.Lock()
 		defer pmu.Unlock()
 		prog.Answers = append(prog.Answers, Cell{Engine: a.Engine, Query: a.Query, Missing: a.Err != "", Mentioned: a.Err == "" && m.Mentioned(a.Text, a.CitedURLs)})
