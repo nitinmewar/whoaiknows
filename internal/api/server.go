@@ -73,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/runs", s.authed(s.getRuns))
 	mux.HandleFunc("POST /api/site/runs", s.active(s.postRun))
 	mux.HandleFunc("GET /api/site/trend", s.authed(s.getTrend))
+	mux.HandleFunc("GET /api/site/share", s.authed(s.getShareTrend))
 	mux.HandleFunc("GET /api/site/latest", s.authed(s.getLatest))
 	mux.HandleFunc("GET /api/site/fixes", s.authed(s.getFixes))
 	mux.HandleFunc("POST /api/site/fixes/done", s.authed(s.postFixDone))
