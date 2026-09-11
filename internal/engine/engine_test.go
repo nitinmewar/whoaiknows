@@ -213,7 +213,7 @@ func TestMarketReachesTheModelAsCodesAndALocation(t *testing.T) {
 	if system() != "" {
 		t.Fatalf("no market must add no system message: %v", body["messages"])
 	}
-	if _, ok := body["web_search_options"]; ok {
+	if wso, _ := body["web_search_options"].(map[string]any); wso["user_location"] != nil {
 		t.Fatalf("no market must send no location: %v", body["web_search_options"])
 	}
 
@@ -245,7 +245,7 @@ func TestMarketReachesTheModelAsCodesAndALocation(t *testing.T) {
 	if _, err := NewLLM("chatgpt", "openai/test", c).Ask(context.Background(), "q", Market{Country: "IN"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := body["web_search_options"]; ok {
+	if wso, _ := body["web_search_options"].(map[string]any); wso["user_location"] != nil {
 		t.Fatalf("only perplexity carries a location: %v", body["web_search_options"])
 	}
 }
@@ -338,5 +338,56 @@ func TestSearchedIsInferredFromCitations(t *testing.T) {
 	se := &SerperEngine{key: "k", http: serper.Client(), url: serper.URL}
 	if a, err := se.Ask(context.Background(), "q", Market{}); err != nil || !a.Searched || a.Model != "serper/aio" {
 		t.Fatalf("an AI Overview is the search, and names its source: %+v %v", a, err)
+	}
+}
+
+// The answer budget and the search size are the two cost knobs an engine
+// has, and both are env config. Absent, the request carries neither field,
+// so a provider that rejects an unknown option is never sent one.
+func TestTuningReachesTheRequest(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&got)
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"ok"}}],"usage":{"cost":0.01}}`)
+	}))
+	defer srv.Close()
+	c := llm.New("k", "j")
+	c.BaseURL = srv.URL
+
+	e := NewLLM("chatgpt", "openai/test", c)
+	e.Tuning = Tuning{MaxTokens: 700, SearchContext: "low", MaxResults: 3, MaxSearches: 1}
+	if _, err := e.Ask(context.Background(), "q", Market{}); err != nil {
+		t.Fatal(err)
+	}
+	if got["max_tokens"].(float64) != 700 {
+		t.Fatalf("max_tokens: %v", got["max_tokens"])
+	}
+	wso, _ := got["web_search_options"].(map[string]any)
+	if wso["search_context_size"] != "low" {
+		t.Fatalf("search_context_size: %v", got["web_search_options"])
+	}
+	plugins, _ := got["plugins"].([]any)
+	if p, _ := plugins[0].(map[string]any); p["max_results"].(float64) != 3 || p["max_uses"].(float64) != 1 || p["engine"] != "native" {
+		t.Fatalf("plugin max_results and max_uses beside the native engine: %v", got["plugins"])
+	}
+
+	// Defaults, measured in spec/01: 1500 tokens, since 700 cut most answers
+	// mid-sentence, and no search knobs at all: the provider's own search is
+	// what a free user gets, and every cap narrowed it.
+	got = nil
+	for _, name := range []string{"chatgpt", "claude"} {
+		plain := NewLLM(name, "x/test", c)
+		if _, err := plain.Ask(context.Background(), "q", Market{}); err != nil {
+			t.Fatal(err)
+		}
+		if got["max_tokens"].(float64) != 1500 {
+			t.Fatalf("%s default budget: %v", name, got["max_tokens"])
+		}
+		if _, ok := got["web_search_options"]; ok {
+			t.Fatalf("%s sends no search options by default: %v", name, got["web_search_options"])
+		}
+		if p, _ := got["plugins"].([]any)[0].(map[string]any); p["max_results"] != nil || p["max_uses"] != nil {
+			t.Fatalf("%s sends no result or search cap by default: %v", name, p)
+		}
 	}
 }

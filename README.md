@@ -38,7 +38,8 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `SERPER_API_KEY` | | Google AI Overviews; missing = engine reported as n/a |
 | `GEO_JUDGE_MODEL` | `openai/gpt-5.4-mini` | profile extraction and judging: hundreds of calls a run |
 | `GEO_WRITER_MODEL` | `anthropic/claude-sonnet-5` | prompts, analysis, fixes, artifacts: what the customer reads |
-| `GEO_MODEL_CHATGPT` etc. | see `internal/engine` | per-engine model slugs |
+| `GEO_MODEL_CHATGPT` etc. | see `internal/engine` | per-engine model slugs: the model a free user gets, measured in `spec/01` |
+| `GEO_ANSWER_TOKENS`, `GEO_SEARCH_CONTEXT`, `GEO_MAX_SEARCHES_CLAUDE` | 1500, unset, 0 | answer and search size per engine call; every cap tried narrowed the answers, see `spec/01` |
 | `GEO_ENGINES` | `chatgpt,gemini,perplexity,aio,claude` | add `grok` to enable it |
 | `DATABASE_URL` | | Postgres DSN for `serve` |
 | `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 100 | free-rating limits |

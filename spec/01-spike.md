@@ -125,6 +125,72 @@ Cost is over the $0.60 target by about 15%. Levers, in order: drop to 8 queries
 (rejected for now: it skipped web search on the test query and returned no
 citations, so its answers would not be what ChatGPT users see).
 
+## Re-measured (2026-09-11): the cost is the search, not the tokens
+
+Rule adopted: each engine measures the model and the search a signed-out or
+free user gets, never the best model. Most buyers are free users; a paid-tier
+model scores how a minority sees the customer. Cheaper and truer at once.
+
+Decomposed with OpenRouter's `cost_details`, one answer, native search:
+
+| call | prompt tokens | token cost | total | the rest is |
+|---|---|---|---|---|
+| gpt-5.6-luna, native | 27,962 | $0.006 | $0.036 | three searches at $0.01 |
+| gpt-5.6-luna, no search | 26 | $0.001 | $0.001 | |
+| claude-sonnet-5, native | 19,501 | $0.048 | $0.068 | two searches; results billed as Sonnet input |
+| claude-sonnet-5, native, one search | 13,023 | $0.036 | $0.046 | |
+
+Ten real queries per engine, today's setting against the candidate, judged:
+
+| engine | today | candidate | per answer | of today | mention agreement |
+|---|---|---|---|---|---|
+| chatgpt | gpt-5.4, 1500 tokens | gpt-5.6-luna (free tier since Aug 2026), 700 | $0.023 | 68% | 10/10 |
+| claude | sonnet-5, 1500 | sonnet-5, one search, 700 | $0.043 | 67% | 10/10 |
+| gemini | flash-lite, 1500 | flash-lite, low context, 700 | $0.029 | 91% | 10/10 |
+| perplexity | sonar, 1500 | sonar, 700 | $0.006 | 100% | 10/10 |
+
+Per ten-query run: answers $1.02 plus judge and writer $0.19, about $1.21,
+down from $1.62. First-brand agreement between any two live runs of the same
+engine is 3 to 6 of 10 on open-ended queries, so it does not discriminate
+settings; it does say a single run is noisy, which is why alerts wait for a
+second run.
+
+What does not work: OpenAI ignores `search_context_size` and the search cap
+(73% with it, 68% without: noise). Gemini stopped searching under a search
+cap in one sample, so it gets none. The Exa route is $0.008 an answer but the
+sources are Exa's, not the engine's, which is not what the product measures;
+rejected. DataForSEO's LLM Responses API is the same token and search fees
+plus a base fee, so no vendor change. The floor with native search is the
+provider's per-search fee, and Claude's is the results billed as input.
+
+### The quality check that reversed three of the four (same day)
+
+A full tracked run on the candidates cost $1.10 against $1.62, same score.
+Then the answers themselves were read:
+
+| engine | brands per answer, 1500 tokens | at 700 tokens | answers cut mid-sentence at 700 |
+|---|---|---|---|
+| chatgpt | 3.2 | 2.8 | 7 of 10 |
+| claude (one search) | 6.8 | 3.1 | 7 of 10 |
+| gemini (low context) | 8.4 | 7.0 | 8 of 10 |
+| perplexity | 7.3 | 5.9 | 0 of 10 |
+
+A customer listed sixth in a Claude answer would have read as not mentioned.
+Mention agreement in the spike was 10 of 10 only because this customer is
+never named; brands per answer is the check that discriminates, and the
+spike prints it now. Output tokens are a tenth of a cent an answer, so the
+cap saved about ten cents a run and cost recommendations. One search on
+Claude halved the pages it reads, which is not what a free Claude user gets,
+for thirty cents a run. Low context on Gemini narrowed its reading for three
+cents. All three reverted.
+
+What ships: `openai/gpt-5.6-luna` for ChatGPT, because it is cheaper and it
+is what a free user gets, and nothing else. The search fee is the price of a
+faithful measurement. Every knob stays available in env for a measured
+change later. Re-run `GEO_LIVE=1 go test ./internal/rating -run LiveEngineCost -v`
+before changing any default; the test prints cost, brands per answer and
+answers cut, per engine.
+
 Findings that changed the code:
 - Perplexity Sonar rejects the explicit native web plugin (404); it searches on its own.
 - Gemini grounding bills per search and runs about two searches per prompt; the
