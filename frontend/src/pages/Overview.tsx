@@ -182,6 +182,21 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, {
 
 // The trend needs two points to be a line. Until then the card shows this
 // run's per-engine bars and says so.
+// A model change breaks the trend line the way a core update breaks a rank
+// tracker. Every run where an engine's model differs from the run before,
+// so the reader knows which moves are the model's and which are theirs.
+function modelChanges(points: TrendPoint[]): string[] {
+  const out: string[] = []
+  for (let i = 1; i < points.length; i++) {
+    const was = points[i - 1].models, now = points[i].models
+    if (!was || !now) continue
+    for (const e of Object.keys(now)) {
+      if (was[e] && was[e] !== now[e]) out.push(`${shortDate(points[i].at)}: ${engineShort[e] ?? e} moved from ${was[e]} to ${now[e]}`)
+    }
+  }
+  return out
+}
+
 function trendLines(points: TrendPoint[]): { lines: Line[]; labels: string[] } {
   const engines = [...new Set(points.flatMap((p) => Object.keys(p.engines)))]
   const lines: Line[] = [
@@ -284,6 +299,11 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
                 <CardHead title="Score over time" sub={`${trend.length} runs, overall and by engine`} />
                 <Chart lines={lines} labels={labels} />
                 <Legend lines={lines} />
+                {modelChanges(trend).map((line) => (
+                  <Typography key={line} variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+                    Model changed {line}. Compare runs on either side with care.
+                  </Typography>
+                ))}
               </>
             )
           })() : (<>

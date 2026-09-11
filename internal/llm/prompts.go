@@ -24,10 +24,10 @@ type Profile struct {
 	Competitors []string `json:"competitors"`
 	// The market the run was asked in, set by the caller and never by the
 	// model: ISO 3166-1 alpha-2 and ISO 639-1, empty for US English.
-	Country  string `json:"country"`
-	Language string `json:"language"`
-	Facts       string   `json:"-"` // homepage excerpt, used by the judge and artifacts during the run only
-	CostUSD     float64  `json:"-"`
+	Country  string  `json:"country"`
+	Language string  `json:"language"`
+	Facts    string  `json:"-"` // homepage excerpt, used by the judge and artifacts during the run only
+	CostUSD  float64 `json:"-"`
 }
 
 func (c *Client) Profile(ctx context.Context, site *crawl.Site) (Profile, error) {

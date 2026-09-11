@@ -192,26 +192,28 @@ func (s *Server) getShareTrend(w http.ResponseWriter, r *http.Request, u db.User
 }
 
 type trendPoint struct {
-	ID      int64          `json:"id"`
-	Kind    string         `json:"kind"`
-	At      time.Time      `json:"at"`
-	Score   int            `json:"score"`
-	Engines map[string]int `json:"engines"`
+	ID      int64             `json:"id"`
+	Kind    string            `json:"kind"`
+	At      time.Time         `json:"at"`
+	Score   int               `json:"score"`
+	Engines map[string]int    `json:"engines"`
+	Models  map[string]string `json:"models,omitempty"` // engine to model; empty on ratings from before it was recorded
 }
 
 // trendOf reads the overall and per-engine scores out of a stored rating.
 // Engines that produced nothing that run are left out rather than plotted
 // as zero.
-func trendOf(result []byte) (int, map[string]int, bool) {
+func trendOf(result []byte) (int, map[string]int, map[string]string, bool) {
 	var r struct {
 		Overall   struct{ Score int }
 		PerEngine []struct {
 			Engine           string
 			Score, Attempted int
 		}
+		Models map[string]string
 	}
 	if len(result) == 0 || json.Unmarshal(result, &r) != nil {
-		return 0, nil, false
+		return 0, nil, nil, false
 	}
 	engines := map[string]int{}
 	for _, e := range r.PerEngine {
@@ -219,7 +221,7 @@ func trendOf(result []byte) (int, map[string]int, bool) {
 			engines[e.Engine] = e.Score
 		}
 	}
-	return r.Overall.Score, engines, true
+	return r.Overall.Score, engines, r.Models, true
 }
 
 // finished is one stored rating in the site's history: a tracked run, or the
@@ -272,8 +274,8 @@ func (s *Server) getTrend(w http.ResponseWriter, r *http.Request, u db.User) {
 	}
 	points := make([]trendPoint, 0, len(runs))
 	for _, x := range runs {
-		if score, engines, ok := trendOf(x.Result); ok {
-			points = append(points, trendPoint{ID: x.ID, Kind: x.Kind, At: x.At, Score: score, Engines: engines})
+		if score, engines, models, ok := trendOf(x.Result); ok {
+			points = append(points, trendPoint{ID: x.ID, Kind: x.Kind, At: x.At, Score: score, Engines: engines, Models: models})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"runs": points})

@@ -138,6 +138,14 @@ func TestRun(t *testing.T) {
 	if r.Overall.Cited != 0 || r.Overall.CitationRate != 0 {
 		t.Fatalf("no answer cited our host: %+v", r.Overall)
 	}
+	// Which model each engine was, recorded with the run: the free rating
+	// strips the answers, and a trend needs this to say when a model changed.
+	if r.Models["chatgpt"] != "gpt/model" || r.Models["perplexity"] != "perp/model" {
+		t.Fatalf("models: %v", r.Models)
+	}
+	if _, ok := r.Models["aio"]; ok {
+		t.Fatalf("an engine that answered nothing has no model to pin: %v", r.Models)
+	}
 	if len(r.Diagnoses) != 3 || !strings.Contains(r.Diagnoses[0].Why, "Perplexity only names") {
 		t.Fatalf("diagnoses: %+v", r.Diagnoses)
 	}
@@ -409,7 +417,6 @@ func TestRunCarriesTheMarketToTheProfileAndTheEngines(t *testing.T) {
 		}
 	}
 }
-
 
 // citing answers every query with a competitor's name and our own page in
 // the sources: the engine read us and recommended someone else.

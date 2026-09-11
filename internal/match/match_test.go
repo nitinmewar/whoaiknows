@@ -68,8 +68,8 @@ func TestPosition(t *testing.T) {
 func TestNamedAndCitedAreSeparateFacts(t *testing.T) {
 	m := New("Acme Widgets Inc.", "acmewidgets.com", nil)
 	cases := []struct {
-		text                     string
-		urls                     []string
+		text                    string
+		urls                    []string
 		named, cited, mentioned bool
 	}{
 		// Recommended, and the engine read our page: both.
