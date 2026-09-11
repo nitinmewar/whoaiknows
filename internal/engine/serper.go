@@ -74,7 +74,8 @@ func (e *SerperEngine) Ask(ctx context.Context, q string, m Market) (Answer, err
 	if err := json.Unmarshal(raw, &sr); err != nil {
 		return Answer{}, err
 	}
-	a := Answer{Engine: "aio", Query: q, RanAt: time.Now().UTC(), CostUSD: 0.001}
+	// An AI Overview is a search result by definition.
+	a := Answer{Engine: "aio", Query: q, RanAt: time.Now().UTC(), CostUSD: 0.001, Searched: true}
 	var parts []string
 	for _, t := range sr.AIOverview.TextBlocks {
 		parts = append(parts, t.Snippet)

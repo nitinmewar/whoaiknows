@@ -20,6 +20,10 @@ type Answer struct {
 	RanAt     time.Time `json:"ran_at"`
 	CostUSD   float64   `json:"cost_usd"`
 	Err       string    `json:"err,omitempty"` // non-empty means missing result
+	// Searched says the engine read the web for this answer. We cannot see
+	// the search itself; the proxy is citations, and an answer without any
+	// from a searching engine came from memory. See spec/15.
+	Searched bool `json:"searched"`
 }
 
 // Market is where the buyer is and what they read in: ISO 3166-1 alpha-2 and
@@ -73,7 +77,8 @@ func (e *LLMEngine) Ask(ctx context.Context, q string, m Market) (Answer, error)
 	if err != nil {
 		return Answer{}, err
 	}
-	return Answer{Engine: e.name, Query: q, Text: res.Text, CitedURLs: res.Citations, RanAt: time.Now().UTC(), CostUSD: res.CostUSD}, nil
+	return Answer{Engine: e.name, Query: q, Text: res.Text, CitedURLs: res.Citations, RanAt: time.Now().UTC(), CostUSD: res.CostUSD,
+		Searched: len(res.Citations) > 0}, nil
 }
 
 // Models are the per-engine OpenRouter slugs, overridable by env.

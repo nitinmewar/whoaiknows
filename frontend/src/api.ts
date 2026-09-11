@@ -4,12 +4,14 @@ export type Breakdown = {
   // Beside the score, not inside it: answers that cited our own domain.
   // Missing on ratings stored before spec 15.
   Cited?: number; CitationRate?: number
+  // Answers that read the web; the rest came from the model's memory.
+  Searched?: number
 }
 export type Claim = { claim: string; correction: string }
 export type Result = {
   Engine: string; Query: string; Missing: boolean; Mentioned: boolean; Position: number
   // Mentioned is Named or Cited. Both absent on ratings stored before spec 15.
-  Named?: boolean; Cited?: boolean
+  Named?: boolean; Cited?: boolean; Searched?: boolean
   Sentiment: string; Accuracy: string; Brands: string[] | null; Claims?: Claim[] | null
 }
 export type EngineScore = { Engine: string } & Breakdown

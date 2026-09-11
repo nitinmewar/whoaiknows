@@ -67,6 +67,7 @@ type Result struct {
 	Mentioned     bool // Named or Cited: what the score counts
 	Named         bool // an alias appears in the answer text
 	Cited         bool // our own host appears in the cited sources
+	Searched      bool // the engine read the web; false means a memory answer
 	Position      int
 	Sentiment     string
 	Accuracy      string
@@ -212,7 +213,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	r.Results = make([]Result, len(r.Answers))
 	byEngine := map[string][]int{}
 	for i, a := range r.Answers {
-		r.Results[i] = Result{Engine: a.Engine, Query: a.Query, Missing: a.Err != ""}
+		r.Results[i] = Result{Engine: a.Engine, Query: a.Query, Missing: a.Err != "", Searched: a.Err == "" && a.Searched}
 		if a.Err == "" {
 			byEngine[a.Engine] = append(byEngine[a.Engine], i)
 		}
@@ -415,7 +416,7 @@ func toScore(rs []Result, eng string) []score.Result {
 	var out []score.Result
 	for _, r := range rs {
 		if eng == "" || r.Engine == eng {
-			out = append(out, score.Result{Missing: r.Missing, Mentioned: r.Mentioned, Cited: r.Cited, Position: r.Position, Accuracy: r.Accuracy})
+			out = append(out, score.Result{Missing: r.Missing, Mentioned: r.Mentioned, Cited: r.Cited, Searched: r.Searched, Position: r.Position, Accuracy: r.Accuracy})
 		}
 	}
 	return out

@@ -204,6 +204,7 @@ function Counts({ r }: { r: Rating }) {
     <Typography variant="body2" color="text.secondary" sx={{ mt: -0.5 }}>
       Named in {named} of {o.Attempted} answers. Cited as a source in {o.Cited}.
       {citedOnly > 0 && ` In ${citedOnly}, your page was cited under someone else's recommendation.`}
+      {o.Searched != null && o.Searched < o.Attempted && ` ${o.Attempted - o.Searched} answered from memory without reading the web.`}
     </Typography>
   )
 }

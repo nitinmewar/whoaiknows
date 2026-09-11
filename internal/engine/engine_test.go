@@ -298,3 +298,41 @@ func TestRunHandsTheMarketToEveryEngine(t *testing.T) {
 		}
 	}
 }
+
+// An answer with no citations from an engine that searches the web answered
+// from memory, which measures the model's training data and not visibility.
+// The flag is the proxy; a Google AI Overview is the search itself.
+func TestSearchedIsInferredFromCitations(t *testing.T) {
+	var cite bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cite {
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"Acme","annotations":[{"type":"url_citation","url_citation":{"url":"https://x.example/"}}]}}],"usage":{"cost":0.01}}`)
+			return
+		}
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"Acme, from memory."}}],"usage":{"cost":0.01}}`)
+	}))
+	defer srv.Close()
+	c := llm.New("k", "j")
+	c.BaseURL = srv.URL
+	e := NewLLM("chatgpt", "openai/test", c)
+
+	cite = true
+	a, err := e.Ask(context.Background(), "q", Market{})
+	if err != nil || !a.Searched {
+		t.Fatalf("an answer with citations searched: %+v %v", a, err)
+	}
+	cite = false
+	a, err = e.Ask(context.Background(), "q", Market{})
+	if err != nil || a.Searched {
+		t.Fatalf("an answer without citations did not: %+v %v", a, err)
+	}
+
+	serper := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"aiOverview":{"textBlocks":[{"snippet":"ok"}]}}`)
+	}))
+	defer serper.Close()
+	se := &SerperEngine{key: "k", http: serper.Client(), url: serper.URL}
+	if a, err := se.Ask(context.Background(), "q", Market{}); err != nil || !a.Searched {
+		t.Fatalf("an AI Overview is the search: %+v %v", a, err)
+	}
+}

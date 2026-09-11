@@ -40,8 +40,8 @@ const exportRun = `{
     {"engine":"gemini","query":"what should I use for invoicing?","cited_urls":[],"ran_at":"2026-09-09T10:02:00Z","err":"timeout"}
   ],
   "Results": [
-    {"Engine":"chatgpt","Query":"=cmd|' /c calc'!A1","Mentioned":true,"Named":true,"Cited":true,"Position":2,"Sentiment":"positive","Accuracy":"ok","Brands":["Widgetron","Acme"]},
-    {"Engine":"chatgpt","Query":"what should I use for invoicing?","Mentioned":true,"Named":false,"Cited":true,"Brands":["Widgetron"]},
+    {"Engine":"chatgpt","Query":"=cmd|' /c calc'!A1","Mentioned":true,"Named":true,"Cited":true,"Searched":true,"Position":2,"Sentiment":"positive","Accuracy":"ok","Brands":["Widgetron","Acme"]},
+    {"Engine":"chatgpt","Query":"what should I use for invoicing?","Mentioned":true,"Named":false,"Cited":true,"Searched":false,"Brands":["Widgetron"]},
     {"Engine":"gemini","Query":"what should I use for invoicing?","Missing":true}
   ]
 }`
@@ -81,14 +81,17 @@ func TestResultsCSVCarriesEveryAnswerAndCannotCarryAFormula(t *testing.T) {
 		t.Fatalf("header plus one row per answer, got %d rows: %v", len(rows), rows)
 	}
 	head := strings.Join(rows[0], ",")
-	for _, col := range []string{"engine", "query", "mentioned", "named", "cited", "position", "sentiment", "brands", "cited_urls"} {
+	for _, col := range []string{"engine", "query", "mentioned", "named", "cited", "searched", "position", "sentiment", "brands", "cited_urls"} {
 		if !strings.Contains(head, col) {
 			t.Fatalf("header missing %q: %q", col, head)
 		}
 	}
 	first := row(t, rows, 1)
-	if first["named"] != "true" || first["cited"] != "true" {
-		t.Fatalf("both facts on a row: %v", first)
+	if first["named"] != "true" || first["cited"] != "true" || first["searched"] != "true" {
+		t.Fatalf("every fact on a row: %v", first)
+	}
+	if second := row(t, rows, 2); second["searched"] != "false" {
+		t.Fatalf("a memory answer says so: %v", second)
 	}
 	// Our page cited under a rival's recommendation: mentioned, not named.
 	if second := row(t, rows, 2); second["mentioned"] != "true" || second["named"] != "false" || second["cited"] != "true" {

@@ -85,3 +85,22 @@ func TestCitedIsCountedBesideTheScoreNotInsideIt(t *testing.T) {
 		t.Fatalf("Cited must not move the score: %d vs %d", got.Score, b.Score)
 	}
 }
+
+func TestSearchedIsCountedNotScored(t *testing.T) {
+	rs := []Result{
+		{Mentioned: true, Searched: true, Position: 1, Accuracy: "ok"},
+		{Mentioned: false, Searched: true},
+		{Mentioned: false, Searched: false},
+		{Missing: true, Searched: true},
+	}
+	b := Compute(rs, Signals{})
+	if b.Attempted != 3 || b.Searched != 2 {
+		t.Fatalf("a missing answer does not count as searched: %+v", b)
+	}
+	for i := range rs {
+		rs[i].Searched = !rs[i].Searched
+	}
+	if got := Compute(rs, Signals{}); got.Score != b.Score {
+		t.Fatalf("Searched must not move the score: %d vs %d", got.Score, b.Score)
+	}
+}
