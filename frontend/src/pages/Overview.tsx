@@ -5,6 +5,7 @@ import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded'
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
 import { useApp, useSiteRating } from '../AppLayout'
+import KnownByName from '../components/KnownByName'
 import Chart, { Donut, Legend, type Line } from '../components/Chart'
 import { EngineLogo, EngineName } from '../components/EngineLogo'
 import {
@@ -289,6 +290,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
         {r.Headline || `Named in ${r.Overall.Mentioned} of ${r.Overall.Attempted} answers across ${engines.length} engines.`}
       </VerdictLine>
       <Counts r={r} />
+      <KnownByName r={r} />
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 1.5 }}>
         <Card sx={{ gridColumn: { lg: 'span 7' }, p: 2.5 }}>

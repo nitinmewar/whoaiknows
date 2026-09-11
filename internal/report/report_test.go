@@ -189,3 +189,42 @@ func TestDueSendsTheMondaySummaryAndAlertDaysOnly(t *testing.T) {
 		t.Fatal("a first run mails on Monday only")
 	}
 }
+
+// The mail carries the name check in one sentence under the score, and an
+// engine that stops knowing the business is an alert once it has held.
+func TestWeeklyCarriesTheNameCheckAndAlertsWhenAnEngineForgets(t *testing.T) {
+	known := func(engines ...string) []rating.Recognition {
+		var out []rating.Recognition
+		for _, e := range engines {
+			out = append(out, rating.Recognition{Engine: e, Verdict: "known"})
+		}
+		return out
+	}
+	now := sample(58, map[string]int{"chatgpt": 71})
+	now.Profile.Name = "Acme"
+	now.Recognition = append(known("gemini"), rating.Recognition{Engine: "chatgpt", Verdict: "unknown"})
+	_, body := Weekly(now, nil, "https://app.example/app")
+	if !strings.Contains(body, "1 of 2 engines knows Acme by name. ChatGPT has never heard of it.") {
+		t.Fatalf("the name check sits under the score:\n%s", body)
+	}
+
+	// Known on the baseline, forgotten on the last two runs: an alert.
+	base := sample(58, map[string]int{"chatgpt": 71})
+	base.Recognition = known("chatgpt", "gemini")
+	prev := sample(58, map[string]int{"chatgpt": 71})
+	prev.Recognition = append(known("gemini"), rating.Recognition{Engine: "chatgpt", Verdict: "unknown"})
+	subject, body := Weekly(now, []*rating.Rating{prev, base}, "https://app.example/app")
+	if !strings.Contains(body, "ChatGPT no longer knows you by name.") || !strings.Contains(subject, "no longer knows you") {
+		t.Fatalf("an engine forgetting the name is news:\n%s\n%s", subject, body)
+	}
+	// Forgotten only today: not yet.
+	prev.Recognition = known("chatgpt", "gemini")
+	if _, body := Weekly(now, []*rating.Rating{prev, base}, "https://app.example/app"); strings.Contains(body, "no longer knows") {
+		t.Fatalf("one run of forgetting is noise:\n%s", body)
+	}
+	// A run without the check says nothing about it.
+	plain := sample(58, map[string]int{"chatgpt": 71})
+	if _, body := Weekly(plain, nil, "https://app.example/app"); strings.Contains(body, "by name") {
+		t.Fatalf("no check, no line:\n%s", body)
+	}
+}

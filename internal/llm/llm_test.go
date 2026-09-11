@@ -808,17 +808,18 @@ func TestRecognizeMapsEveryVerdict(t *testing.T) {
 			{"verdict":"partial","summary":"A widget maker in Munich.","wrong_claims":[{"claim":"based in Munich","correction":"Berlin","kind":"contradiction"},{"claim":"founded 2010","correction":"The facts do not mention a founding year","kind":"unverified"}]},
 			{"verdict":"confused","summary":"A 1990s arcade game about widgets.","wrong_claims":[]},
 			{"verdict":"unknown","summary":"","wrong_claims":[]},
-			{"verdict":"famous","summary":"` + strings.Repeat("long ", 80) + `","wrong_claims":[]}]}`
+			{"verdict":"famous","summary":"` + strings.Repeat("long ", 80) + `","wrong_claims":[]},
+			{"verdict":"partial","summary":"A widget maker.","wrong_claims":[{"claim":"has 50 staff","correction":"The facts do not state a headcount","kind":"unverified"}]}]}`
 	})
 	defer srv.Close()
 	c := New("test-key", "judge-model")
 	c.BaseURL = srv.URL
 	p := Profile{Name: "Acme Widgets", What: "widgets for teams", Location: "Berlin", Facts: "Acme Widgets makes widgets in Berlin."}
-	out, cost, err := c.Recognize(context.Background(), p, []string{"a1", "a2", "a3", "I have no information about Acme Widgets.", "a5", "a6"})
+	out, cost, err := c.Recognize(context.Background(), p, []string{"a1", "a2", "a3", "I have no information about Acme Widgets.", "a5", "a6", "a7"})
 	if err != nil || cost == 0 {
 		t.Fatalf("%v cost %v", err, cost)
 	}
-	if len(out) != 6 {
+	if len(out) != 7 {
 		t.Fatalf("one verdict per answer asked, padded when the reply is short: %d", len(out))
 	}
 	if out[0].Verdict != "known" || out[1].Verdict != "partial" || out[2].Verdict != "confused" || out[3].Verdict != "unknown" {
@@ -827,8 +828,12 @@ func TestRecognizeMapsEveryVerdict(t *testing.T) {
 	if out[4].Verdict != "unknown" || len(out[4].Summary) > 200 {
 		t.Fatalf("an invented verdict is unknown and the summary is capped: %+v", out[4])
 	}
-	if out[5].Verdict != "" {
-		t.Fatalf("an answer the reply did not cover has no verdict: %+v", out[5])
+	if out[6].Verdict != "" {
+		t.Fatalf("an answer the reply did not cover has no verdict: %+v", out[6])
+	}
+	// Partial with only unverified claims is known: nothing it said was wrong.
+	if out[5].Verdict != "known" || len(out[5].Claims) != 0 {
+		t.Fatalf("partial without a contradiction is known: %+v", out[5])
 	}
 	if len(out[1].Claims) != 1 || out[1].Claims[0].Correction != "Berlin" {
 		t.Fatalf("only contradictions survive: %+v", out[1].Claims)

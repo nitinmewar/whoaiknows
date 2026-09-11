@@ -124,6 +124,22 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			Detail:  fmt.Sprintf("Engines lift the first plain statement of what a company is. Open with %q and the rest of the sentence, before any marketing copy.", r.Profile.Name+" is"),
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.Definition = true })})
 	}
+	// An engine that does not know the business by name, or confuses it with
+	// something else, has an entity problem no content on the losing prompts
+	// fixes. The gain is what the entity signals would add; the fix is kept
+	// even at zero, since being known is not a score input (spec/18).
+	if unknown, confused := recognitionGaps(r); len(unknown)+len(confused) > 0 {
+		var parts []string
+		if len(unknown) > 0 {
+			parts = append(parts, list(unknown)+" "+plural(len(unknown), "has", "have")+" never heard of "+r.Profile.Name)
+		}
+		for _, c := range confused {
+			parts = append(parts, c)
+		}
+		add(Fix{Key: "recognition", Category: "entity", Title: "Make " + r.Profile.Name + " a known name to the engines", Artifact: "entity_page",
+			Detail:  strings.Join(parts, "; ") + ". Asked about you by name, an engine falls back to its search and its memory. An entity page that opens with a one-sentence definition, Organization JSON-LD, and the same facts on your public profiles (LinkedIn, Crunchbase, G2 or your category's directory) give it something to find.",
+			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.EntityPage, s.Definition, s.JSONLD = true, true, true })})
+	}
 	// llms.txt carries no weight (spec/03), so it is never a fix; the artifact stays as an optional extra.
 
 	// Presence: hosts cited in answers that do not name us, one fix per host.
@@ -266,7 +282,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 	// A fix that cannot move the score is noise, unless it is all there is.
 	kept := fixes[:0]
 	for _, f := range fixes {
-		if f.EstGain > 0 || len(kept) < 3 && len(fixes) <= 3 {
+		if f.EstGain > 0 || f.Key == "recognition" || len(kept) < 3 && len(fixes) <= 3 {
 			kept = append(kept, f)
 		}
 	}

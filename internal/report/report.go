@@ -68,6 +68,22 @@ func alerts(now *rating.Rating, hist []*rating.Rating) []string {
 			out = append(out, fmt.Sprintf("%s overtook you: named in %d answers to your %d.", c.Name, c.Mentions, now.Overall.Mentioned))
 		}
 	}
+	// An engine that knew the business by name and has not for two runs.
+	knows := func(r *rating.Rating) map[string]bool {
+		m := map[string]bool{}
+		for _, x := range r.Recognition {
+			if x.Verdict == "known" || x.Verdict == "partial" {
+				m[x.Engine] = true
+			}
+		}
+		return m
+	}
+	baseKnows, prevKnows, nowKnows := knows(base), knows(prev), knows(now)
+	for _, x := range now.Recognition {
+		if baseKnows[x.Engine] && !prevKnows[x.Engine] && !nowKnows[x.Engine] && !x.Missing && x.Verdict != "" {
+			out = append(out, fmt.Sprintf("%s no longer knows you by name.", label(x.Engine)))
+		}
+	}
 	lost := []string{}
 	baseNamed, prevNamed, nowNamed := namedQueries(base), namedQueries(prev), namedQueries(now)
 	for _, q := range base.Queries {
@@ -119,6 +135,9 @@ func Weekly(now *rating.Rating, hist []*rating.Rating, dashboardURL string) (sub
 		}
 	}
 	fmt.Fprintf(&b, "Named in %d of %d answers.\n", now.Overall.Mentioned, now.Overall.Attempted)
+	if h := rating.RecognitionHeadline(now); h != "" {
+		b.WriteString(h + "\n")
+	}
 
 	// The one thing a customer wants at the top of a weekly mail is what went
 	// wrong, if anything did.

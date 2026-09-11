@@ -158,3 +158,21 @@ func list(names []string) string {
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
+
+// recognitionGaps names the engines that do not know the business: the
+// unknown ones by label, the confused ones as a phrase saying with what.
+func recognitionGaps(r *Rating) (unknown, confused []string) {
+	for _, x := range r.Recognition {
+		switch x.Verdict {
+		case "unknown":
+			unknown = append(unknown, Label(x.Engine))
+		case "confused":
+			with := "something else"
+			if x.Summary != "" {
+				with = strings.TrimSuffix(x.Summary, ".")
+			}
+			confused = append(confused, Label(x.Engine)+" confuses it with "+with)
+		}
+	}
+	return unknown, confused
+}

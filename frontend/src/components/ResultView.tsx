@@ -7,6 +7,7 @@ import { Link as RouterLink } from 'react-router-dom'
 import { band, type Rating, type Result } from '../api'
 import { ease, mono } from '../theme'
 import { EngineName } from './EngineLogo'
+import KnownByName from './KnownByName'
 import { Card, MetricCell, Stat, StatRow, Tag, tabular } from './ui'
 import type { Tone } from '../theme'
 
@@ -193,6 +194,8 @@ export default function ResultView({ r, compact = false, fullHref }: { r: Rating
       {!compact && <Box sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}><ResultStats r={r} /></Box>}
 
       <Card sx={{ p: 0, overflow: 'hidden' }}><EngineStrip r={r} /></Card>
+
+      <KnownByName r={r} />
 
       {!compact && (
         <Box>

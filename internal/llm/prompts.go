@@ -283,6 +283,11 @@ wrong_claims: statements about the target business only, as for any judgement. k
 			claims = append(claims, Claim{Claim: capStr(cl.Claim, 300), Correction: capStr(cl.Correction, 300)})
 		}
 		r.Claims = claims
+		// Partial means a contradiction; if every claim was only unverified,
+		// the engine described the business and nothing it said was wrong.
+		if r.Verdict == "partial" && len(r.Claims) == 0 {
+			r.Verdict = "known"
+		}
 		rs[i] = r
 	}
 	return rs, cost, nil
