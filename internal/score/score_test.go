@@ -58,3 +58,30 @@ func TestUnreliable(t *testing.T) {
 		t.Fatal("empty must be unreliable")
 	}
 }
+
+// Citation is counted beside mention, never inside the score: the formula is
+// unchanged by this field, which a test pins so a later edit cannot slip it
+// into the weights unnoticed.
+func TestCitedIsCountedBesideTheScoreNotInsideIt(t *testing.T) {
+	rs := []Result{
+		{Mentioned: true, Cited: true, Position: 1, Accuracy: "ok"},
+		{Mentioned: true, Cited: false, Position: 2, Accuracy: "ok"},
+		{Mentioned: true, Cited: true, Position: 1, Accuracy: "ok"},
+		{Mentioned: false},
+		{Missing: true, Cited: true}, // a missing answer counts for nothing
+	}
+	b := Compute(rs, Signals{})
+	if b.Attempted != 4 || b.Mentioned != 3 || b.Cited != 2 {
+		t.Fatalf("counts: %+v", b)
+	}
+	if b.CitationRate != 0.5 {
+		t.Fatalf("citation rate is cited over attempted: %v", b.CitationRate)
+	}
+	// Same inputs with every Cited flipped give the same score.
+	for i := range rs {
+		rs[i].Cited = !rs[i].Cited
+	}
+	if got := Compute(rs, Signals{}); got.Score != b.Score {
+		t.Fatalf("Cited must not move the score: %d vs %d", got.Score, b.Score)
+	}
+}

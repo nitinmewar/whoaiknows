@@ -60,3 +60,39 @@ func TestPosition(t *testing.T) {
 		t.Fatalf("absent: got %d want 3", got)
 	}
 }
+
+// Being named in the answer and being cited as a source are two different
+// facts. Mentioned is their union, which the score has always used; the two
+// halves are exposed so "recommended but not the source" and "cited inside a
+// competitor's recommendation" can each be counted.
+func TestNamedAndCitedAreSeparateFacts(t *testing.T) {
+	m := New("Acme Widgets Inc.", "acmewidgets.com", nil)
+	cases := []struct {
+		text                     string
+		urls                     []string
+		named, cited, mentioned bool
+	}{
+		// Recommended, and the engine read our page: both.
+		{"Acme Widgets is the best pick.", []string{"https://acmewidgets.com/pricing"}, true, true, true},
+		// Recommended without being the source.
+		{"Acme Widgets is the best pick.", []string{"https://techreview.example/best"}, true, false, true},
+		// Our page cited under a competitor's recommendation: cited, not named.
+		{"Widgetron is the best pick.", []string{"https://www.acmewidgets.com/compare"}, false, true, true},
+		// Neither.
+		{"Widgetron is the best pick.", []string{"https://widgetron.example/"}, false, false, false},
+		// A subdomain is still our host; a lookalike is not.
+		{"", []string{"https://docs.acmewidgets.com/x"}, false, true, true},
+		{"", []string{"https://notacmewidgets.com/x"}, false, false, false},
+	}
+	for _, c := range cases {
+		if got := m.Named(c.text); got != c.named {
+			t.Errorf("Named(%q) = %v, want %v", c.text, got, c.named)
+		}
+		if got := m.Cited(c.urls); got != c.cited {
+			t.Errorf("Cited(%v) = %v, want %v", c.urls, got, c.cited)
+		}
+		if got := m.Mentioned(c.text, c.urls); got != c.mentioned {
+			t.Errorf("Mentioned(%q, %v) = %v, want %v", c.text, c.urls, got, c.mentioned)
+		}
+	}
+}

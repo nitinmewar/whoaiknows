@@ -67,17 +67,30 @@ func normalize(s string) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-// Mentioned reports whether any alias appears in text (word-bounded, one edit
-// allowed on tokens of 6+ chars) or any cited URL is on the brand's host.
+// Mentioned is Named or Cited: the definition of presence the score has
+// always used. The two halves are separate facts and are exposed separately,
+// because "recommended but not the source" and "our page cited under a
+// competitor's recommendation" are different problems with different fixes.
 func (m *Matcher) Mentioned(text string, citedURLs []string) bool {
-	for _, u := range citedURLs {
-		if m.ownHost(u) {
-			return true
-		}
-	}
+	return m.Cited(citedURLs) || m.Named(text)
+}
+
+// Named reports whether any alias appears in the answer text, word-bounded,
+// with one edit allowed on tokens of 6+ chars.
+func (m *Matcher) Named(text string) bool {
 	toks := strings.Fields(normalize(text))
 	for _, alias := range m.aliases {
 		if containsSeq(toks, alias) {
+			return true
+		}
+	}
+	return false
+}
+
+// Cited reports whether any cited URL is on the brand's own host.
+func (m *Matcher) Cited(citedURLs []string) bool {
+	for _, u := range citedURLs {
+		if m.ownHost(u) {
 			return true
 		}
 	}

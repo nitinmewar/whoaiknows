@@ -6,6 +6,7 @@ import "math"
 type Result struct {
 	Missing   bool // engine call failed; excluded from all ratios
 	Mentioned bool
+	Cited     bool   // our own domain among the cited sources; counted, not scored
 	Position  int    // 1-based, only when Mentioned
 	Accuracy  string // ok|partial|wrong, only when Mentioned
 }
@@ -70,7 +71,11 @@ type Breakdown struct {
 	Score                                    int
 	MentionRate, Position, Accuracy, Signals float64
 	Attempted, Mentioned                     int
-	Unreliable                               bool // under half of engine calls succeeded
+	// Cited and CitationRate sit beside the score and are not inputs to it.
+	// Being recommended and being the source are different facts; see spec/15.
+	Cited        int
+	CitationRate float64
+	Unreliable   bool // under half of engine calls succeeded
 }
 
 func Compute(rs []Result, sig Signals) Breakdown {
@@ -81,6 +86,9 @@ func Compute(rs []Result, sig Signals) Breakdown {
 			continue
 		}
 		b.Attempted++
+		if r.Cited {
+			b.Cited++
+		}
 		if !r.Mentioned {
 			continue
 		}
@@ -91,6 +99,7 @@ func Compute(rs []Result, sig Signals) Breakdown {
 	b.Unreliable = len(rs) == 0 || b.Attempted*2 < len(rs)
 	if b.Attempted > 0 {
 		b.MentionRate = float64(b.Mentioned) / float64(b.Attempted)
+		b.CitationRate = float64(b.Cited) / float64(b.Attempted)
 	}
 	if b.Mentioned > 0 {
 		b.Position = posSum / float64(b.Mentioned)
