@@ -56,6 +56,8 @@ func extract(pageURL string, raw []byte) extracted {
 				}
 			}
 			switch n.Data {
+			case "table":
+				e.Tables++
 			case "script":
 				if attr(n, "type") == "application/ld+json" && n.FirstChild != nil {
 					e.JSONLD = append(e.JSONLD, strings.TrimSpace(n.FirstChild.Data))

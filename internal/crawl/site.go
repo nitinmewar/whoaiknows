@@ -2,6 +2,7 @@ package crawl
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ type Page struct {
 	URL, Title, Description, Text string
 	Headings                      []string `json:"-"`
 	Paragraphs                    []string `json:"-"`
+	Tables                        int      `json:"-"` // comparison tables: the most cited page shape
 }
 
 // SignalDetail is the evidence behind the content signals, for the report.
@@ -200,4 +202,33 @@ func hasOrgSchema(blocks []string) bool {
 		}
 	}
 	return false
+}
+
+// Page reads one page a cited URL points at, under the same guards as the
+// site crawl: the SSRF dial, the redirect cap, the body cap, the timeout, and
+// that host's robots.txt. A cited URL comes from an engine answer and is
+// untrusted; it gets nothing weaker than the customer's own site does.
+func (c *Client) Page(ctx context.Context, raw string) (Page, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return Page{}, err
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return Page{}, fmt.Errorf("not a web page: %s", raw)
+	}
+	rb := &robots{groups: map[string][]rule{}}
+	if b, _, err := c.get(ctx, u.Scheme+"://"+u.Host+"/robots.txt"); err == nil {
+		rb = parseRobots(string(b))
+	}
+	if !rb.allowed(UserAgent, u.Path) {
+		return Page{}, fmt.Errorf("robots.txt disallows %s", u.Path)
+	}
+	body, ct, err := c.get(ctx, u.String())
+	if err != nil {
+		return Page{}, err
+	}
+	if !strings.Contains(ct, "html") {
+		return Page{}, fmt.Errorf("not html: %s", ct)
+	}
+	return extract(u.String(), body).Page, nil
 }
