@@ -356,6 +356,18 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		log.Printf("rating %s: artifacts: %v", domain, wErr)
 	}
 	r.Artifacts = buildArtifacts(r, arts)
+	// The pages are written up after the analysis, because the move each
+	// note is written against comes from the host type the analysis assigns.
+	// Only pages read this run and not yet written up are sent.
+	if ev := pageEvidence(r); len(ev) > 0 {
+		notes, cost, err := d.LLM.Pages(ctx, r.Profile, ev)
+		r.CostUSD += cost
+		if err != nil {
+			log.Printf("rating %s: pages: %v", domain, err)
+		} else {
+			applyPageNotes(r, notes)
+		}
+	}
 	r.Duration = time.Since(start)
 	return r, nil
 }

@@ -10,6 +10,7 @@ import (
 
 	"geo/internal/crawl"
 	"geo/internal/engine"
+	"geo/internal/llm"
 	"geo/internal/match"
 )
 
@@ -49,6 +50,7 @@ type PageNote struct {
 	What      string // the page in one phrase
 	Why       string // why an engine cites it, resting on a fact above
 	Do        string // the one thing to publish, post, pitch or fix
+	excerpt   string // the opening of the page text, for the writer during the run only
 }
 
 // pageCandidates ranks the cited URLs by how many answers cite them, drops
@@ -163,6 +165,13 @@ func pageNotes(r *Rating, cands []PageNote, got map[string]crawl.PageResult, kno
 			out = append(out, n)
 			continue
 		}
+		// A page with no readable text is a JavaScript shell to us and to an
+		// engine reading it the same way; there is nothing to write up.
+		if len(strings.Fields(f.Page.Text)) == 0 {
+			n.Reason = "no readable text; the page is rendered by JavaScript"
+			out = append(out, n)
+			continue
+		}
 		n.Fetched = true
 		pageFacts(&n, f.Page, m, rivals)
 		out = append(out, n)
@@ -180,6 +189,7 @@ var (
 func pageFacts(n *PageNote, p crawl.Page, m *match.Matcher, rivals []string) {
 	n.Title = capChars(strings.TrimSpace(p.Title), 200)
 	n.Words = len(strings.Fields(p.Text))
+	n.excerpt = capChars(strings.TrimSpace(p.Text), maxPageExcerpt)
 	n.Tables = p.Tables
 	n.Priced = priceRe.MatchString(p.Text)
 	for _, y := range yearRe.FindAllString(p.Text, -1) {
@@ -274,6 +284,42 @@ func linkPages(r *Rating) {
 			if p.Fetched && contains(p.Queries, d.Query) && len(d.Pages) < 3 {
 				d.Pages = append(d.Pages, p.URL)
 			}
+		}
+	}
+}
+
+// maxPageExcerpt is how much of a page the writer sees: the opening, where a
+// direct answer lives if the page has one.
+const maxPageExcerpt = 1500
+
+// pageEvidence is what the writer model gets: the fetched pages that have no
+// copy yet, with their measured facts and the opening of their text. A page
+// reused from a previous run already carries its copy and is not sent.
+func pageEvidence(r *Rating) []llm.PageEvidence {
+	var out []llm.PageEvidence
+	for _, p := range r.Pages {
+		if !p.Fetched || p.What != "" {
+			continue
+		}
+		out = append(out, llm.PageEvidence{
+			URL: p.URL, Type: p.Type, Count: p.Count, Queries: p.Queries, Title: p.Title,
+			Words: p.Words, Tables: p.Tables, Year: p.Year, Priced: p.Priced, Questions: p.Questions,
+			Brands: p.Brands, NamesUs: p.NamesUs, OurPlace: p.OurPlace, Move: p.Move,
+			Excerpt: p.excerpt,
+		})
+	}
+	return out
+}
+
+// applyPageNotes lands each write-up on its page by URL.
+func applyPageNotes(r *Rating, notes []llm.PageCopy) {
+	byURL := map[string]llm.PageCopy{}
+	for _, n := range notes {
+		byURL[n.URL] = n
+	}
+	for i := range r.Pages {
+		if n, ok := byURL[r.Pages[i].URL]; ok {
+			r.Pages[i].What, r.Pages[i].Why, r.Pages[i].Do = n.What, n.Why, n.Do
 		}
 	}
 }
