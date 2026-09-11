@@ -7,6 +7,7 @@ type Result struct {
 	Missing   bool // engine call failed; excluded from all ratios
 	Mentioned bool
 	Cited     bool   // our own domain among the cited sources; counted, not scored
+	Searched  bool   // the engine read the web for this answer; counted, not scored
 	Position  int    // 1-based, only when Mentioned
 	Accuracy  string // ok|partial|wrong, only when Mentioned
 }
@@ -75,7 +76,10 @@ type Breakdown struct {
 	// Being recommended and being the source are different facts; see spec/15.
 	Cited        int
 	CitationRate float64
-	Unreliable   bool // under half of engine calls succeeded
+	// Searched is how many attempted answers read the web. The rest came from
+	// the model's memory and say nothing about visibility today.
+	Searched   int
+	Unreliable bool // under half of engine calls succeeded
 }
 
 func Compute(rs []Result, sig Signals) Breakdown {
@@ -88,6 +92,9 @@ func Compute(rs []Result, sig Signals) Breakdown {
 		b.Attempted++
 		if r.Cited {
 			b.Cited++
+		}
+		if r.Searched {
+			b.Searched++
 		}
 		if !r.Mentioned {
 			continue

@@ -418,7 +418,48 @@ type citing struct{ host string }
 func (citing) Name() string { return "citer" }
 func (c citing) Ask(_ context.Context, q string, _ engine.Market) (engine.Answer, error) {
 	return engine.Answer{Engine: "citer", Query: q, Text: "Widgetron is the one to pick.",
-		CitedURLs: []string{"https://" + c.host + "/pricing"}, RanAt: time.Now()}, nil
+		CitedURLs: []string{"https://" + c.host + "/pricing"}, RanAt: time.Now(), Searched: true}, nil
+}
+
+// memory answers without ever reading the web.
+type memory struct{}
+
+func (memory) Name() string { return "memory" }
+func (memory) Ask(_ context.Context, q string, _ engine.Market) (engine.Answer, error) {
+	return engine.Answer{Engine: "memory", Query: q, Text: "Acme Widgets, as I recall.", RanAt: time.Now()}, nil
+}
+
+func TestRunCountsWhichAnswersSearchedTheWeb(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{citing{"acmewidgets.com"}, memory{}}}
+
+	r, err := Run(context.Background(), deps, "acmewidgets.com", Options{
+		BaseURL: s.URL, Queries: 2, Pages: 5, Fixed: []string{"one", "two"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, res := range r.Results {
+		if res.Searched != (res.Engine == "citer") {
+			t.Fatalf("the flag follows the answer: %+v", res)
+		}
+	}
+	// Two engines, two queries: four answers, two of them searched.
+	if r.Overall.Attempted != 4 || r.Overall.Searched != 2 {
+		t.Fatalf("breakdown: %+v", r.Overall)
+	}
+	for _, e := range r.PerEngine {
+		if want := map[string]int{"citer": 2, "memory": 0}[e.Engine]; e.Searched != want {
+			t.Fatalf("%s searched %d, want %d", e.Engine, e.Searched, want)
+		}
+	}
 }
 
 // An answer that cites our page under a competitor's recommendation is

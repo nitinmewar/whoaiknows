@@ -39,7 +39,7 @@ func csvHeader(w http.ResponseWriter, filename string) *csv.Writer {
 // exportRow is one answer as the customer's spreadsheet sees it: what was
 // asked, on which engine, and what came back.
 var resultCols = []string{
-	"run_id", "ran_at", "engine", "query", "missing", "mentioned", "named", "cited",
+	"run_id", "ran_at", "engine", "query", "missing", "mentioned", "named", "cited", "searched",
 	"position", "sentiment", "accuracy", "brands", "cited_urls",
 }
 
@@ -77,11 +77,11 @@ func (s *Server) getResultsCSV(w http.ResponseWriter, r *http.Request, u db.User
 			RanAt     time.Time `json:"ran_at"`
 		}
 		Results []struct {
-			Engine, Query                    string
-			Missing, Mentioned, Named, Cited bool
-			Position                         int
-			Sentiment, Accuracy              string
-			Brands                           []string
+			Engine, Query                              string
+			Missing, Mentioned, Named, Cited, Searched bool
+			Position                                   int
+			Sentiment, Accuracy                        string
+			Brands                                     []string
 		}
 	}
 	if err := json.Unmarshal(run.Result, &stored); err != nil {
@@ -106,10 +106,10 @@ func (s *Server) getResultsCSV(w http.ResponseWriter, r *http.Request, u db.User
 			}
 			rec = append(rec,
 				strconv.FormatBool(res.Missing), strconv.FormatBool(res.Mentioned),
-				strconv.FormatBool(res.Named), strconv.FormatBool(res.Cited), pos,
+				strconv.FormatBool(res.Named), strconv.FormatBool(res.Cited), strconv.FormatBool(res.Searched), pos,
 				res.Sentiment, res.Accuracy, strings.Join(res.Brands, " | "))
 		} else {
-			rec = append(rec, "", "", "", "", "", "", "", "")
+			rec = append(rec, "", "", "", "", "", "", "", "", "")
 		}
 		rec = append(rec, strings.Join(a.CitedURLs, " | "))
 		for j, c := range rec {
