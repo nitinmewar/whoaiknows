@@ -82,8 +82,11 @@ func (d *DB) FinishRun(ctx context.Context, id int64, result []byte, cost float6
 	if errText != "" {
 		status = "failed"
 	}
+	// engines is derived in SQL from the result, the same expression the
+	// migration used to backfill history.
 	_, err := d.Exec(ctx,
-		`UPDATE runs SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), finished_at = now() WHERE id = $1`,
+		`UPDATE runs SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), finished_at = now(),
+		 engines = engine_stats($3::jsonb, $4) WHERE id = $1`,
 		id, status, result, cost, errText)
 	return err
 }
