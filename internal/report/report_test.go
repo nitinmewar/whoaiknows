@@ -32,7 +32,7 @@ func TestWeeklyReportNamesTheMoveAndTheWork(t *testing.T) {
 	now := sample(58, map[string]int{"chatgpt": 71, "gemini": 44, "perplexity": 62})
 	prev := sample(52, map[string]int{"chatgpt": 66, "gemini": 50, "perplexity": 60})
 
-	subject, body := Weekly(now, prev, "https://app.example/app")
+	subject, body := Weekly(now, []*rating.Rating{prev}, "https://app.example/app")
 
 	if !strings.Contains(subject, "acme.com") || !strings.Contains(subject, "58") || !strings.Contains(subject, "up 6") {
 		t.Fatalf("subject carries the domain, the score and the move: %q", subject)
@@ -73,7 +73,7 @@ func TestWeeklyReportFirstRunHasNothingToCompare(t *testing.T) {
 func TestWeeklyReportUnchangedScoreSaysSo(t *testing.T) {
 	now := sample(58, map[string]int{"chatgpt": 71})
 	prev := sample(58, map[string]int{"chatgpt": 71})
-	subject, body := Weekly(now, prev, "https://app.example/app")
+	subject, body := Weekly(now, []*rating.Rating{prev}, "https://app.example/app")
 	if !strings.Contains(subject, "unchanged") || !strings.Contains(body, "unchanged") {
 		t.Fatalf("an unchanged score is reported as such: %q\n%s", subject, body)
 	}
@@ -88,18 +88,27 @@ func withQueries(r *rating.Rating, named map[string]bool) *rating.Rating {
 	return r
 }
 
-// The weekly mail leads with what went wrong, because that is the only part
-// worth interrupting someone for.
-func TestWeeklyLeadsWithWhatWentWrong(t *testing.T) {
-	prev := withQueries(sample(58, map[string]int{"chatgpt": 71}), map[string]bool{"best widgets": true, "widgets for teams": true})
-	now := withQueries(sample(49, map[string]int{"chatgpt": 60}), map[string]bool{"best widgets": true, "widgets for teams": false})
-	now.Overall.Mentioned, prev.Overall.Mentioned = 8, 12
-	now.Competitors = []rating.Competitor{{Name: "Widgetron", Mentions: 20}, {Name: "Gizmo", Mentions: 9}}
-	prev.Competitors = []rating.Competitor{{Name: "Widgetron", Mentions: 20}, {Name: "Gizmo", Mentions: 4}}
+// The mail leads with what went wrong, because that is the only part worth
+// interrupting someone for. Runs are daily, so a change is news only once it
+// has held for a second run: the level shifted yesterday and is still shifted
+// today. A one-day flip is noise until the next run confirms it.
+func TestWeeklyLeadsWithWhatWentWrongOnceItHasHeld(t *testing.T) {
+	// The baseline: winning both prompts, Gizmo well behind.
+	base := withQueries(sample(58, map[string]int{"chatgpt": 71}), map[string]bool{"best widgets": true, "widgets for teams": true})
+	base.Overall.Mentioned = 12
+	base.Competitors = []rating.Competitor{{Name: "Widgetron", Mentions: 20}, {Name: "Gizmo", Mentions: 4}}
+	// The drop, twice running: yesterday and today look the same.
+	dropped := func() *rating.Rating {
+		r := withQueries(sample(49, map[string]int{"chatgpt": 60}), map[string]bool{"best widgets": true, "widgets for teams": false})
+		r.Overall.Mentioned = 8
+		r.Competitors = []rating.Competitor{{Name: "Widgetron", Mentions: 20}, {Name: "Gizmo", Mentions: 9}}
+		return r
+	}
+	now, yesterday := dropped(), dropped()
 
-	subject, body := Weekly(now, prev, "https://app.example/app")
+	subject, body := Weekly(now, []*rating.Rating{yesterday, base}, "https://app.example/app")
 	if !strings.Contains(subject, "acme.com") || !strings.Contains(subject, "fell 9 points") {
-		t.Fatalf("the subject leads with the drop: %q", subject)
+		t.Fatalf("the subject leads with the confirmed drop: %q", subject)
 	}
 	for _, want := range []string{
 		"What changed",
@@ -111,24 +120,40 @@ func TestWeeklyLeadsWithWhatWentWrong(t *testing.T) {
 			t.Fatalf("body missing %q:\n%s", want, body)
 		}
 	}
-	// Widgetron was already ahead last week, so it is not news.
+	// Widgetron was already ahead in the baseline, so it is not news.
 	if strings.Contains(body, "Widgetron overtook") {
 		t.Fatalf("only a new overtake is an alert:\n%s", body)
 	}
 
-	// A good week says so and raises no alarm.
+	// The same drop on its first day: yesterday still looked like the
+	// baseline. Nothing is confirmed, so nothing is announced, and the
+	// subject reports the move without alarm.
+	subject, body = Weekly(now, []*rating.Rating{base, base}, "https://app.example/app")
+	if strings.Contains(body, "What changed") || strings.Contains(subject, "fell") {
+		t.Fatalf("a one-day drop is noise until tomorrow confirms it: %q\n%s", subject, body)
+	}
+	// Two runs in all is not enough history to confirm anything.
+	if _, body := Weekly(now, []*rating.Rating{base}, "u"); strings.Contains(body, "What changed") {
+		t.Fatalf("no alerts with only one earlier run:\n%s", body)
+	}
+
+	// A good day says so and raises no alarm.
 	up := withQueries(sample(62, map[string]int{"chatgpt": 75}), map[string]bool{"best widgets": true, "widgets for teams": true})
 	up.Overall.Mentioned = 14
-	up.Competitors = prev.Competitors
-	subject, body = Weekly(up, prev, "https://app.example/app")
+	up.Competitors = base.Competitors
+	subject, body = Weekly(up, []*rating.Rating{base, base}, "https://app.example/app")
 	if strings.Contains(body, "What changed") || !strings.Contains(subject, "up 4") {
-		t.Fatalf("a good week has no alerts: %q\n%s", subject, body)
+		t.Fatalf("a good day has no alerts: %q\n%s", subject, body)
 	}
-	// A one-point wobble is noise, not an alert.
+	// A one-point wobble, however long it holds, is not an alert.
 	small := withQueries(sample(57, map[string]int{"chatgpt": 70}), map[string]bool{"best widgets": true, "widgets for teams": true})
-	small.Overall.Mentioned, small.Competitors = 12, prev.Competitors
-	if _, body := Weekly(small, prev, "u"); strings.Contains(body, "What changed") {
+	small.Overall.Mentioned, small.Competitors = 12, base.Competitors
+	if _, body := Weekly(small, []*rating.Rating{small, base}, "u"); strings.Contains(body, "What changed") {
 		t.Fatalf("a one-point move is not an alert:\n%s", body)
+	}
+	// A drop that bounced back is not news either: today is fine.
+	if _, body := Weekly(base, []*rating.Rating{yesterday, base}, "u"); strings.Contains(body, "What changed") {
+		t.Fatalf("a recovered drop is not an alert:\n%s", body)
 	}
 }
 
@@ -144,14 +169,20 @@ func TestDueSendsTheMondaySummaryAndAlertDaysOnly(t *testing.T) {
 	dropped := withQueries(sample(49, map[string]int{"chatgpt": 60}), map[string]bool{"best widgets": true})
 	dropped.Overall.Mentioned, dropped.Competitors = prev.Overall.Mentioned, prev.Competitors
 
-	if !Due(quiet, prev, monday) {
+	hist := []*rating.Rating{prev, prev}
+	if !Due(quiet, hist, monday) {
 		t.Fatal("the Monday summary goes out even when nothing changed")
 	}
-	if Due(quiet, prev, tuesday) {
+	if Due(quiet, hist, tuesday) {
 		t.Fatal("a quiet Tuesday run must not mail: that is the daily spam")
 	}
-	if !Due(dropped, prev, tuesday) {
-		t.Fatal("a nine-point drop on a Tuesday is worth an interruption")
+	// The first day of a drop waits: tomorrow either confirms it or it was
+	// noise. The second day mails.
+	if Due(dropped, []*rating.Rating{prev, prev}, tuesday) {
+		t.Fatal("a drop seen once is not yet worth an interruption")
+	}
+	if !Due(dropped, []*rating.Rating{dropped, prev}, tuesday) {
+		t.Fatal("a nine-point drop that held for two runs is worth an interruption")
 	}
 	// A first run has nothing to compare, so it waits for its Monday.
 	if Due(quiet, nil, tuesday) || !Due(quiet, nil, monday) {

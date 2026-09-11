@@ -205,7 +205,11 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	}
 	// The top-up learns from history: the last run's best queries as the
 	// shape to follow, retired ones as the shape to avoid.
-	prev := previousRating(ctx, d, site, runID)
+	hist := previousRatings(ctx, d, site, runID, 2)
+	var prev *rating.Rating
+	if len(hist) > 0 {
+		prev = hist[0]
+	}
 	var good, avoid []string
 	if prev != nil {
 		good = rating.GoodQueries(prev, 5)
@@ -254,37 +258,42 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	// The report is the one message a customer gets from us, and runs are
 	// daily, so it goes on Mondays and on any day something changed. A mail
 	// failure is logged, never retried into a second run.
-	if !report.Due(r, prev, time.Now()) {
+	if !report.Due(r, hist, time.Now()) {
 		return
 	}
-	subject, body := report.Weekly(r, prev, baseURL+"/app")
+	subject, body := report.Weekly(r, hist, baseURL+"/app")
 	if err := mailer.Send(ctx, user.Email, subject, body); err != nil {
 		log.Printf("run %d: report mail: %v", runID, err)
 	}
 }
 
-// previousRating is the run before this one, or the free rating the site was
-// claimed from, or nil for a first run with no history at all.
-func previousRating(ctx context.Context, d *db.DB, site db.Site, runID int64) *rating.Rating {
+// previousRatings are the finished runs before this one, newest first, up
+// to n of them, ending with the free rating the site was claimed from. Two
+// are enough to confirm a change: the run before, and the one it moved from.
+func previousRatings(ctx context.Context, d *db.DB, site db.Site, runID int64, n int) []*rating.Rating {
+	var out []*rating.Rating
 	if runs, err := d.Runs(ctx, site.ID); err == nil {
 		for _, x := range runs {
+			if len(out) == n {
+				return out
+			}
 			if x.ID != runID && x.Status == "done" && len(x.Result) > 0 {
 				var r rating.Rating
 				if json.Unmarshal(x.Result, &r) == nil {
-					return &r
+					out = append(out, &r)
 				}
 			}
 		}
 	}
-	if site.Slug != "" {
+	if len(out) < n && site.Slug != "" {
 		if fr, err := d.Rating(ctx, site.Slug); err == nil && fr.Status == "done" {
 			var r rating.Rating
 			if json.Unmarshal(fr.Result, &r) == nil {
-				return &r
+				out = append(out, &r)
 			}
 		}
 	}
-	return nil
+	return out
 }
 
 func newQueries(all, fixed []string) []string {
