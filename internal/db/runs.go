@@ -43,6 +43,14 @@ func (d *DB) CreateRun(ctx context.Context, siteID int64) (int64, error) {
 	return id, tx.Commit(ctx)
 }
 
+// RunsSince counts the runs a site created after since, whatever their
+// status: a failed run spent money too.
+func (d *DB) RunsSince(ctx context.Context, siteID int64, since time.Time) (int, error) {
+	var n int
+	err := d.QueryRow(ctx, `SELECT count(*) FROM runs WHERE site_id = $1 AND created_at > $2`, siteID, since).Scan(&n)
+	return n, err
+}
+
 func (d *DB) Run(ctx context.Context, id int64) (Run, error) {
 	var r Run
 	var errText *string

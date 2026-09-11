@@ -3,7 +3,7 @@
   "build": { "builder": "DOCKERFILE", "dockerfilePath": "Dockerfile" },
   "deploy": {
     "startCommand": "/geo enqueue",
-    "cronSchedule": "0 6 * * *",
+    "cronSchedule": "0 6 * * 1",
     "restartPolicyType": "NEVER",
     "numReplicas": 1
   }
