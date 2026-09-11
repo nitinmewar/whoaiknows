@@ -371,28 +371,23 @@ func TestTuningReachesTheRequest(t *testing.T) {
 		t.Fatalf("plugin max_results and max_uses beside the native engine: %v", got["plugins"])
 	}
 
-	// Defaults, measured in spec/01: 700 tokens and a low search context for
-	// every engine; a search cap only where it was measured to help.
+	// Defaults, measured in spec/01: 1500 tokens, since 700 cut most answers
+	// mid-sentence, and no search knobs at all: the provider's own search is
+	// what a free user gets, and every cap narrowed it.
 	got = nil
-	plain := NewLLM("chatgpt", "openai/test", c)
-	if _, err := plain.Ask(context.Background(), "q", Market{}); err != nil {
-		t.Fatal(err)
-	}
-	if got["max_tokens"].(float64) != 700 {
-		t.Fatalf("default budget: %v", got["max_tokens"])
-	}
-	if wso, _ := got["web_search_options"].(map[string]any); wso["search_context_size"] != "low" {
-		t.Fatalf("default search context: %v", got["web_search_options"])
-	}
-	if p, _ := got["plugins"].([]any)[0].(map[string]any); p["max_results"] != nil || p["max_uses"] != nil {
-		t.Fatalf("chatgpt sends no result or search cap: %v", p)
-	}
-	got = nil
-	cl := NewLLM("claude", "anthropic/test", c)
-	if _, err := cl.Ask(context.Background(), "q", Market{}); err != nil {
-		t.Fatal(err)
-	}
-	if p, _ := got["plugins"].([]any)[0].(map[string]any); p["max_uses"].(float64) != 1 {
-		t.Fatalf("claude is capped at one search: %v", p)
+	for _, name := range []string{"chatgpt", "claude"} {
+		plain := NewLLM(name, "x/test", c)
+		if _, err := plain.Ask(context.Background(), "q", Market{}); err != nil {
+			t.Fatal(err)
+		}
+		if got["max_tokens"].(float64) != 1500 {
+			t.Fatalf("%s default budget: %v", name, got["max_tokens"])
+		}
+		if _, ok := got["web_search_options"]; ok {
+			t.Fatalf("%s sends no search options by default: %v", name, got["web_search_options"])
+		}
+		if p, _ := got["plugins"].([]any)[0].(map[string]any); p["max_results"] != nil || p["max_uses"] != nil {
+			t.Fatalf("%s sends no result or search cap by default: %v", name, p)
+		}
 	}
 }
