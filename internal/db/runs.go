@@ -43,6 +43,23 @@ func (d *DB) CreateRun(ctx context.Context, siteID int64) (int64, error) {
 	return id, tx.Commit(ctx)
 }
 
+// RunsSince counts the runs a site created after since, whatever their
+// status: a failed run spent money too.
+func (d *DB) RunsSince(ctx context.Context, siteID int64, since time.Time) (int, error) {
+	var n int
+	err := d.QueryRow(ctx, `SELECT count(*) FROM runs WHERE site_id = $1 AND created_at > $2`, siteID, since).Scan(&n)
+	return n, err
+}
+
+// SpendToday is what tracked runs have cost since midnight UTC, across every
+// site, done or failed: the number the daily cap reads before a run spends.
+func (d *DB) SpendToday(ctx context.Context) (float64, error) {
+	var n float64
+	err := d.QueryRow(ctx, `SELECT coalesce(sum(cost_usd), 0)::float8 FROM runs
+		WHERE finished_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`).Scan(&n)
+	return n, err
+}
+
 func (d *DB) Run(ctx context.Context, id int64) (Run, error) {
 	var r Run
 	var errText *string
@@ -65,8 +82,11 @@ func (d *DB) FinishRun(ctx context.Context, id int64, result []byte, cost float6
 	if errText != "" {
 		status = "failed"
 	}
+	// engines is derived in SQL from the result, the same expression the
+	// migration used to backfill history.
 	_, err := d.Exec(ctx,
-		`UPDATE runs SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), finished_at = now() WHERE id = $1`,
+		`UPDATE runs SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), finished_at = now(),
+		 engines = engine_stats($3::jsonb, $4) WHERE id = $1`,
 		id, status, result, cost, errText)
 	return err
 }

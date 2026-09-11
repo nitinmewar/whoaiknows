@@ -4,6 +4,7 @@ import { Alert, Box, Button, CircularProgress, Container, Stack, Typography } fr
 import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded'
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
+import MonitorHeartRoundedIcon from '@mui/icons-material/MonitorHeartRounded'
 import PublicRoundedIcon from '@mui/icons-material/PublicRounded'
 import SentimentSatisfiedRoundedIcon from '@mui/icons-material/SentimentSatisfiedRounded'
 import BoltRoundedIcon from '@mui/icons-material/BoltRounded'
@@ -73,10 +74,10 @@ function PlanBanner({ me }: { me: Me }) {
   const { plan_status, period_end, cancel_at_period_end } = me.user
   const on = period_end ? new Date(period_end).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''
   if (plan_status === 'canceled') {
-    return <Alert severity="info" sx={{ mb: 2 }}>Your plan has ended{on && ` on ${on}`}. Your reports stay available; daily tracking is paused until you subscribe again.</Alert>
+    return <Alert severity="info" sx={{ mb: 2 }}>Your plan has ended{on && ` on ${on}`}. Your reports stay available; weekly tracking is paused until you subscribe again.</Alert>
   }
   if (plan_status === 'past_due') {
-    return <Alert severity="warning" sx={{ mb: 2 }} action={<Button component={RouterLink} to="/app/billing" size="small" variant="contained" sx={{ flex: 'none' }}>Update card</Button>}>Your last payment did not go through. Update your card to keep daily tracking running.</Alert>
+    return <Alert severity="warning" sx={{ mb: 2 }} action={<Button component={RouterLink} to="/app/billing" size="small" variant="contained" sx={{ flex: 'none' }}>Update card</Button>}>Your last payment did not go through. Update your card to keep weekly tracking running.</Alert>
   }
   if (cancel_at_period_end && on) {
     return <Alert severity="info" sx={{ mb: 2 }}>Your plan ends on {on}. Tracking continues until then.</Alert>
@@ -93,6 +94,11 @@ const itemSx = {
 function Sidebar({ me }: { me: Me }) {
   const t = useTokens()
   const { dark, toggle } = useThemeMode()
+  // The admin item exists only for accounts on the server's list; the API
+  // answers 404 to everyone else, so the item is a courtesy, not the gate.
+  const nav: typeof groups = me.user.admin
+    ? groups.map((g) => g.label === 'Account' ? { ...g, items: [...g.items, { label: 'Admin', to: '/app/admin', icon: <MonitorHeartRoundedIcon /> }] } : g)
+    : groups
   return (
     <Box component="nav" sx={{
       display: 'flex', flexDirection: { xs: 'row', md: 'column' }, gap: { xs: 0.5, md: 0.25 },
@@ -108,7 +114,7 @@ function Sidebar({ me }: { me: Me }) {
           <Typography noWrap sx={{ fontWeight: 600, display: { xs: 'none', md: 'block' } }}>{me.site.domain}</Typography>
         </Stack>
       )}
-      {groups.map((g) => (
+      {nav.map((g) => (
         <Box key={g.label} sx={{ display: 'contents' }}>
           <Typography variant="overline" component="p" sx={{ px: 1, pt: 1.5, pb: 0.5, display: { xs: 'none', md: 'block' } }}>{g.label}</Typography>
           {g.items.map((item) => item.to ? (

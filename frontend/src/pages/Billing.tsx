@@ -37,7 +37,7 @@ export default function BillingPage() {
       <Box>
         <Typography variant="h3" component="h1">Billing</Typography>
         <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '60ch' }}>
-          One plan: a hundred tracked queries, five competitors, five engines, a run every day, the full fix list. $129 a month, cancel any time.
+          One plan: fifty tracked queries, five competitors, five engines, a run every Monday plus two you start yourself each week, the full fix list. $129 a month, cancel any time.
         </Typography>
       </Box>
 
@@ -50,9 +50,9 @@ export default function BillingPage() {
           {u.plan_status === 'active' && u.period_end && (u.cancel_at_period_end
             ? `Ends on ${when(u.period_end)}. Tracking continues until then.`
             : `Renews on ${when(u.period_end)}.`)}
-          {u.plan_status === 'past_due' && 'Your last payment did not go through. Update your card to keep the daily runs going.'}
-          {u.plan_status === 'canceled' && 'Your plan has ended. Your reports stay; the daily runs are paused until you start again.'}
-          {u.plan_status === 'none' && 'Start the plan and the first run goes out on the next schedule, then one every day.'}
+          {u.plan_status === 'past_due' && 'Your last payment did not go through. Update your card to keep the weekly runs going.'}
+          {u.plan_status === 'canceled' && 'Your plan has ended. Your reports stay; the weekly runs are paused until you start again.'}
+          {u.plan_status === 'none' && 'Start the plan and the first run goes out on Monday, then one every week.'}
         </Typography>
         {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
         <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>

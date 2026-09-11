@@ -38,7 +38,11 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `SERPER_API_KEY` | | Google AI Overviews; missing = engine reported as n/a |
 | `GEO_JUDGE_MODEL` | `openai/gpt-5.4-mini` | profile extraction and judging: hundreds of calls a run |
 | `GEO_WRITER_MODEL` | `anthropic/claude-sonnet-5` | prompts, analysis, fixes, artifacts: what the customer reads |
-| `GEO_MODEL_CHATGPT` etc. | see `internal/engine` | per-engine model slugs |
+| `GEO_MODEL_CHATGPT` etc. | see `internal/engine` | per-engine model slugs: the model a free user gets, measured in `spec/01` |
+| `GEO_ANSWER_TOKENS`, `GEO_SEARCH_CONTEXT`, `GEO_MAX_SEARCHES_CLAUDE` | 1500, unset, 0 | answer and search size per engine call; every cap tried narrowed the answers, see `spec/01` |
+| `GEO_RUN_MAX_USD`, `GEO_TRACKED_DAILY_USD` | 15, 25 | cost cap per tracked run, and across all tracked runs per UTC day |
+| `GEO_OWNER_EMAIL` | | mailed when a tracked run fails for good or the daily cap refuses one |
+| `GEO_ADMIN_EMAILS` | | comma-separated accounts that may open `/app/admin`; everyone else gets 404 |
 | `GEO_ENGINES` | `chatgpt,gemini,perplexity,aio,claude` | add `grok` to enable it |
 | `DATABASE_URL` | | Postgres DSN for `serve` |
 | `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 100 | free-rating limits |
@@ -74,7 +78,7 @@ from this repo. The web service reads `railway.json` (Dockerfile build,
 `/healthz` healthcheck, one replica: the in-process worker must not be
 doubled). The scheduler service reads `railway.cron.json` (set its config
 path in the service settings): the same image, run as `geo enqueue` every
-day at 06:00 UTC, which queues one tracked run per active site. Set
+Monday at 06:00 UTC, which queues one tracked run per active site. Set
 the variables below on both, and add `whoaiknows.com` and `www` as custom
 domains on the web service.
 

@@ -49,4 +49,10 @@ Read `PRD.md` and the step spec in `spec/` before changing anything.
 - Any value a customer types that ends up inside a model prompt is validated by shape in Go (`countryRe`, `langRe`), never trusted: a wrong ISO code is not a cosmetic bug, it silently asks a whole run in the wrong country.
 - A CSV built from model or customer text must escape leading `=` `+` `-` `@` tab CR (`api.csvSafe`), or a spreadsheet runs the cell as a formula whatever the file extension says.
 - A cookie-less POST is refused by the CSRF gate (403) before authentication runs, so a test that means to prove an auth rule must send a matching CSRF token or it proves nothing.
+- A fetched page with a title and no readable text is a JavaScript shell. Treat it as unread (`pageNotes`), never send it to a writer: given an empty excerpt and a citation count, the model invented a reason the page wins.
+- A prompt handed a count as evidence restates the count as the reason unless told the count is the question ("cited in 9 answers"). Say so in the prompt and assert a page fact in the live check.
+- Fetching several cited pages on one host must fetch that host's robots.txt once (`crawl.Pages`); a per-page fetch asked the same host three times and the test counted it.
+- A cost change to an engine call is judged on the answers, not the bill: brands per answer and answers cut mid-sentence (`TestLiveEngineCost` prints both). A 700-token cap saved ten cents a run and dropped Claude's brands per answer from 6.8 to 3.1; mention agreement looked perfect only because that customer is never named.
+- The cost of an engine answer is the provider's per-search fee, not the tokens; decompose with OpenRouter's `cost_details` before choosing a lever. A twelve-times-cheaper model cut a third.
+- `zsh` arrays start at 1: `chain=(a b c); ${chain[0]}` is empty. A merge loop written that way skipped its first PR and never reached its last.
 - `make test` runs Go only. TypeScript is checked by `npm run build` (`tsc -b && vite build`), which is what the Docker build runs, so add a field to a type in `api.ts` and run the frontend build before pushing or the deploy fails while the suite is green.
