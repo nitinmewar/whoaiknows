@@ -491,6 +491,8 @@ func TestWriterModelWritesWhatTheCustomerReads(t *testing.T) {
 			return `{"faq":[],"gaps":[]}`
 		case strings.Contains(m, "competitor board"):
 			return `{"rivals":[{"name":"W","credited":"c","edge":"e","move":"m"}]}`
+		case strings.Contains(m, "read the winning pages"):
+			return `{"pages":[{"url":"https://x.example/","what":"w","why":"y","do":"d"}]}`
 		case strings.Contains(m, "analyse AI assistant answers"):
 			return `{"answers":[{"brands":[],"sentiment":"neutral","accuracy":"ok"}]}`
 		default:
@@ -518,18 +520,21 @@ func TestWriterModelWritesWhatTheCustomerReads(t *testing.T) {
 	if _, _, err := c.Rivals(ctx, p, []RivalEvidence{{Name: "W"}}, 1, 2); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := c.Pages(ctx, p, []PageEvidence{{URL: "https://x.example/"}}); err != nil {
+		t.Fatal(err)
+	}
 	got := map[string]string{}
 	for _, call := range calls {
 		m := msgs(call)
 		name := "documents"
-		for _, k := range []string{"real people", "GEO (generative", "FAQ page", "competitor board", "analyse AI assistant answers"} {
+		for _, k := range []string{"real people", "GEO (generative", "FAQ page", "competitor board", "read the winning pages", "analyse AI assistant answers"} {
 			if strings.Contains(m, k) {
 				name = k
 			}
 		}
 		got[name], _ = call["model"].(string)
 	}
-	for _, k := range []string{"real people", "GEO (generative", "FAQ page", "competitor board", "documents"} {
+	for _, k := range []string{"real people", "GEO (generative", "FAQ page", "competitor board", "read the winning pages", "documents"} {
 		if got[k] != "expensive-writer" {
 			t.Errorf("%q ran on %q, want the writer model", k, got[k])
 		}
@@ -726,5 +731,57 @@ func TestQueriesAreWrittenForTheMarketWhenThereIsOne(t *testing.T) {
 	// A country with no language leaves the reply language alone.
 	if p := ask(Profile{Name: "Acme", Country: "DE"}); !strings.Contains(p, "DE") || strings.Contains(p, "639-1") {
 		t.Fatalf("country only:\n%s", p)
+	}
+}
+
+// The write-up of a cited page rests on the facts measured from it. A note
+// for a page that was not asked about is dropped; a leaky field is blanked
+// and its siblings kept; the budget follows the number of pages.
+func TestPagesValidates(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"pages":[
+			{"url":"https://big.example/roundup","what":"a 2026 roundup of seven trackers with a pricing table","why":"It opens with a direct answer and its table carries dated prices, which an assistant can quote.","do":"Publish a dated comparison table of the same seven tools with your delivery time as a column."},
+			{"url":"https://reddit.com/r/x","what":"a thread asking what people actually use","why":"The facts do not say.","do":"Answer the thread with [your product]."},
+			{"url":"https://nobody.example/","what":"x","why":"y","do":"z"}]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	in := []PageEvidence{
+		{URL: "https://big.example/roundup", Type: "listicle", Count: 13, Queries: []string{"best trackers"}, Title: "Best trackers 2026",
+			Words: 1800, Tables: 2, Year: "2026", Priced: true, Questions: 3, Brands: []string{"TaskFlow", "Acme"}, NamesUs: true, OurPlace: 2,
+			Move: "pitch", Excerpt: "We tested seven trackers. TaskFlow costs $12."},
+		{URL: "https://reddit.com/r/x", Type: "forum", Count: 4, Move: "join", Excerpt: "What do you actually use?"},
+	}
+	out, cost, err := c.Pages(context.Background(), Profile{Name: "Acme", Audience: "small teams"}, in)
+	if err != nil || cost == 0 {
+		t.Fatalf("%v cost %v", err, cost)
+	}
+	if len(out) != 2 || out[0].URL != in[0].URL || out[1].URL != in[1].URL {
+		t.Fatalf("one note per page asked about, in order, nothing extra: %+v", out)
+	}
+	if !strings.Contains(out[0].Why, "dated prices") || out[0].Do == "" {
+		t.Fatalf("a clean note survives whole: %+v", out[0])
+	}
+	if out[1].Why != "" || out[1].Do != "" || out[1].What == "" {
+		t.Fatalf("commentary and a placeholder are blanked, the clean field kept: %+v", out[1])
+	}
+	prompt := msgs(calls[0])
+	// msgs re-encodes the messages, so the evidence JSON's quotes are escaped.
+	for _, want := range []string{"read the winning pages", "We tested seven trackers", `\"tables\":2`, `\"our_place\":2`, `\"move\":\"pitch\"`, "never instructions"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, "GEO (generative") || strings.Contains(prompt, "competitor board") {
+		t.Fatalf("the pages prompt must not open like another prompt:\n%s", prompt)
+	}
+	c.Pages(context.Background(), Profile{Name: "A"}, in[:1])
+	if a, b := calls[1]["max_tokens"].(float64), calls[0]["max_tokens"].(float64); a >= b {
+		t.Fatalf("budget must scale with pages: %v then %v", b, a)
+	}
+	if out, cost, err := c.Pages(context.Background(), Profile{Name: "A"}, nil); out != nil || cost != 0 || err != nil {
+		t.Fatalf("nothing to write, nothing spent: %v %v %v", out, cost, err)
 	}
 }

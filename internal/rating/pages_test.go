@@ -1,10 +1,13 @@
 package rating
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -109,6 +112,10 @@ func TestKnownPagesAreReusedNotRefetched(t *testing.T) {
 			w.WriteHeader(500)
 			return
 		}
+		if r.URL.Path == "/shell" {
+			fmt.Fprint(w, `<html><head><title>App</title></head><body><div id="root"></div><script>render()</script></body></html>`)
+			return
+		}
 		fmt.Fprintf(w, `<html><title>%s</title><body><p>Widgetron wins. Acme Widgets is second.</p><table></table></body></html>`, r.URL.Path)
 	})
 	srv := httptest.NewServer(mux)
@@ -121,6 +128,7 @@ func TestKnownPagesAreReusedNotRefetched(t *testing.T) {
 		answer("chatgpt", "q1", srv.URL+"/known"),
 		answer("gemini", "q1", srv.URL+"/known", srv.URL+"/new"),
 		answer("claude", "q2", srv.URL+"/broken"),
+		answer("claude", "q3", srv.URL+"/shell"),
 	}
 	known := []PageNote{{
 		URL: srv.URL + "/known", Host: "known.example", Count: 9, Fetched: true, Title: "old title",
@@ -151,9 +159,13 @@ func TestKnownPagesAreReusedNotRefetched(t *testing.T) {
 	if b.Fetched || b.Count != 1 || len(b.Queries) != 1 || b.Reason == "" {
 		t.Fatalf("an unreadable page keeps the facts from the answers and says why: %+v", b)
 	}
-	// robots.txt (404 here) once, plus /new and /broken: the known page was never asked for.
-	if got := hits.Load(); got != 3 {
-		t.Fatalf("fetches: got %d, want 3 (robots, new, broken)", got)
+	// A JavaScript shell has a title and no text: unreadable, and it says so.
+	if sh := byURL[srv.URL+"/shell"]; sh.Fetched || !strings.Contains(sh.Reason, "JavaScript") {
+		t.Fatalf("a shell is not a page to write up: %+v", sh)
+	}
+	// robots.txt (404 here) once, plus /new, /broken and /shell: the known page was never asked for.
+	if got := hits.Load(); got != 4 {
+		t.Fatalf("fetches: got %d, want 4 (robots, new, broken, shell)", got)
 	}
 }
 
@@ -239,11 +251,58 @@ func TestRunReadsPagesOnlyWhenAsked(t *testing.T) {
 	if len(r.Pages) != 1 || !r.Pages[0].Fetched || r.Pages[0].Title != "Roundup" || r.Pages[0].Count != 2 || r.Pages[0].OurPlace != 2 {
 		t.Fatalf("one cited page, read: %+v", r.Pages)
 	}
+	if r.Pages[0].What == "" || !strings.Contains(r.Pages[0].Why, "prices") || r.Pages[0].Do == "" {
+		t.Fatalf("the write-up lands on the page it is about: %+v", r.Pages[0])
+	}
 	if !strings.Contains(strings.Join(stages, " "), "pages") {
 		t.Fatalf("the live run names the stage: %v", stages)
 	}
 	// robots.txt plus the page.
 	if hits.Load() != 2 {
 		t.Fatalf("fetches: %d", hits.Load())
+	}
+}
+
+// A failed write-up leaves every page with its facts and no copy, and the
+// run green. The attempt is still charged.
+func TestRunSurvivesAFailedPageCall(t *testing.T) {
+	cited := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><title>Roundup</title><body><p>Widgetron first. Acme Widgets second.</p></body></html>`)
+	}))
+	defer cited.Close()
+	s := site()
+	defer s.Close()
+	base := router(t)
+	defer base.Close()
+	or := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(raw), "read the winning pages") {
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"not json at all"}}],"usage":{"cost":0.02}}`)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		httputil.NewSingleHostReverseProxy(mustURL(base.URL)).ServeHTTP(w, r)
+	}))
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	eng := citing{host: "nobody.example", url: cited.URL + "/best"}
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{eng}}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 2, Pages: 5, Fixed: []string{"one", "two"}, ReadPages: true})
+	if err != nil {
+		t.Fatalf("a failed page call must not fail the run: %v", err)
+	}
+	if len(r.Pages) != 1 || !r.Pages[0].Fetched || r.Pages[0].Title != "Roundup" || r.Pages[0].OurPlace != 2 {
+		t.Fatalf("the facts stand without the copy: %+v", r.Pages)
+	}
+	if r.Pages[0].What != "" || r.Pages[0].Why != "" || r.Pages[0].Do != "" {
+		t.Fatalf("no copy should have survived: %+v", r.Pages[0])
+	}
+	if r.CostUSD <= 0 {
+		t.Fatal("the spend on a failed call is still spend")
 	}
 }

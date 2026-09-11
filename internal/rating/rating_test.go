@@ -63,6 +63,8 @@ func router(t *testing.T) *httptest.Server {
 			content = `{"faq":[{"q":"How does Acme Widgets make widgets in Berlin?","a":"Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week. Acme Widgets makes widgets in Berlin for teams that need them delivered within a week."}]}`
 		case strings.Contains(body.Messages[0].Content, "competitor board"):
 			content = `{"rivals":[{"name":"Widgetron","credited":"Assistants cite a Berlin case study and 10,000 teams, per reviews.example.","edge":"ChatGPT put Widgetron first on price; you are credited with delivery speed.","move":"Publish a Berlin delivery-time page."}]}`
+		case strings.Contains(body.Messages[0].Content, "read the winning pages"):
+			content = pageNotesFor(body.Messages[1].Content)
 		case strings.Contains(body.Messages[0].Content, "analyse AI assistant answers"):
 			n := strings.Count(body.Messages[1].Content, "Answer ")
 			var js []string
@@ -257,6 +259,8 @@ func TestRunTopsUpShortQueryLists(t *testing.T) {
 			content = `{"queries":["generated one","generated two"]}`
 		case strings.Contains(body.Messages[0].Content, "competitor board"):
 			content = `{"rivals":[{"name":"Widgetron","credited":"Assistants cite a Berlin case study and 10,000 teams, per reviews.example.","edge":"ChatGPT put Widgetron first on price; you are credited with delivery speed.","move":"Publish a Berlin delivery-time page."}]}`
+		case strings.Contains(body.Messages[0].Content, "read the winning pages"):
+			content = pageNotesFor(body.Messages[1].Content)
 		case strings.Contains(body.Messages[0].Content, "analyse AI assistant answers"):
 			content = `{"answers":[{"brands":["Acme Widgets"],"sentiment":"positive","accuracy":"ok"}]}`
 		case strings.Contains(body.Messages[0].Content, "GEO (generative engine optimization) analyst"):
@@ -504,4 +508,21 @@ func TestRunTellsCitedFromNamed(t *testing.T) {
 	if r.Overall.Cited != 2 || r.Overall.CitationRate != 1 || r.Overall.Mentioned != 2 {
 		t.Fatalf("breakdown: %+v", r.Overall)
 	}
+}
+
+// pageNotesFor answers the pages prompt with one note per url asked about,
+// so each note lands on its page whatever the run read.
+func pageNotesFor(user string) string {
+	var in struct {
+		Pages []struct {
+			URL string `json:"url"`
+		} `json:"pages"`
+	}
+	_, after, _ := strings.Cut(user, "Pages JSON:\n")
+	json.Unmarshal([]byte(after), &in)
+	var notes []string
+	for _, pg := range in.Pages {
+		notes = append(notes, fmt.Sprintf(`{"url":%q,"what":"a roundup with a price table","why":"Its table carries prices.","do":"Publish a dated table with delivery time."}`, pg.URL))
+	}
+	return `{"pages":[` + strings.Join(notes, ",") + `]}`
 }
