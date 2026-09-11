@@ -320,3 +320,39 @@ func env(k, def string) string {
 	}
 	return def
 }
+
+// KeyUsage is OpenRouter's own meter for this key: what it has spent, by
+// day, week and month, and what remains. Beside our own sum it is how a
+// gap between what we recorded and what we were billed shows the same day.
+type KeyUsage struct {
+	LimitRemaining *float64 `json:"limit_remaining"` // nil when the key is unlimited
+	Usage          float64  `json:"usage"`
+	UsageDaily     float64  `json:"usage_daily"`
+	UsageWeekly    float64  `json:"usage_weekly"`
+	UsageMonthly   float64  `json:"usage_monthly"`
+}
+
+// Key reads the meter. Best effort for a dashboard: the caller shows a blank
+// rather than failing the page when this fails.
+func (c *Client) Key(ctx context.Context) (KeyUsage, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/key", nil)
+	if err != nil {
+		return KeyUsage{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return KeyUsage{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return KeyUsage{}, fmt.Errorf("openrouter key: status %d", res.StatusCode)
+	}
+	var out struct {
+		Data KeyUsage `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&out); err != nil {
+		return KeyUsage{}, err
+	}
+	return out.Data, nil
+}

@@ -41,17 +41,20 @@ func serve() error {
 		log.Print("warning: GEO_HASH_SALT not set, using dev salt")
 		salt = "dev"
 	}
+	dp := deps()
 	s := &api.Server{
-		DB:         d,
-		Mail:       mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
-		Billing:    billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL()),
-		BaseURL:    strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
-		Limits:     db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
-		HashSalt:   salt,
-		TrustProxy: os.Getenv("GEO_TRUST_PROXY") == "1",
-		Secure:     os.Getenv("GEO_SECURE") == "1",
+		DB:          d,
+		LLM:         dp.LLM,
+		AdminEmails: strings.Split(os.Getenv("GEO_ADMIN_EMAILS"), ","),
+		Mail:        mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
+		Billing:     billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL()),
+		BaseURL:     strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
+		Limits:      db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
+		HashSalt:    salt,
+		TrustProxy:  os.Getenv("GEO_TRUST_PROXY") == "1",
+		Secure:      os.Getenv("GEO_SECURE") == "1",
 	}
-	go worker(ctx, d, deps(), s.Mail, s.BaseURL)
+	go worker(ctx, d, dp, s.Mail, s.BaseURL)
 
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
 	go func() {
