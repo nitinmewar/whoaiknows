@@ -157,7 +157,7 @@ export const me = () => call<Me>('/api/me')
 // The tracked lists. A PUT sends the whole list and gets the stored list back;
 // the plan caps mirror db.MaxQueries and db.MaxCompetitors.
 export type Query = { id: number; text: string; source: 'auto' | 'user' }
-export const MAX_QUERIES = 100
+export const MAX_QUERIES = 50
 export const MAX_COMPETITORS = 5
 const put = <T,>(path: string, body: unknown) => call<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 // A retired query is one the runs stopped asking, with the reason. Sending

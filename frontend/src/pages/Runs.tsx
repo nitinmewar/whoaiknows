@@ -53,7 +53,7 @@ export default function RunsPage() {
         <Box>
           <Typography variant="h3" component="h1">Runs</Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '64ch' }}>
-            Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1. Tracked runs happen daily on their own; this starts one now.
+            Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1. A tracked run happens every Monday on its own; this starts one now, up to two more a week.
           </Typography>
         </Box>
         {paid && (
@@ -71,7 +71,7 @@ export default function RunsPage() {
 
       {!paid && weekly === 0 && (
         <Alert severity="info" action={<Button component={RouterLink} to="/app/billing" size="small" variant="contained" sx={{ flex: 'none' }}>Start the plan</Button>}>
-          Daily runs start with a plan. Each one re-asks every engine every tracked query and adds a point to your trend.
+          Weekly runs start with a plan. Each one re-asks every engine every tracked query and adds a point to your trend.
         </Alert>
       )}
 
