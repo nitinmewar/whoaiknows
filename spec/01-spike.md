@@ -163,10 +163,33 @@ rejected. DataForSEO's LLM Responses API is the same token and search fees
 plus a base fee, so no vendor change. The floor with native search is the
 provider's per-search fee, and Claude's is the results billed as input.
 
-Defaults now: `openai/gpt-5.6-luna`, 700 tokens, low context, Claude capped
-at one search (`GEO_MAX_SEARCHES_CLAUDE`). Re-run
-`GEO_LIVE=1 go test ./internal/rating -run LiveEngineCost -v` before
-changing any of them; the test prints this table.
+### The quality check that reversed three of the four (same day)
+
+A full tracked run on the candidates cost $1.10 against $1.62, same score.
+Then the answers themselves were read:
+
+| engine | brands per answer, 1500 tokens | at 700 tokens | answers cut mid-sentence at 700 |
+|---|---|---|---|
+| chatgpt | 3.2 | 2.8 | 7 of 10 |
+| claude (one search) | 6.8 | 3.1 | 7 of 10 |
+| gemini (low context) | 8.4 | 7.0 | 8 of 10 |
+| perplexity | 7.3 | 5.9 | 0 of 10 |
+
+A customer listed sixth in a Claude answer would have read as not mentioned.
+Mention agreement in the spike was 10 of 10 only because this customer is
+never named; brands per answer is the check that discriminates, and the
+spike prints it now. Output tokens are a tenth of a cent an answer, so the
+cap saved about ten cents a run and cost recommendations. One search on
+Claude halved the pages it reads, which is not what a free Claude user gets,
+for thirty cents a run. Low context on Gemini narrowed its reading for three
+cents. All three reverted.
+
+What ships: `openai/gpt-5.6-luna` for ChatGPT, because it is cheaper and it
+is what a free user gets, and nothing else. The search fee is the price of a
+faithful measurement. Every knob stays available in env for a measured
+change later. Re-run `GEO_LIVE=1 go test ./internal/rating -run LiveEngineCost -v`
+before changing any default; the test prints cost, brands per answer and
+answers cut, per engine.
 
 Findings that changed the code:
 - Perplexity Sonar rejects the explicit native web plugin (404); it searches on its own.

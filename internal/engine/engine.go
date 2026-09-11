@@ -71,21 +71,21 @@ type Tuning struct {
 	MaxSearches   int    // native searches per answer; Anthropic honours it, OpenAI does not
 }
 
-// maxSearches is the per-engine search cap, measured in spec/01: Anthropic
-// bills every search's results as Sonnet input tokens, so one search cuts a
-// Claude answer by a third; OpenAI ignores the cap, and Gemini stopped
-// searching under it, so neither gets one. Env: GEO_MAX_SEARCHES_<ENGINE>.
+// maxSearches is a per-engine search cap, off by default. Anthropic honours
+// it and one search cuts a Claude answer by a third, but it also halves the
+// pages Claude reads, which is not what a free Claude user gets; measured
+// and rejected in spec/01. Env: GEO_MAX_SEARCHES_<ENGINE>.
 var maxSearches = map[string]int{
-	"claude": envInt("GEO_MAX_SEARCHES_CLAUDE", 1),
+	"claude": envInt("GEO_MAX_SEARCHES_CLAUDE", 0),
 }
 
 // tuningFor reads the knobs from env so a cost change is a deploy, not a
 // release: GEO_ANSWER_TOKENS, GEO_SEARCH_CONTEXT, GEO_SEARCH_RESULTS, and
-// the per-engine search cap. The defaults are the spec/01 measurements: the
-// recommendation sits in the first few hundred tokens, and a low search
-// context is accepted everywhere and cheaper where it does anything.
+// the per-engine search cap. The defaults are what spec/01 measured as
+// faithful: 1500 tokens, because 700 cut most answers mid-sentence and
+// dropped the brands they listed, and the provider's own search size.
 func tuningFor(name string) Tuning {
-	t := Tuning{MaxTokens: 700, SearchContext: env("GEO_SEARCH_CONTEXT", "low"), MaxSearches: maxSearches[name]}
+	t := Tuning{MaxTokens: 1500, SearchContext: env("GEO_SEARCH_CONTEXT", ""), MaxSearches: maxSearches[name]}
 	if n, err := strconv.Atoi(env("GEO_ANSWER_TOKENS", "")); err == nil && n > 0 {
 		t.MaxTokens = n
 	}
