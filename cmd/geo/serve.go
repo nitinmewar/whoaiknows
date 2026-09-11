@@ -99,7 +99,7 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	progress := progressWriter(ctx, d, job.Payload.RatingID, job.Attempts)
-	r, err := rating.Run(jctx, deps, job.Payload.Domain, rating.Options{OnProgress: progress})
+	r, err := rating.Run(jctx, deps, job.Payload.Domain, rating.Options{OnProgress: progress, Recognize: true})
 	if err != nil {
 		log.Printf("job %d %s attempt %d: %v", job.ID, job.Payload.Domain, job.Attempts, err)
 		if job.Attempts >= 3 {
@@ -271,7 +271,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
 		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap, Good: good, Avoid: avoid,
 		Market:    engine.Market{Country: site.Country, Language: site.Language},
-		ReadPages: true, KnownPages: known,
+		ReadPages: true, KnownPages: known, Recognize: true,
 	})
 	if err != nil {
 		fail(err)

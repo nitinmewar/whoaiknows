@@ -207,9 +207,10 @@ func TestLatestIsTheNewestRunNotTheFirstRating(t *testing.T) {
 	}
 	raw, _ := json.Marshal(rating.Rating{
 		Domain: "acme.com", Overall: score.Breakdown{Score: 71, Mentioned: 9, Attempted: 20},
-		Answers: []engine.Answer{{Engine: "chatgpt", Query: "q", Text: "the paid detail"}},
-		Pages:   []rating.PageNote{{URL: "https://big.example/roundup", Fetched: true, Title: "Roundup"}},
-		CostUSD: 4.2,
+		Answers:     []engine.Answer{{Engine: "chatgpt", Query: "q", Text: "the paid detail"}},
+		Pages:       []rating.PageNote{{URL: "https://big.example/roundup", Fetched: true, Title: "Roundup"}},
+		Recognition: []rating.Recognition{{Engine: "chatgpt", Query: "What is Acme (acme.com) and what does it do?", Verdict: "known", Summary: "an invoicing tool"}},
+		CostUSD:     4.2,
 	})
 	if err := s.DB.FinishRun(ctx, runID, raw, 4.2, ""); err != nil {
 		t.Fatal(err)
@@ -227,6 +228,10 @@ func TestLatestIsTheNewestRunNotTheFirstRating(t *testing.T) {
 	// The read pages are the dashboard's, not the paid report's alone.
 	if pages, _ := rt["Pages"].([]any); len(pages) != 1 {
 		t.Fatalf("latest keeps the read pages: %v", rt["Pages"])
+	}
+	// So is whether each engine knows the business by name.
+	if rec, _ := rt["Recognition"].([]any); len(rec) != 1 || rec[0].(map[string]any)["Verdict"] != "known" {
+		t.Fatalf("latest keeps the name check: %v", rt["Recognition"])
 	}
 
 	// The run's own full report needs a live plan, and belongs to its owner.

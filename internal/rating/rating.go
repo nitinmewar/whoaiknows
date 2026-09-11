@@ -55,6 +55,9 @@ type Options struct {
 	// KnownPages are notes from the previous runs; a page read recently is
 	// reused with fresh counts and not fetched again.
 	KnownPages []PageNote
+	// Recognize asks every engine about the business by name and judges
+	// whether it knows it (spec/18). Kept apart from the score.
+	Recognize bool
 }
 
 // BudgetHit reports whether the run stopped asking engines at its cost cap.
@@ -149,7 +152,8 @@ type Rating struct {
 	Claims       []ClaimRow
 	ShareOfVoice []SOVRow
 	Rivals       []Rival
-	Pages        []PageNote // the cited pages this run read; nil on the free rating
+	Pages        []PageNote    // the cited pages this run read; nil on the free rating
+	Recognition  []Recognition // does each engine know the business by name; nil when not asked
 	// Models is engine to model slug for this run, so a trend can mark the
 	// run where one changed. Only engines that answered are listed.
 	Models        map[string]string
@@ -221,6 +225,22 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 			r.Models[a.Engine] = a.Model
 		}
 	}
+	// The branded question, asked once per engine and never mixed into the
+	// answers the score is made of. Judged after the main judge below.
+	var byName []engine.Answer
+	if o.Recognize {
+		prog.Stage = "recognize"
+		report()
+		byName = engine.RunBudget(ctx, d.Engines, []string{brandedQuery(r.Profile, domain)}, d.Concurrency, o.MaxUSD, o.Market, func(a engine.Answer) {
+			pmu.Lock()
+			defer pmu.Unlock()
+			prog.Recognition = append(prog.Recognition, Cell{Engine: a.Engine, Query: a.Query, Missing: a.Err != "", Mentioned: a.Err == "" && m.Cited(a.CitedURLs)})
+			report()
+		})
+		for _, a := range byName {
+			r.CostUSD += a.CostUSD
+		}
+	}
 	// The cited pages are read while the judge works, so the stage costs no
 	// wall time unless the web is slower than the model.
 	var cands []PageNote
@@ -260,6 +280,18 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		for k, i := range idx {
 			r.Results[i].Brands, r.Results[i].Sentiment, r.Results[i].Accuracy, r.Results[i].Claims = js[k].Brands, js[k].Sentiment, js[k].Accuracy, js[k].WrongClaims
 		}
+	}
+	if o.Recognize {
+		texts := make([]string, len(byName))
+		for i, a := range byName {
+			texts[i] = a.Text
+		}
+		js, cost, err := d.LLM.Recognize(ctx, r.Profile, texts)
+		r.CostUSD += cost
+		if err != nil {
+			log.Printf("rating %s: recognize: %v", domain, err)
+		}
+		r.Recognition = recognition(byName, js, m)
 	}
 	for i, a := range r.Answers {
 		res := &r.Results[i]

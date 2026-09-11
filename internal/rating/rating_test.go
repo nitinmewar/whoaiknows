@@ -544,7 +544,7 @@ func recognizedFor(user string) string {
 			switch {
 			case strings.Contains(parts[i], "no information"):
 				v = `{"verdict":"unknown","summary":"","wrong_claims":[]}`
-			case strings.Contains(parts[i], "Acme Widgets"):
+			case strings.Contains(parts[i], "Berlin widget maker"):
 				v = `{"verdict":"known","summary":"a Berlin widget maker for teams","wrong_claims":[]}`
 			}
 		}

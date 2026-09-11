@@ -51,6 +51,13 @@ export type Rival = {
 }
 
 export type Source = { Host: string; Count: number; Own: boolean; Type: string; URLs: string[] | null; Action: string }
+// One engine asked about the business by name (spec 18): does it know what
+// this is. Verdict is empty when the judge did not answer, which is not a
+// wrong verdict. Go field names; Claims carry lowercase keys.
+export type Recognition = {
+  Engine: string; Query: string; Missing: boolean; Searched: boolean; Cited: boolean
+  Verdict: '' | 'known' | 'partial' | 'confused' | 'unknown'; Summary: string; Claims: Claim[] | null
+}
 
 // Engine answers are untrusted, so a cited link is only ever rendered when it
 // is a well-formed http(s) URL.
@@ -86,6 +93,7 @@ export type Rating = {
   ShareOfVoice: SOVRow[] | null
   Rivals: Rival[] | null
   Pages?: PageNote[] | null // tracked runs made after spec 16
+  Recognition?: Recognition[] | null // runs made after spec 18
   Signals: Signals
   Detail: SignalDetail
   BlockedAIBots: string[] | null
@@ -97,7 +105,7 @@ export type Rating = {
 // tags). Every field is real; nothing here is answer text.
 export type Cell = { engine: string; query: string; mentioned: boolean; missing: boolean }
 export type Progress = {
-  stage: 'crawl' | 'profile' | 'queries' | 'engines' | 'judge' | 'pages' | 'analyze' | 'retry'
+  stage: 'crawl' | 'profile' | 'queries' | 'engines' | 'recognize' | 'judge' | 'pages' | 'analyze' | 'retry'
   attempt?: number
   pages?: number
   signals?: Signals
@@ -106,6 +114,7 @@ export type Progress = {
   queries?: string[]
   engines?: string[]
   answers?: Cell[]
+  recognition?: Cell[] // the branded check landing; mentioned means it cited the site
 }
 export type RatingRow = {
   slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress

@@ -10,7 +10,7 @@ import (
 // page never invents movement. Nothing here is paid detail: names, queries
 // and booleans, never answer text.
 type Progress struct {
-	Stage   string         `json:"stage"` // crawl|profile|queries|engines|judge|analyze|retry
+	Stage   string         `json:"stage"` // crawl|profile|queries|engines|recognize|judge|pages|analyze|retry
 	Attempt int            `json:"attempt,omitempty"`
 	Pages   int            `json:"pages,omitempty"`
 	Signals *score.Signals `json:"signals,omitempty"`
@@ -19,6 +19,9 @@ type Progress struct {
 	Queries []string       `json:"queries,omitempty"`
 	Engines []string       `json:"engines,omitempty"`
 	Answers []Cell         `json:"answers,omitempty"`
+	// Recognition is the branded check landing per engine; Mentioned here
+	// means the engine cited the business's own site.
+	Recognition []Cell `json:"recognition,omitempty"`
 }
 
 // Cell is one engine's answer to one query, as far as the live grid needs it.

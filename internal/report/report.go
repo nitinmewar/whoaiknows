@@ -11,17 +11,7 @@ import (
 	"geo/internal/rating"
 )
 
-var engineLabel = map[string]string{
-	"chatgpt": "ChatGPT", "gemini": "Gemini", "perplexity": "Perplexity",
-	"aio": "Google AI Overviews", "claude": "Claude", "grok": "Grok",
-}
-
-func label(engine string) string {
-	if l, ok := engineLabel[engine]; ok {
-		return l
-	}
-	return engine
-}
+func label(engine string) string { return rating.Label(engine) }
 
 // move words a delta the way a person would say it.
 func move(now, prev int) string {
