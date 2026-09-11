@@ -3,12 +3,12 @@ import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useApp, useSiteRating } from '../AppLayout'
-import { BrandRow, Card, Tag, tabular } from '../components/ui'
+import { BrandRow, Card, Eyebrow, Tag, tabular } from '../components/ui'
 import { Gain } from '../components/ResultView'
 import { NoSite } from './Lists'
 import {
   categoryLabel, getFixesDone, markFixDone, pagePath, safeURL, sourceTypeLabel, unmarkFix,
-  type Fix, type FixDone, type Rating,
+  type Fix, type FixDone, type PageNote, type Rating,
 } from '../api'
 import { useTokens, type Tone } from '../theme'
 
@@ -60,13 +60,24 @@ export function SourcesPage() {
         const sources = r.Sources ?? []
         const own = sources.filter((s) => s.Own).reduce((a, s) => a + s.Count, 0)
         const total = sources.reduce((a, s) => a + s.Count, 0)
+        const pages = r.Pages ?? []
+        const byHost = new Map<string, PageNote[]>()
+        for (const pg of pages) byHost.set(pg.Host, [...(byHost.get(pg.Host) ?? []), pg])
+        const read = pages.filter((pg) => pg.Fetched).length
         return (
           <Stack sx={{ gap: 2, maxWidth: 960 }}>
             <PageHead
               title="Sources"
-              lead={`Every page the engines cited when answering your prompts, most cited first. ${total ? `${own} of ${total} citations point at you.` : ''} The move column is how to get onto each one.`}
+              lead={`Every page the engines cited when answering your prompts, most cited first. ${total ? `${own} of ${total} citations point at you.` : ''} ${
+                pages.length ? `This run read ${read} of the ${pages.length} pages cited most, and says why each one wins.` : 'The move column is how to get onto each one.'
+              }`}
               action={<Button component={RouterLink} to={`${full}#sources`} variant="outlined" size="small">Full report</Button>}
             />
+            {r.Pages == null && sources.length > 0 && (
+              <Alert severity="info">
+                A tracked run reads the pages the engines cite most and says what each one has that yours does not. That arrives with your next run.
+              </Alert>
+            )}
             {sources.length ? (
               <Card sx={{ p: 0, overflow: 'hidden' }}>
                 <Box sx={{ overflowX: 'auto' }}>
@@ -94,6 +105,7 @@ export function SourcesPage() {
                                 </Link>
                               ))}
                             </Stack>
+                            {(byHost.get(s.Host) ?? []).map((pg) => <ReadPage key={pg.URL} page={pg} you={r.Profile.name} />)}
                           </TableCell>
                           <TableCell><Tag tone={s.Own ? 'green' : sourceTone[s.Type] ?? 'grey'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
                           <TableCell align="right" sx={tabular}>{s.Count}</TableCell>
@@ -111,6 +123,60 @@ export function SourcesPage() {
         )
       }}
     </RatingGate>
+  )
+}
+
+const moveLabel: Record<string, string> = { beat: 'Beat it', join: 'Join it', pitch: 'Pitch it', listing: 'Fix your listing' }
+const moveTone: Record<string, Tone> = { beat: 'violet', join: 'blue', pitch: 'orange', listing: 'green' }
+
+// One cited page a tracked run read: the move as a tag, who it recommends
+// and where you fall, the facts measured on it, then what the writer made of
+// them. An unread page shows its counts and why, rather than pretending.
+function ReadPage({ page: pg, you }: { page: PageNote; you: string }) {
+  const t = useTokens()
+  const href = safeURL(pg.URL)
+  const facts: string[] = []
+  if (pg.Fetched) {
+    if (pg.Tables > 0) facts.push(pg.Tables === 1 ? 'a comparison table' : `${pg.Tables} tables`)
+    if (pg.Priced) facts.push('prices')
+    if (pg.Year) facts.push(pg.Year)
+    if (pg.Questions > 0) facts.push(`${pg.Questions} question ${pg.Questions === 1 ? 'heading' : 'headings'}`)
+    facts.push(`${pg.Words.toLocaleString()} words`)
+  }
+  const brands = (pg.Brands ?? []).filter((b) => b !== you)
+  return (
+    <Box sx={{ mt: 1.25, ml: 3.5, pl: 1.5, borderLeft: 2, borderColor: t.border, whiteSpace: 'normal' }}>
+      <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+        {href
+          ? <Link href={href} target="_blank" rel="noopener noreferrer nofollow" variant="body2" sx={{ fontWeight: 600 }}>{pg.Title || pagePath(pg.URL)}</Link>
+          : <Typography variant="body2" sx={{ fontWeight: 600 }}>{pg.Title || pg.URL}</Typography>}
+        {pg.Move && <Tag tone={moveTone[pg.Move] ?? 'grey'}>{moveLabel[pg.Move] ?? pg.Move}</Tag>}
+        <Typography variant="caption" color="text.secondary" sx={tabular}>cited in {pg.Count}</Typography>
+      </Stack>
+      {!pg.Fetched ? (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+          Could not be read{pg.Reason ? `: ${pg.Reason}` : ''}. The counts above still stand.
+        </Typography>
+      ) : (
+        <>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+            {brands.length ? `Recommends ${brands.slice(0, 6).join(', ')}${brands.length > 6 ? ` and ${brands.length - 6} more` : ''}` : 'Names no brand we track'}
+            {' \u00b7 '}
+            {pg.NamesUs ? <Box component="span" sx={{ color: 'success.main', fontWeight: 600 }}>you: #{pg.OurPlace}</Box> : <Box component="span" sx={{ color: 'error.main', fontWeight: 600 }}>you: not named</Box>}
+            {facts.length ? ` \u00b7 ${facts.join(', ')}` : ''}
+          </Typography>
+          {(pg.What || pg.Why || pg.Do) ? (
+            <Stack sx={{ gap: 0.75, mt: 0.75 }}>
+              {pg.What && <Typography variant="body2">{pg.What}</Typography>}
+              {pg.Why && <Box><Eyebrow>Why engines cite it</Eyebrow><Typography variant="body2" color="text.secondary">{pg.Why}</Typography></Box>}
+              {pg.Do && <Box><Eyebrow>Your move</Eyebrow><Typography variant="body2">{pg.Do}</Typography></Box>}
+            </Stack>
+          ) : (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>The write-up did not come back this run. The facts above are measured and stand.</Typography>
+          )}
+        </>
+      )}
+    </Box>
   )
 }
 

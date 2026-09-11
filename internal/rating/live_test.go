@@ -283,4 +283,11 @@ func TestLivePages(t *testing.T) {
 		t.Logf("    do:  %s", p.Do)
 	}
 	t.Logf("cost $%.3f for %d pages", cost, len(notes))
+	// GEO_RATING_OUT writes the enriched rating back, to seed a dev database.
+	if out := os.Getenv("GEO_RATING_OUT"); out != "" {
+		b, _ := json.Marshal(r)
+		if err := os.WriteFile(out, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

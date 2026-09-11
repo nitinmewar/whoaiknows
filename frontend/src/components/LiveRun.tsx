@@ -49,7 +49,7 @@ const pulse = keyframes`0%, 100% { opacity: .3 } 50% { opacity: 1 }`
 const pop = keyframes`from { opacity: 0; transform: scale(.4) } to { opacity: 1; transform: none }`
 
 const steps = ['Read the site', 'Understand the business', 'Write buyer questions', 'Ask the engines', 'Score and write fixes']
-const stepOf: Record<string, number> = { crawl: 0, profile: 1, queries: 2, engines: 3, judge: 4, analyze: 4, retry: 0 }
+const stepOf: Record<string, number> = { crawl: 0, profile: 1, queries: 2, engines: 3, judge: 4, pages: 4, analyze: 4, retry: 0 }
 
 const checks: [keyof Signals, string][] = [
   ['AICrawlersAllowed', 'AI crawlers allowed'], ['ServerRendered', 'Readable without JavaScript'],
@@ -69,6 +69,7 @@ function sentence(p: Progress | undefined, domain: string): string {
     case 'queries': return `Writing the questions a buyer would ask before choosing ${name}.`
     case 'engines': return `Asking ${list((p.engines ?? []).map((e) => engineShort[e] ?? e))} those questions, one at a time.`
     case 'judge': return `Reading what the engines said about ${name}.`
+    case 'pages': return 'Reading the pages the engines cited most.'
     case 'analyze': return 'Scoring the answers and writing your fixes.'
     case 'retry': return 'The last attempt failed part-way. The next one starts within a minute.'
     default: return `Reading ${domain}.`
