@@ -282,7 +282,7 @@ export function QueriesPage() {
     <Stack sx={{ gap: 2 }}>
       <ListEditor
         title="Queries"
-        lead="What a buyer types into an AI assistant, in their own words and with their situation. Every daily run asks each of these on every engine. Suggested ones came from your rating or a run's top-up; edit freely."
+        lead="What a buyer types into an AI assistant, in their own words and with their situation. Every weekly run asks each of these on every engine. Suggested ones came from your rating or a run's top-up; edit freely."
         max={MAX_QUERIES}
         maxLen={200}
         placeholder="I'm a freelance designer with 20 clients. What should I use for invoicing?"

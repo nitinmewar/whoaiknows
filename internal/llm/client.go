@@ -53,6 +53,12 @@ type Opts struct {
 	WebSearch bool
 	JSON      bool
 	MaxTokens int
+	// SearchContext and MaxResults bound how much of the web lands in the
+	// prompt: "low|medium|high" for providers that size their own search,
+	// a result count for the plugin. Zero values send nothing.
+	SearchContext string
+	MaxResults    int
+	MaxSearches   int // native searches per answer, where the provider honours it
 	// Country is an ISO 3166-1 alpha-2 code sent as a search location. Only
 	// Perplexity documents it; callers send it for nothing else.
 	Country string
@@ -65,8 +71,10 @@ type Resp struct {
 }
 
 type plugin struct {
-	ID     string `json:"id"`
-	Engine string `json:"engine,omitempty"`
+	ID         string `json:"id"`
+	Engine     string `json:"engine,omitempty"`
+	MaxResults int    `json:"max_results,omitempty"`
+	MaxUses    int    `json:"max_uses,omitempty"`
 }
 
 type chatReq struct {
@@ -148,10 +156,16 @@ func (c *Client) chat(ctx context.Context, model string, msgs []Msg, o Opts) (Re
 	if o.WebSearch {
 		// Explicit native engine: never let OpenRouter fall back to a third-party
 		// search, or the answer would not be what the engine tells real users.
-		req.Plugins = []plugin{{ID: "web", Engine: "native"}}
+		req.Plugins = []plugin{{ID: "web", Engine: "native", MaxResults: o.MaxResults, MaxUses: o.MaxSearches}}
 	}
-	if o.Country != "" {
-		req.WebSearchOptions = map[string]any{"user_location": map[string]any{"country": o.Country}}
+	if o.Country != "" || o.SearchContext != "" {
+		req.WebSearchOptions = map[string]any{}
+		if o.Country != "" {
+			req.WebSearchOptions["user_location"] = map[string]any{"country": o.Country}
+		}
+		if o.SearchContext != "" {
+			req.WebSearchOptions["search_context_size"] = o.SearchContext
+		}
 	}
 	if o.JSON {
 		req.ResponseFormat = map[string]any{"type": "json_object"}
@@ -305,4 +319,40 @@ func env(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// KeyUsage is OpenRouter's own meter for this key: what it has spent, by
+// day, week and month, and what remains. Beside our own sum it is how a
+// gap between what we recorded and what we were billed shows the same day.
+type KeyUsage struct {
+	LimitRemaining *float64 `json:"limit_remaining"` // nil when the key is unlimited
+	Usage          float64  `json:"usage"`
+	UsageDaily     float64  `json:"usage_daily"`
+	UsageWeekly    float64  `json:"usage_weekly"`
+	UsageMonthly   float64  `json:"usage_monthly"`
+}
+
+// Key reads the meter. Best effort for a dashboard: the caller shows a blank
+// rather than failing the page when this fails.
+func (c *Client) Key(ctx context.Context) (KeyUsage, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/key", nil)
+	if err != nil {
+		return KeyUsage{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return KeyUsage{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return KeyUsage{}, fmt.Errorf("openrouter key: status %d", res.StatusCode)
+	}
+	var out struct {
+		Data KeyUsage `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&out); err != nil {
+		return KeyUsage{}, err
+	}
+	return out.Data, nil
 }

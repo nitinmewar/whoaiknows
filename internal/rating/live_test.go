@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"geo/internal/crawl"
+	"geo/internal/engine"
 	"geo/internal/llm"
 	"geo/internal/match"
 )
@@ -103,6 +105,130 @@ func TestLiveRivals(t *testing.T) {
 		t.Logf("    move:     %s", v.Move)
 	}
 	t.Logf("cost $%.4f", cost)
+}
+
+// TestLiveEngineCost measures every engine two ways on the run's own queries,
+// as configured today and as the free-tier candidate, and prints cost and
+// agreement so a default changes on evidence and not on taste. About $2.
+//
+//	GEO_LIVE=1 GEO_RATING_JSON=/tmp/rating85.json go test ./internal/rating -run LiveEngineCost -v
+func TestLiveEngineCost(t *testing.T) {
+	path, key := os.Getenv("GEO_RATING_JSON"), os.Getenv("OPENROUTER_API_KEY")
+	if os.Getenv("GEO_LIVE") != "1" || path == "" || key == "" {
+		t.Skip("set GEO_LIVE=1, GEO_RATING_JSON and OPENROUTER_API_KEY")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Rating
+	if err := json.Unmarshal(raw, &r); err != nil {
+		t.Fatal(err)
+	}
+	c := llm.New(key, env("GEO_JUDGE_MODEL", "openai/gpt-5.4-mini"))
+	m := match.New(r.Profile.Name, r.Domain, r.Profile.Aliases)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+
+	type setting struct {
+		label, model string
+		tn           engine.Tuning
+	}
+	today := engine.Tuning{MaxTokens: 1500}
+	cases := []struct {
+		name string
+		a, b setting
+	}{
+		{"chatgpt", setting{"gpt-5.4, 1500", "openai/gpt-5.4", today}, setting{"gpt-5.6-luna (free tier), 1500", "openai/gpt-5.6-luna", today}},
+		{"claude", setting{"sonnet-5, 1500", "anthropic/claude-sonnet-5", today}, setting{"sonnet-5, one search, 1500 (rejected)", "anthropic/claude-sonnet-5", engine.Tuning{MaxTokens: 1500, MaxSearches: 1}}},
+		{"gemini", setting{"flash-lite, 1500", "google/gemini-3.5-flash-lite", today}, setting{"flash-lite, low context, 1500 (rejected)", "google/gemini-3.5-flash-lite", engine.Tuning{MaxTokens: 1500, SearchContext: "low"}}},
+		{"perplexity", setting{"sonar, 1500", "perplexity/sonar", today}, setting{"sonar, 700 (rejected)", "perplexity/sonar", engine.Tuning{MaxTokens: 700}}},
+	}
+	type outcome struct {
+		cost, words, cites, brands float64
+		searched, missing, cut     int
+		mentioned                  []bool
+		first                      []string
+	}
+	measure := func(name string, s setting) outcome {
+		e := engine.NewLLM(name, s.model, c)
+		e.Tuning = s.tn
+		as := engine.Run(ctx, []engine.Engine{e}, r.Queries, 4, engine.Market{})
+		var o outcome
+		var texts []string
+		for _, a := range as {
+			if a.Err != "" {
+				o.missing++
+				texts = append(texts, "")
+				continue
+			}
+			o.cost += a.CostUSD
+			o.words += float64(len(strings.Fields(a.Text)))
+			o.cites += float64(len(a.CitedURLs))
+			// An answer that stops without closing punctuation hit the cap.
+			if t := strings.TrimSpace(a.Text); t != "" && !strings.ContainsAny(t[len(t)-1:], ".!?)\"*`:") {
+				o.cut++
+			}
+			if a.Searched {
+				o.searched++
+			}
+			texts = append(texts, a.Text)
+		}
+		js, jc, err := c.Judge(ctx, r.Profile, texts)
+		o.cost += jc
+		if err != nil {
+			t.Logf("%s %s: judge: %v", name, s.label, err)
+		}
+		for i, a := range as {
+			o.mentioned = append(o.mentioned, a.Err == "" && m.Mentioned(a.Text, a.CitedURLs))
+			first := ""
+			if err == nil && i < len(js) {
+				o.brands += float64(len(js[i].Brands))
+				if len(js[i].Brands) > 0 {
+					first = brandKey(js[i].Brands[0])
+				}
+			}
+			o.first = append(o.first, first)
+		}
+		n := float64(len(as) - o.missing)
+		if n > 0 {
+			o.words, o.cites, o.brands = o.words/n, o.cites/n, o.brands/n
+		}
+		return o
+	}
+	var total float64
+	only := os.Getenv("GEO_SPIKE_ENGINE")
+	for _, cs := range cases {
+		if only != "" && cs.name != only {
+			continue
+		}
+		a, b := measure(cs.name, cs.a), measure(cs.name, cs.b)
+		n := len(r.Queries)
+		sameM, sameF := 0, 0
+		for i := range r.Queries {
+			if a.mentioned[i] == b.mentioned[i] {
+				sameM++
+			}
+			if a.first[i] == b.first[i] {
+				sameF++
+			}
+		}
+		total += a.cost + b.cost
+		t.Logf("%-10s A %-40s $%.4f/answer  %4.0f words  %4.1f cites  %3.1f brands  cut %d  searched %d/%d  named %d", cs.name, cs.a.label, a.cost/float64(n), a.words, a.cites, a.brands, a.cut, a.searched, n, count(a.mentioned))
+		t.Logf("%-10s B %-40s $%.4f/answer  %4.0f words  %4.1f cites  %3.1f brands  cut %d  searched %d/%d  named %d", cs.name, cs.b.label, b.cost/float64(n), b.words, b.cites, b.brands, b.cut, b.searched, n, count(b.mentioned))
+		t.Logf("%-10s   agreement: mention %d/%d, first brand %d/%d; B costs %.0f%% of A", cs.name, sameM, n, sameF, n, 100*b.cost/a.cost)
+	}
+	t.Logf("spike cost $%.2f", total)
+}
+
+func count(bs []bool) int {
+	n := 0
+	for _, b := range bs {
+		if b {
+			n++
+		}
+	}
+	return n
 }
 
 // LivePages reads the most-cited pages of a stored rating for real and

@@ -165,7 +165,8 @@ func (d *DB) FinishRating(ctx context.Context, id int64, result []byte, cost flo
 	if errText != "" {
 		status = "failed"
 	}
-	_, err := d.Exec(ctx, "UPDATE free_ratings SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), progress = NULL, finished_at = now() WHERE id = $1",
+	_, err := d.Exec(ctx, `UPDATE free_ratings SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), progress = NULL, finished_at = now(),
+		engines = engine_stats($3::jsonb, $4) WHERE id = $1`,
 		id, status, result, cost, errText)
 	return err
 }

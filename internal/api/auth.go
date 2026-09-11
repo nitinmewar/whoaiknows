@@ -89,6 +89,30 @@ func (s *Server) active(h handler) http.HandlerFunc {
 	})
 }
 
+// isAdmin says whether this account may open the admin view.
+func (s *Server) isAdmin(u db.User) bool {
+	for _, e := range s.AdminEmails {
+		if strings.EqualFold(strings.TrimSpace(e), u.Email) {
+			return true
+		}
+	}
+	return false
+}
+
+// admin requires a session on the admin list. Anyone else gets 404, the
+// same answer as an unknown path, so the route's existence is never
+// confirmed to a customer or a stranger.
+func (s *Server) admin(h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u, ok := s.user(r)
+		if !ok || !s.isAdmin(u) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		h(w, r, u)
+	}
+}
+
 func (s *Server) setSession(w http.ResponseWriter, r *http.Request, userID int64) error {
 	raw, hash := auth.NewToken()
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -236,6 +260,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, u db.User) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	view := userView(u)
+	view["admin"] = s.isAdmin(u)
 	if has, err := s.DB.HasAPIToken(ctx, u.ID); err == nil {
 		view["has_api_token"] = has
 	} else {

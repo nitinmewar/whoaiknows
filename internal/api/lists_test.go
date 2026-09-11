@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"geo/internal/auth"
+	"geo/internal/db"
 )
 
 // ownerWithSite signs in the rating's owner and claims it, so the account has
@@ -87,13 +88,19 @@ func TestListsRejectOverTheCapAndLeaveTheStoredListAlone(t *testing.T) {
 
 	// A full list at both caps must fit: it is bigger than the 8KB the other
 	// endpoints allow, which is why the editors have their own limit.
-	full := make([]string, 100)
+	full := make([]string, db.MaxQueries)
 	for i := range full {
 		// Each one distinct, or the unique index folds them and the count lies.
 		full[i] = strings.Repeat("q", 190) + fmt.Sprintf("%03d", i)
 	}
-	if st, out := c.put("/api/site/queries", map[string]any{"queries": full}, true); st != 200 || len(out["queries"].([]any)) != 100 {
-		t.Fatalf("100 queries of 200 chars must be accepted: %d %v", st, out["error"])
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": full}, true); st != 200 || len(out["queries"].([]any)) != db.MaxQueries {
+		t.Fatalf("%d queries of 200 chars must be accepted: %d %v", db.MaxQueries, st, out["error"])
+	}
+	// The cap is the plan: a weekly run at fifty queries on five engines
+	// stays profitable, and one over is refused with the field named.
+	over := append(append([]string{}, full...), "one more")
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": over}, true); st != 422 || out["field"] != "queries" {
+		t.Fatalf("one over the cap: %d %v", st, out)
 	}
 	if st, _ := c.put("/api/site/queries", map[string]any{"queries": []string{"best widgets", "widgets for teams"}}, true); st != 200 {
 		t.Fatalf("restore: %d", st)

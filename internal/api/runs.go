@@ -13,6 +13,9 @@ import (
 	"geo/internal/db"
 )
 
+// runsPerWeek is the plan's run allowance per site per rolling seven days.
+const runsPerWeek = 3
+
 type runView struct {
 	ID         int64      `json:"id"`
 	Kind       string     `json:"kind"` // free|weekly
@@ -86,6 +89,16 @@ func (s *Server) postRun(w http.ResponseWriter, r *http.Request, u db.User) {
 	defer cancel()
 	site, ok := s.siteFor(ctx, w, u)
 	if !ok {
+		return
+	}
+	// A run spends about a dollar. Three in any seven days, the scheduled
+	// Monday one among them, keeps every customer profitable on the plan.
+	if n, err := s.DB.RunsSince(ctx, site.ID, time.Now().Add(-7*24*time.Hour)); err != nil {
+		log.Printf("runs since: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	} else if n >= runsPerWeek {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "You have used this week's runs. The next scheduled one is Monday."})
 		return
 	}
 	id, err := s.DB.CreateRun(ctx, site.ID)
