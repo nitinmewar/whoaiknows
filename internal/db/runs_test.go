@@ -76,3 +76,32 @@ func TestActiveSitesAreTheOnesToRunWeekly(t *testing.T) {
 		t.Fatalf("only the paying site runs: %+v %v", sites, err)
 	}
 }
+
+// SpendToday is the number the daily cap reads before a tracked run spends
+// anything: what finished runs cost since midnight UTC, across every site.
+func TestSpendTodaySumsFinishedRunsAcrossSites(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, _ := d.CreateUser(ctx, "a@b.co", "hash")
+	s1, _ := d.CreateSite(ctx, u.ID, "acme.com")
+	u2, _ := d.CreateUser(ctx, "c@d.co", "hash")
+	s2, _ := d.CreateSite(ctx, u2.ID, "gizmo.com")
+	if n, err := d.SpendToday(ctx); err != nil || n != 0 {
+		t.Fatalf("nothing spent yet: %v %v", n, err)
+	}
+	r1, _ := d.CreateRun(ctx, s1.ID)
+	d.FinishRun(ctx, r1, []byte(`{}`), 1.25, "")
+	r2, _ := d.CreateRun(ctx, s2.ID)
+	d.FinishRun(ctx, r2, nil, 0.40, "cost cap")
+	r3, _ := d.CreateRun(ctx, s1.ID) // pending: has not spent
+	_ = r3
+	n, err := d.SpendToday(ctx)
+	if err != nil || n < 1.649 || n > 1.651 {
+		t.Fatalf("done and failed runs both count, pending ones do not: %v %v", n, err)
+	}
+	// Yesterday's spend is yesterday's.
+	d.Exec(ctx, `UPDATE runs SET finished_at = finished_at - interval '1 day' WHERE id = $1`, r1)
+	if n, _ := d.SpendToday(ctx); n < 0.399 || n > 0.401 {
+		t.Fatalf("only today counts: %v", n)
+	}
+}
