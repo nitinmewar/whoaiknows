@@ -48,28 +48,40 @@ func namedQueries(r *rating.Rating) map[string]bool {
 
 // alerts are the changes worth interrupting someone for, worst first: a real
 // drop, a competitor passing them, prompts they used to win going quiet.
-// Everything else is in the report and does not need announcing.
-func alerts(now, prev *rating.Rating) []string {
-	if prev == nil {
+//
+// Runs are daily, so a change is news only once it has held: hist is the
+// earlier runs newest first, hist[1] is the baseline, and a change counts
+// when it is present in both hist[0] and now against that baseline. A
+// one-day flip is noise until the next run confirms it, and with fewer than
+// two earlier runs nothing can be confirmed yet.
+func alerts(now *rating.Rating, hist []*rating.Rating) []string {
+	if len(hist) < 2 || hist[0] == nil || hist[1] == nil {
 		return nil
 	}
+	prev, base := hist[0], hist[1]
 	var out []string
-	if d := prev.Overall.Score - now.Overall.Score; d >= 3 {
-		out = append(out, fmt.Sprintf("Your score fell %d points, from %d to %d.", d, prev.Overall.Score, now.Overall.Score))
+	if d := base.Overall.Score - now.Overall.Score; d >= 3 && base.Overall.Score-prev.Overall.Score >= 3 {
+		out = append(out, fmt.Sprintf("Your score fell %d points, from %d to %d.", d, base.Overall.Score, now.Overall.Score))
 	}
-	was := map[string]int{}
-	for _, c := range prev.Competitors {
-		was[c.Name] = c.Mentions
+	ahead := func(r *rating.Rating) map[string]bool {
+		m := map[string]bool{}
+		for _, c := range r.Competitors {
+			if c.Mentions > r.Overall.Mentioned {
+				m[c.Name] = true
+			}
+		}
+		return m
 	}
+	wasAhead, prevAhead := ahead(base), ahead(prev)
 	for _, c := range now.Competitors {
-		if c.Mentions > now.Overall.Mentioned && was[c.Name] <= prev.Overall.Mentioned {
+		if c.Mentions > now.Overall.Mentioned && prevAhead[c.Name] && !wasAhead[c.Name] {
 			out = append(out, fmt.Sprintf("%s overtook you: named in %d answers to your %d.", c.Name, c.Mentions, now.Overall.Mentioned))
 		}
 	}
 	lost := []string{}
-	nowNamed := namedQueries(now)
-	for _, q := range prev.Queries {
-		if namedQueries(prev)[q] && !nowNamed[q] {
+	baseNamed, prevNamed, nowNamed := namedQueries(base), namedQueries(prev), namedQueries(now)
+	for _, q := range base.Queries {
+		if baseNamed[q] && !prevNamed[q] && !nowNamed[q] {
 			lost = append(lost, q)
 		}
 	}
@@ -85,17 +97,22 @@ func alerts(now, prev *rating.Rating) []string {
 // Due says whether a finished run earns an email. Runs are daily; mail is
 // not, or it becomes noise nobody opens. Monday carries the summary whatever
 // happened; any other day mails only when an alert fired.
-func Due(now, prev *rating.Rating, at time.Time) bool {
-	return at.Weekday() == time.Monday || len(alerts(now, prev)) > 0
+func Due(now *rating.Rating, hist []*rating.Rating, at time.Time) bool {
+	return at.Weekday() == time.Monday || len(alerts(now, hist)) > 0
 }
 
-// Weekly returns the subject and plain-text body for a finished run. prev is
-// the run before it, or nil for the first one; nothing is invented when
-// there is nothing to compare.
-func Weekly(now, prev *rating.Rating, dashboardURL string) (subject, body string) {
+// Weekly returns the subject and plain-text body for a finished run. hist is
+// the runs before it, newest first, and may be empty for the first one;
+// nothing is invented when there is nothing to compare. The score move is
+// against the previous run; alerts need the run before that to confirm.
+func Weekly(now *rating.Rating, hist []*rating.Rating, dashboardURL string) (subject, body string) {
 	score := now.Overall.Score
 	var b strings.Builder
-	al := alerts(now, prev)
+	al := alerts(now, hist)
+	var prev *rating.Rating
+	if len(hist) > 0 {
+		prev = hist[0]
+	}
 
 	switch {
 	case prev == nil:
@@ -103,9 +120,9 @@ func Weekly(now, prev *rating.Rating, dashboardURL string) (subject, body string
 		fmt.Fprintf(&b, "Your AI visibility for %s\n\nScore: %d out of 100. This is your first tracked run, so there is no move to report yet.\n",
 			now.Domain, score)
 	default:
-		subject = fmt.Sprintf("%s: %d out of 100, %s this week", now.Domain, score, move(score, prev.Overall.Score))
+		subject = fmt.Sprintf("%s: %d out of 100, %s since the last run", now.Domain, score, move(score, prev.Overall.Score))
 		if score == prev.Overall.Score {
-			fmt.Fprintf(&b, "Your AI visibility for %s\n\nScore: %d out of 100, unchanged since last week.\n", now.Domain, score)
+			fmt.Fprintf(&b, "Your AI visibility for %s\n\nScore: %d out of 100, unchanged since the last run.\n", now.Domain, score)
 		} else {
 			fmt.Fprintf(&b, "Your AI visibility for %s\n\nScore: %d out of 100, %s from %d.\n", now.Domain, score, move(score, prev.Overall.Score), prev.Overall.Score)
 		}
