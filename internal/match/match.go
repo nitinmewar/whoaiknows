@@ -11,12 +11,13 @@ import (
 var legalSuffixes = []string{"inc", "llc", "ltd", "gmbh", "co", "corp", "corporation", "limited", "plc", "sa", "ag", "bv", "pty"}
 
 type Matcher struct {
+	name    string
 	domain  string
 	aliases [][]string // tokenized
 }
 
 func New(name, domain string, extra []string) *Matcher {
-	m := &Matcher{domain: strings.TrimPrefix(strings.ToLower(domain), "www.")}
+	m := &Matcher{name: name, domain: strings.TrimPrefix(strings.ToLower(domain), "www.")}
 	for _, a := range Aliases(name, domain, extra) {
 		m.aliases = append(m.aliases, strings.Fields(a))
 	}
@@ -28,14 +29,14 @@ func Aliases(name, domain string, extra []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(s string) {
-		s = normalize(s)
+		s = Normalize(s)
 		if s != "" && !seen[s] {
 			seen[s] = true
 			out = append(out, s)
 		}
 	}
 	add(name)
-	toks := strings.Fields(normalize(name))
+	toks := strings.Fields(Normalize(name))
 	if len(toks) > 1 {
 		last := toks[len(toks)-1]
 		for _, suf := range legalSuffixes {
@@ -55,7 +56,16 @@ func Aliases(name, domain string, extra []string) []string {
 	return out
 }
 
-func normalize(s string) string {
+// Name is the brand's display name as given to New.
+func (m *Matcher) Name() string { return m.name }
+
+// AliasTokens are the tokenized aliases, for callers that need positions
+// rather than a yes or no.
+func (m *Matcher) AliasTokens() [][]string { return m.aliases }
+
+// Normalize lowercases and keeps letters and digits, one space between
+// tokens: the form every comparison in this package is made in.
+func Normalize(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
@@ -78,7 +88,7 @@ func (m *Matcher) Mentioned(text string, citedURLs []string) bool {
 // Named reports whether any alias appears in the answer text, word-bounded,
 // with one edit allowed on tokens of 6+ chars.
 func (m *Matcher) Named(text string) bool {
-	toks := strings.Fields(normalize(text))
+	toks := strings.Fields(Normalize(text))
 	for _, alias := range m.aliases {
 		if containsSeq(toks, alias) {
 			return true

@@ -220,9 +220,16 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		}
 	}
 	cap := runMaxUSD()
+	// Pages read in the last runs are reused, so in steady state only new
+	// ones are fetched and written up.
+	var known []rating.PageNote
+	for _, h := range hist {
+		known = append(known, h.Pages...)
+	}
 	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
 		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap, Good: good, Avoid: avoid,
-		Market: engine.Market{Country: site.Country, Language: site.Language},
+		Market:    engine.Market{Country: site.Country, Language: site.Language},
+		ReadPages: true, KnownPages: known,
 	})
 	if err != nil {
 		fail(err)

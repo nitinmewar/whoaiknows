@@ -37,6 +37,7 @@ type Diagnosis struct {
 	Attempted int
 	Winners   []string // brands named where we are not
 	Hosts     []string // sources cited where we are not
+	Pages     []string // read pages cited on this query, so a loss links to what wins it
 	Why       string
 }
 
@@ -793,6 +794,12 @@ func applyAnalysis(r *Rating, a llm.Analysis) {
 	for i := range r.Sources {
 		if t, ok := types[r.Sources[i].Host]; ok {
 			r.Sources[i].Type, r.Sources[i].Action = t.Type, t.Action
+		}
+	}
+	// The host type is what decides the shape of the work on a read page.
+	for i := range r.Pages {
+		if t, ok := types[r.Pages[i].Host]; ok {
+			r.Pages[i].Type, r.Pages[i].Move = t.Type, moveFor(t.Type)
 		}
 	}
 }

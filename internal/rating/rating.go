@@ -49,6 +49,12 @@ type Options struct {
 	// Good and Avoid steer the query top-up from the site's own history:
 	// queries that drew recommendations, and retired ones (spec/09).
 	Good, Avoid []string
+	// ReadPages reads the most-cited pages (spec/16). Tracked runs only: the
+	// free rating counts citations and leaves the reading to the plan.
+	ReadPages bool
+	// KnownPages are notes from the previous runs; a page read recently is
+	// reused with fresh counts and not fetched again.
+	KnownPages []PageNote
 }
 
 // BudgetHit reports whether the run stopped asking engines at its cost cap.
@@ -143,6 +149,7 @@ type Rating struct {
 	Claims       []ClaimRow
 	ShareOfVoice []SOVRow
 	Rivals       []Rival
+	Pages        []PageNote // the cited pages this run read; nil on the free rating
 	// Models is engine to model slug for this run, so a trend can mark the
 	// run where one changed. Only engines that answered are listed.
 	Models        map[string]string
@@ -214,6 +221,20 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 			r.Models[a.Engine] = a.Model
 		}
 	}
+	// The cited pages are read while the judge works, so the stage costs no
+	// wall time unless the web is slower than the model.
+	var cands []PageNote
+	var got map[string]crawl.PageResult
+	pagesDone := make(chan struct{})
+	if o.ReadPages {
+		cands = pageCandidates(r.Answers, m)
+		go func() {
+			defer close(pagesDone)
+			got = fetchPages(ctx, d.Crawler, cands, o.KnownPages)
+		}()
+	} else {
+		close(pagesDone)
+	}
 	prog.Stage = "judge"
 	report()
 
@@ -273,6 +294,13 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	r.Rivals = rivals(r, o.Competitors)
 	r.Claims = claims(r)
 	r.Headline = fallbackHeadline(r)
+	if o.ReadPages {
+		prog.Stage = "pages"
+		report()
+		<-pagesDone
+		r.Pages = pageNotes(r, cands, got, o.KnownPages, m)
+		linkPages(r)
+	}
 	prog.Stage = "analyze"
 	report()
 

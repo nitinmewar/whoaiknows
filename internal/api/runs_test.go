@@ -187,6 +187,7 @@ func TestLatestIsTheNewestRunNotTheFirstRating(t *testing.T) {
 	raw, _ := json.Marshal(rating.Rating{
 		Domain: "acme.com", Overall: score.Breakdown{Score: 71, Mentioned: 9, Attempted: 20},
 		Answers: []engine.Answer{{Engine: "chatgpt", Query: "q", Text: "the paid detail"}},
+		Pages:   []rating.PageNote{{URL: "https://big.example/roundup", Fetched: true, Title: "Roundup"}},
 		CostUSD: 4.2,
 	})
 	if err := s.DB.FinishRun(ctx, runID, raw, 4.2, ""); err != nil {
@@ -201,6 +202,10 @@ func TestLatestIsTheNewestRunNotTheFirstRating(t *testing.T) {
 	// The summary is not the paid report: no answers, no cost of our own.
 	if rt["Answers"] != nil || rt["CostUSD"] != nil && rt["CostUSD"].(float64) != 0 {
 		t.Fatalf("latest must strip answers and cost: %v", rt)
+	}
+	// The read pages are the dashboard's, not the paid report's alone.
+	if pages, _ := rt["Pages"].([]any); len(pages) != 1 {
+		t.Fatalf("latest keeps the read pages: %v", rt["Pages"])
 	}
 
 	// The run's own full report needs a live plan, and belongs to its owner.
