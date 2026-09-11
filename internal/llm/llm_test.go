@@ -493,6 +493,8 @@ func TestWriterModelWritesWhatTheCustomerReads(t *testing.T) {
 			return `{"rivals":[{"name":"W","credited":"c","edge":"e","move":"m"}]}`
 		case strings.Contains(m, "read the winning pages"):
 			return `{"pages":[{"url":"https://x.example/","what":"w","why":"y","do":"d"}]}`
+		case strings.Contains(m, "asked about it by name"):
+			return `{"answers":[{"verdict":"known","summary":"s","wrong_claims":[]}]}`
 		case strings.Contains(m, "analyse AI assistant answers"):
 			return `{"answers":[{"brands":[],"sentiment":"neutral","accuracy":"ok"}]}`
 		default:
@@ -523,11 +525,14 @@ func TestWriterModelWritesWhatTheCustomerReads(t *testing.T) {
 	if _, _, err := c.Pages(ctx, p, []PageEvidence{{URL: "https://x.example/"}}); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := c.Recognize(ctx, p, []string{"an answer"}); err != nil {
+		t.Fatal(err)
+	}
 	got := map[string]string{}
 	for _, call := range calls {
 		m := msgs(call)
 		name := "documents"
-		for _, k := range []string{"real people", "GEO (generative", "FAQ page", "competitor board", "read the winning pages", "analyse AI assistant answers"} {
+		for _, k := range []string{"real people", "GEO (generative", "FAQ page", "competitor board", "read the winning pages", "analyse AI assistant answers", "asked about it by name"} {
 			if strings.Contains(m, k) {
 				name = k
 			}
@@ -541,6 +546,11 @@ func TestWriterModelWritesWhatTheCustomerReads(t *testing.T) {
 	}
 	if got["analyse AI assistant answers"] != "cheap-judge" {
 		t.Errorf("judging ran on %q, want the judge model", got["analyse AI assistant answers"])
+	}
+	// Recognition is judging too: hundreds of runs a week, nobody reads the
+	// call itself, so it stays on the judge model.
+	if got["asked about it by name"] != "cheap-judge" {
+		t.Errorf("recognition ran on %q, want the judge model", got["asked about it by name"])
 	}
 	// No writer model configured: everything falls back to the judge model.
 	c2 := New("test-key", "cheap-judge")
@@ -783,5 +793,56 @@ func TestPagesValidates(t *testing.T) {
 	}
 	if out, cost, err := c.Pages(context.Background(), Profile{Name: "A"}, nil); out != nil || cost != 0 || err != nil {
 		t.Fatalf("nothing to write, nothing spent: %v %v %v", out, cost, err)
+	}
+}
+
+// Asked about a business by name, an engine knows it, half-knows it,
+// confuses it with something else, or has never heard of it. The judge
+// says which, against the site's own facts, and only contradictions
+// survive as claims, as with the main judge.
+func TestRecognizeMapsEveryVerdict(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"answers":[
+			{"verdict":"known","summary":"A Berlin widget maker for teams.","wrong_claims":[]},
+			{"verdict":"partial","summary":"A widget maker in Munich.","wrong_claims":[{"claim":"based in Munich","correction":"Berlin","kind":"contradiction"},{"claim":"founded 2010","correction":"The facts do not mention a founding year","kind":"unverified"}]},
+			{"verdict":"confused","summary":"A 1990s arcade game about widgets.","wrong_claims":[]},
+			{"verdict":"unknown","summary":"","wrong_claims":[]},
+			{"verdict":"famous","summary":"` + strings.Repeat("long ", 80) + `","wrong_claims":[]}]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	p := Profile{Name: "Acme Widgets", What: "widgets for teams", Location: "Berlin", Facts: "Acme Widgets makes widgets in Berlin."}
+	out, cost, err := c.Recognize(context.Background(), p, []string{"a1", "a2", "a3", "I have no information about Acme Widgets.", "a5", "a6"})
+	if err != nil || cost == 0 {
+		t.Fatalf("%v cost %v", err, cost)
+	}
+	if len(out) != 6 {
+		t.Fatalf("one verdict per answer asked, padded when the reply is short: %d", len(out))
+	}
+	if out[0].Verdict != "known" || out[1].Verdict != "partial" || out[2].Verdict != "confused" || out[3].Verdict != "unknown" {
+		t.Fatalf("verdicts: %+v", out[:4])
+	}
+	if out[4].Verdict != "unknown" || len(out[4].Summary) > 200 {
+		t.Fatalf("an invented verdict is unknown and the summary is capped: %+v", out[4])
+	}
+	if out[5].Verdict != "" {
+		t.Fatalf("an answer the reply did not cover has no verdict: %+v", out[5])
+	}
+	if len(out[1].Claims) != 1 || out[1].Claims[0].Correction != "Berlin" {
+		t.Fatalf("only contradictions survive: %+v", out[1].Claims)
+	}
+	prompt := msgs(calls[0])
+	for _, want := range []string{"asked about it by name", "Acme Widgets makes widgets in Berlin", "I have no information"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, "GEO (generative") || strings.Contains(prompt, "analyse AI assistant answers") {
+		t.Fatalf("the recognition prompt must not open like another prompt:\n%s", prompt)
+	}
+	if out, cost, err := c.Recognize(context.Background(), p, nil); out != nil || cost != 0 || err != nil {
+		t.Fatalf("nothing to judge, nothing spent: %v %v %v", out, cost, err)
 	}
 }

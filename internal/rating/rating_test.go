@@ -65,6 +65,8 @@ func router(t *testing.T) *httptest.Server {
 			content = `{"rivals":[{"name":"Widgetron","credited":"Assistants cite a Berlin case study and 10,000 teams, per reviews.example.","edge":"ChatGPT put Widgetron first on price; you are credited with delivery speed.","move":"Publish a Berlin delivery-time page."}]}`
 		case strings.Contains(body.Messages[0].Content, "read the winning pages"):
 			content = pageNotesFor(body.Messages[1].Content)
+		case strings.Contains(body.Messages[0].Content, "asked about it by name"):
+			content = recognizedFor(body.Messages[1].Content)
 		case strings.Contains(body.Messages[0].Content, "analyse AI assistant answers"):
 			n := strings.Count(body.Messages[1].Content, "Answer ")
 			var js []string
@@ -261,6 +263,8 @@ func TestRunTopsUpShortQueryLists(t *testing.T) {
 			content = `{"rivals":[{"name":"Widgetron","credited":"Assistants cite a Berlin case study and 10,000 teams, per reviews.example.","edge":"ChatGPT put Widgetron first on price; you are credited with delivery speed.","move":"Publish a Berlin delivery-time page."}]}`
 		case strings.Contains(body.Messages[0].Content, "read the winning pages"):
 			content = pageNotesFor(body.Messages[1].Content)
+		case strings.Contains(body.Messages[0].Content, "asked about it by name"):
+			content = recognizedFor(body.Messages[1].Content)
 		case strings.Contains(body.Messages[0].Content, "analyse AI assistant answers"):
 			content = `{"answers":[{"brands":["Acme Widgets"],"sentiment":"positive","accuracy":"ok"}]}`
 		case strings.Contains(body.Messages[0].Content, "GEO (generative engine optimization) analyst"):
@@ -525,4 +529,26 @@ func pageNotesFor(user string) string {
 		notes = append(notes, fmt.Sprintf(`{"url":%q,"what":"a roundup with a price table","why":"Its table carries prices.","do":"Publish a dated table with delivery time."}`, pg.URL))
 	}
 	return `{"pages":[` + strings.Join(notes, ",") + `]}`
+}
+
+// recognizedFor answers the recognition prompt with one verdict per answer
+// asked about: known where the answer names the business, unknown where it
+// pleads ignorance, confused otherwise.
+func recognizedFor(user string) string {
+	n := strings.Count(user, "Answer ")
+	var vs []string
+	parts := strings.Split(user, "Answer ")[1:]
+	for i := 0; i < n; i++ {
+		v := `{"verdict":"confused","summary":"an arcade game","wrong_claims":[]}`
+		if i < len(parts) {
+			switch {
+			case strings.Contains(parts[i], "no information"):
+				v = `{"verdict":"unknown","summary":"","wrong_claims":[]}`
+			case strings.Contains(parts[i], "Acme Widgets"):
+				v = `{"verdict":"known","summary":"a Berlin widget maker for teams","wrong_claims":[]}`
+			}
+		}
+		vs = append(vs, v)
+	}
+	return `{"answers":[` + strings.Join(vs, ",") + `]}`
 }

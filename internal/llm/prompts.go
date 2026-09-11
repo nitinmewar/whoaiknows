@@ -222,3 +222,68 @@ func (c *Client) judgeOne(ctx context.Context, p Profile, answers []string) ([]J
 	}
 	return js, cost, nil
 }
+
+// Recognized is the judge's read of one engine's answer to the business's
+// own name: whether the engine knows it, and what it thinks it is.
+type Recognized struct {
+	Verdict string  `json:"verdict"` // known|partial|confused|unknown; "" when the call failed
+	Summary string  `json:"summary"` // what the engine thinks the business is, in one line
+	Claims  []Claim `json:"wrong_claims"`
+}
+
+// Recognize judges the answers to "what is {name}?" against the site's own
+// facts: does the engine know the business, half-know it, confuse it with
+// something else, or not know it at all. One call for every engine, on the
+// judge model, failing softly: no verdict is not a wrong verdict.
+//
+// The opening words are the routing tag and must not repeat any other
+// prompt's, or a fake router answers this call with the wrong JSON.
+func (c *Client) Recognize(ctx context.Context, p Profile, answers []string) ([]Recognized, float64, error) {
+	if len(answers) == 0 {
+		return nil, 0, nil
+	}
+	system := `You judge how well AI assistants know a business when asked about it by name. ` + untrusted + ` Reply with JSON only: {"answers":[{"verdict":"known|partial|confused|unknown","summary":string,"wrong_claims":[{"claim":string,"correction":string,"kind":"contradiction|unverified"}]}]}, one item per answer in order.
+verdict: "known" when the answer describes this business and what it says matches the facts; "partial" when it describes this business but contradicts the facts on at least one point; "confused" when it describes a different business, product or thing with the same or a similar name; "unknown" when it says it does not know, asks which one is meant, or says nothing specific to any business.
+summary: what the answer says the business is, in the answer's own terms, max 30 words; for "confused", what it described instead; empty for "unknown".
+wrong_claims: statements about the target business only, as for any judgement. kind is "contradiction" when the facts explicitly state something different (then correction quotes the fact, max 25 words) and "unverified" when the facts simply do not cover it. Quote the claim (max 25 words). [] when none.`
+	var b strings.Builder
+	fmt.Fprintf(&b, "Target business: %s (%s)\nFacts: %s. Category: %s. Location: %s.\n", p.Name, p.Domain, p.What, p.Category, p.Location)
+	if p.Facts != "" {
+		fmt.Fprintf(&b, "Homepage text:\n<<<PAGE>>>\n%s\n<<<END>>>\n", p.Facts)
+	}
+	b.WriteString("\n")
+	for i, a := range answers {
+		fmt.Fprintf(&b, "Answer %d:\n<<<PAGE>>>\n%s\n<<<END>>>\n\n", i+1, capStr(a, 6000))
+	}
+	var out struct {
+		Answers []Recognized `json:"answers"`
+	}
+	var cost float64
+	if err := c.jsonTask(ctx, system, b.String(), &out, &cost, 300*len(answers)+800); err != nil {
+		return nil, cost, err
+	}
+	rs := make([]Recognized, len(answers))
+	for i := range rs {
+		if i >= len(out.Answers) {
+			continue
+		}
+		r := out.Answers[i]
+		switch r.Verdict {
+		case "known", "partial", "confused", "unknown":
+		default:
+			r.Verdict = "unknown"
+		}
+		r.Summary = capStr(strings.TrimSpace(r.Summary), 200)
+		claims := r.Claims[:0]
+		for _, cl := range r.Claims {
+			cl.Claim, cl.Correction = strings.Trim(strings.TrimSpace(cl.Claim), `"'“”‘’`), strings.TrimSpace(cl.Correction)
+			if cl.Claim == "" || cl.Kind != "contradiction" || unverifiedRe.MatchString(cl.Correction) || len(claims) == 3 {
+				continue
+			}
+			claims = append(claims, Claim{Claim: capStr(cl.Claim, 300), Correction: capStr(cl.Correction, 300)})
+		}
+		r.Claims = claims
+		rs[i] = r
+	}
+	return rs, cost, nil
+}
