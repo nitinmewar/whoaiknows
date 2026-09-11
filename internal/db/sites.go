@@ -62,7 +62,7 @@ const deadRunsToRetire = 2
 
 // MaxQueries and MaxCompetitors are the plan limits.
 const (
-	MaxQueries     = 100
+	MaxQueries     = 50 // a weekly run at fifty on five engines keeps the plan profitable (spec/17)
 	MaxCompetitors = 5
 )
 

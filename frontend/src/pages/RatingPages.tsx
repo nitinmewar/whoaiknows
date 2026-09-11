@@ -270,7 +270,7 @@ export function FixesPage() {
                 </Box>
               </Card>
             )) : (
-              <Typography color="text.secondary">Nothing obvious to fix. Track it daily to keep it that way.</Typography>
+              <Typography color="text.secondary">Nothing obvious to fix. Track it weekly to keep it that way.</Typography>
             )}
           </Stack>
         )

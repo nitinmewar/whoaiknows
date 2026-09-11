@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"geo/internal/auth"
@@ -112,6 +113,26 @@ func TestManualRunNeedsAPlanAndRunsOneAtATime(t *testing.T) {
 	first := out["runs"].([]any)[0].(map[string]any)
 	if first["kind"] != "weekly" || first["status"] != "pending" {
 		t.Fatalf("the pending run heads the list: %v", first)
+	}
+
+	// A run spends about a dollar, so a site gets three in any seven days,
+	// the scheduled one among them. The fourth is refused with a date.
+	site, _ := s.DB.SiteByUser(ctx, u.ID)
+	s.DB.Exec(ctx, `UPDATE runs SET status = 'done' WHERE site_id = $1`, site.ID)
+	for i := 0; i < 2; i++ {
+		if st, out := c.post("/api/site/runs", nil, true); st != 201 {
+			t.Fatalf("run %d of the week: %d %v", i+2, st, out)
+		}
+		s.DB.Exec(ctx, `UPDATE runs SET status = 'done' WHERE site_id = $1`, site.ID)
+	}
+	st, out = c.post("/api/site/runs", nil, true)
+	if st != 429 || !strings.Contains(out["error"].(string), "this week") {
+		t.Fatalf("the fourth run in a week is refused: %d %v", st, out)
+	}
+	// Runs older than a week do not count.
+	s.DB.Exec(ctx, `UPDATE runs SET created_at = now() - interval '8 days' WHERE site_id = $1`, site.ID)
+	if st, _ := c.post("/api/site/runs", nil, true); st != 201 {
+		t.Fatalf("last week's runs are not this week's: %d", st)
 	}
 }
 
