@@ -97,7 +97,7 @@ export type Rating = {
 // tags). Every field is real; nothing here is answer text.
 export type Cell = { engine: string; query: string; mentioned: boolean; missing: boolean }
 export type Progress = {
-  stage: 'crawl' | 'profile' | 'queries' | 'engines' | 'judge' | 'analyze' | 'retry'
+  stage: 'crawl' | 'profile' | 'queries' | 'engines' | 'judge' | 'pages' | 'analyze' | 'retry'
   attempt?: number
   pages?: number
   signals?: Signals
