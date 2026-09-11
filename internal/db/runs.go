@@ -51,6 +51,15 @@ func (d *DB) RunsSince(ctx context.Context, siteID int64, since time.Time) (int,
 	return n, err
 }
 
+// SpendToday is what tracked runs have cost since midnight UTC, across every
+// site, done or failed: the number the daily cap reads before a run spends.
+func (d *DB) SpendToday(ctx context.Context) (float64, error) {
+	var n float64
+	err := d.QueryRow(ctx, `SELECT coalesce(sum(cost_usd), 0)::float8 FROM runs
+		WHERE finished_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`).Scan(&n)
+	return n, err
+}
+
 func (d *DB) Run(ctx context.Context, id int64) (Run, error) {
 	var r Run
 	var errText *string
