@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -197,5 +198,86 @@ func TestHasDefinition(t *testing.T) {
 		if got := HasDefinition(text, aliases); got != want {
 			t.Errorf("%.40q: got %v want %v", text, got, want)
 		}
+	}
+}
+
+// Page reads one cited page with every guard the site crawl has: the SSRF
+// dial, the body cap, the timeout, and that host's robots.txt. A cited URL is
+// untrusted input from an engine answer and gets nothing weaker.
+func TestPageReadsOneCitedPage(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/best", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><head><title>Best widgets 2026</title></head><body>
+<h2>Which widget should I buy?</h2><p>We tested seven. Acme Widgets costs $12 a month.</p>
+<table><tr><td>Acme</td></tr></table><table><tr><td>Widgetron</td></tr></table>
+<script>ignored()</script></body></html>`)
+	})
+	mux.HandleFunc("/hidden", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `<html><p>hidden</p></html>`) })
+	mux.HandleFunc("/data.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"a":1}`)
+	})
+	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "User-agent: *\nDisallow: /hidden\n")
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClient()
+	c.AllowPrivate = true
+
+	p, err := c.Page(context.Background(), srv.URL+"/best")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Title != "Best widgets 2026" || !strings.Contains(p.Text, "We tested seven") || strings.Contains(p.Text, "ignored") {
+		t.Fatalf("title and visible text: %+v", p)
+	}
+	if p.Tables != 2 || len(p.Headings) != 1 {
+		t.Fatalf("a comparison table is the most cited shape and must be counted: tables=%d headings=%v", p.Tables, p.Headings)
+	}
+	// The host's robots.txt is honoured for a single page too.
+	if _, err := c.Page(context.Background(), srv.URL+"/hidden"); err == nil || !strings.Contains(err.Error(), "robots") {
+		t.Fatalf("a disallowed path is refused, not read: %v", err)
+	}
+	// Not html: not a page to read.
+	if _, err := c.Page(context.Background(), srv.URL+"/data.json"); err == nil {
+		t.Fatal("json is not a page")
+	}
+	// The SSRF guard applies: a private address is refused before any fetch.
+	private := NewClient()
+	if _, err := private.Page(context.Background(), "http://127.0.0.1:1/x"); err == nil || !strings.Contains(err.Error(), "private") {
+		t.Fatalf("private address must be refused: %v", err)
+	}
+	// Only http(s) is a page.
+	if _, err := c.Page(context.Background(), "ftp://x.example/a"); err == nil {
+		t.Fatal("non-http scheme refused")
+	}
+}
+
+// A batch on one host asks for robots.txt once, not once per page.
+func TestPagesFetchRobotsOncePerHost(t *testing.T) {
+	var robots, pages int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&robots, 1)
+		fmt.Fprint(w, "User-agent: *\nDisallow: /no\n")
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&pages, 1)
+		fmt.Fprint(w, `<html><title>p</title></html>`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClient()
+	c.AllowPrivate = true
+	got := c.Pages(context.Background(), []string{srv.URL + "/a", srv.URL + "/b", srv.URL + "/no", "mailto:x"})
+	if got[srv.URL+"/a"].Err != nil || got[srv.URL+"/b"].Page.Title != "p" {
+		t.Fatalf("pages read: %+v", got)
+	}
+	if got[srv.URL+"/no"].Err == nil || got["mailto:x"].Err == nil {
+		t.Fatalf("disallowed and non-web entries carry an error: %+v", got)
+	}
+	if robots != 1 || pages != 2 {
+		t.Fatalf("robots once, pages twice: robots=%d pages=%d", robots, pages)
 	}
 }
