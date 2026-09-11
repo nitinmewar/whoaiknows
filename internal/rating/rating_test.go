@@ -420,12 +420,16 @@ func TestRunCarriesTheMarketToTheProfileAndTheEngines(t *testing.T) {
 
 // citing answers every query with a competitor's name and our own page in
 // the sources: the engine read us and recommended someone else.
-type citing struct{ host string }
+type citing struct{ host, url string }
 
 func (citing) Name() string { return "citer" }
 func (c citing) Ask(_ context.Context, q string, _ engine.Market) (engine.Answer, error) {
+	u := c.url
+	if u == "" {
+		u = "https://" + c.host + "/pricing"
+	}
 	return engine.Answer{Engine: "citer", Query: q, Text: "Widgetron is the one to pick.",
-		CitedURLs: []string{"https://" + c.host + "/pricing"}, RanAt: time.Now(), Searched: true}, nil
+		CitedURLs: []string{u}, RanAt: time.Now(), Searched: true}, nil
 }
 
 // memory answers without ever reading the web.
@@ -445,7 +449,7 @@ func TestRunCountsWhichAnswersSearchedTheWeb(t *testing.T) {
 	c.BaseURL = or.URL
 	cr := crawl.NewClient()
 	cr.AllowPrivate = true
-	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{citing{"acmewidgets.com"}, memory{}}}
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{citing{host: "acmewidgets.com"}, memory{}}}
 
 	r, err := Run(context.Background(), deps, "acmewidgets.com", Options{
 		BaseURL: s.URL, Queries: 2, Pages: 5, Fixed: []string{"one", "two"},
@@ -481,7 +485,7 @@ func TestRunTellsCitedFromNamed(t *testing.T) {
 	c.BaseURL = or.URL
 	cr := crawl.NewClient()
 	cr.AllowPrivate = true
-	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{citing{"acmewidgets.com"}}}
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{citing{host: "acmewidgets.com"}}}
 
 	r, err := Run(context.Background(), deps, "acmewidgets.com", Options{
 		BaseURL: s.URL, Queries: 2, Pages: 5, Fixed: []string{"one", "two"},

@@ -20,7 +20,17 @@ export type Fix = {
   ID: number; Key: string; Category: string; Title: string; Detail: string
   Queries: string[] | null; Sources: string[] | null; Displaces: string; EstGain: number; Artifact: string
 }
-export type Diagnosis = { Query: string; Named: number; Attempted: number; Winners: string[] | null; Hosts: string[] | null; Why: string }
+export type Diagnosis = { Query: string; Named: number; Attempted: number; Winners: string[] | null; Hosts: string[] | null; Pages?: string[] | null; Why: string }
+// A cited page a tracked run read (spec 16): what an engine saw there,
+// measured in Go, and the writer model's read of why it wins. Copy fields
+// are empty when the page could not be read or the call failed.
+export type PageNote = {
+  URL: string; Host: string; Type: string; Count: number; Queries: string[] | null; Engines: string[] | null
+  ReadAt: string; Fetched: boolean; Reason: string
+  Title: string; Words: number; Tables: number; Year: string; Priced: boolean; Questions: number
+  Brands: string[] | null; NamesUs: boolean; OurPlace: number
+  Move: '' | 'beat' | 'join' | 'pitch' | 'listing'; What: string; Why: string; Do: string
+}
 export type Artifact = { Kind: string; Title: string; Lang: 'json' | 'markdown' | 'text'; Content: string }
 export type ClaimRow = { Engine: string; Query: string; Claim: string; Correction: string }
 export type SOVRow = { Brand: string; Own: boolean; ByEngine: Record<string, number>; Total: number }
@@ -75,6 +85,7 @@ export type Rating = {
   Claims: ClaimRow[] | null
   ShareOfVoice: SOVRow[] | null
   Rivals: Rival[] | null
+  Pages?: PageNote[] | null // tracked runs made after spec 16
   Signals: Signals
   Detail: SignalDetail
   BlockedAIBots: string[] | null
