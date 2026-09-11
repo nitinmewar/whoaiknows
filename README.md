@@ -127,6 +127,13 @@ curl -H "Authorization: Bearer wak_..." https://whoaiknows.com/api/site/latest
 | `/api/site/share` | share of voice per run |
 | `/api/site/queries`, `/api/site/competitors` | the tracked lists |
 
+## Codex
+
+`make codex` starts Codex CLI in this repo billed to the OpenRouter key in
+`.env`, through the `openrouter` profile in `~/.codex/config.toml` (provider
+block plus `~/.codex/openrouter.config.toml`). `make codex ARGS='exec "..."'`
+for one shot. Without the profile Codex uses whatever it is signed in with.
+
 ## Tests
 
 `make test`. Database tests run against a separate `geo_test` database that
