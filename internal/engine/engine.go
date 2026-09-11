@@ -24,6 +24,9 @@ type Answer struct {
 	// the search itself; the proxy is citations, and an answer without any
 	// from a searching engine came from memory. See spec/15.
 	Searched bool `json:"searched"`
+	// Model is what actually answered, so a trend can say when it changed.
+	// When the model changes the line breaks, like a core update.
+	Model string `json:"model"`
 }
 
 // Market is where the buyer is and what they read in: ISO 3166-1 alpha-2 and
@@ -78,7 +81,7 @@ func (e *LLMEngine) Ask(ctx context.Context, q string, m Market) (Answer, error)
 		return Answer{}, err
 	}
 	return Answer{Engine: e.name, Query: q, Text: res.Text, CitedURLs: res.Citations, RanAt: time.Now().UTC(), CostUSD: res.CostUSD,
-		Searched: len(res.Citations) > 0}, nil
+		Searched: len(res.Citations) > 0, Model: e.model}, nil
 }
 
 // Models are the per-engine OpenRouter slugs, overridable by env.

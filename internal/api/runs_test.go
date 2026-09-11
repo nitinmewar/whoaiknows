@@ -126,7 +126,7 @@ func TestTrendIsOldestFirstWithEnginesPerFinishedRun(t *testing.T) {
 	}
 	if _, err := s.DB.Exec(ctx,
 		`INSERT INTO runs (site_id, status, result, finished_at, created_at) VALUES ($1, 'done', $2::jsonb, now(), now() + interval '1 hour')`,
-		site.ID, `{"Overall":{"Score":70},"PerEngine":[{"Engine":"chatgpt","Score":80},{"Engine":"gemini","Score":60}]}`); err != nil {
+		site.ID, `{"Overall":{"Score":70},"PerEngine":[{"Engine":"chatgpt","Score":80},{"Engine":"gemini","Score":60}],"Models":{"chatgpt":"openai/gpt-5.5","gemini":"google/gemini-3.5-flash-lite"}}`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.DB.Exec(ctx,
@@ -149,6 +149,14 @@ func TestTrendIsOldestFirstWithEnginesPerFinishedRun(t *testing.T) {
 	}
 	if weekly["kind"] != "weekly" || weekly["score"] != float64(70) || weekly["engines"].(map[string]any)["chatgpt"] != float64(80) {
 		t.Fatalf("second point carries the per-engine scores: %v", weekly)
+	}
+	// The model behind each engine rides along, so the chart can mark the
+	// run where one changed; a rating from before the field has none.
+	if weekly["models"].(map[string]any)["chatgpt"] != "openai/gpt-5.5" {
+		t.Fatalf("point carries the models: %v", weekly)
+	}
+	if m, ok := free["models"]; ok && m != nil && len(m.(map[string]any)) != 0 {
+		t.Fatalf("an old rating has no models to report: %v", free)
 	}
 }
 

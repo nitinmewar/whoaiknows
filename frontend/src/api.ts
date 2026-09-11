@@ -190,7 +190,12 @@ export type SharePoint = { id: number; kind: 'free' | 'weekly'; at: string; shar
 export const getShareTrend = () => call<{ runs: SharePoint[]; entered: string[] }>('/api/site/share')
 
 // One point per finished run, oldest first, the free rating included.
-export type TrendPoint = { id: number; kind: 'free' | 'weekly'; at: string; score: number; engines: Record<string, number> }
+// `models` is engine to model slug; absent on ratings stored before it was
+// recorded. Where it differs from the point before, the line broke.
+export type TrendPoint = {
+  id: number; kind: 'free' | 'weekly'; at: string; score: number
+  engines: Record<string, number>; models?: Record<string, string>
+}
 export const getTrend = () => call<{ runs: TrendPoint[] }>('/api/site/trend')
 
 // Both return a Polar-hosted page to send the browser to. The plan itself

@@ -137,7 +137,7 @@ func TestHistoryCSVIsOneRowPerRunPerEngineOldestFirst(t *testing.T) {
 		result string
 		at     string
 	}{
-		{`{"Overall":{"Score":50},"PerEngine":[{"Engine":"chatgpt","Score":55,"Attempted":10,"Mentioned":4}]}`, "1 hour"},
+		{`{"Overall":{"Score":50},"PerEngine":[{"Engine":"chatgpt","Score":55,"Attempted":10,"Mentioned":4}],"Models":{"chatgpt":"openai/gpt-5.4"}}`, "1 hour"},
 		{`{"Overall":{"Score":62},"PerEngine":[{"Engine":"chatgpt","Score":70,"Attempted":10,"Mentioned":6}]}`, "2 hours"},
 	} {
 		if _, err := s.DB.Exec(ctx,
@@ -165,8 +165,11 @@ func TestHistoryCSVIsOneRowPerRunPerEngineOldestFirst(t *testing.T) {
 	if r := row(t, rows, 2); r["kind"] != "weekly" || r["engine"] != "all" || r["score"] != "50" {
 		t.Fatalf("oldest run next, overall row first: %v", r)
 	}
-	if r := row(t, rows, 3); r["engine"] != "chatgpt" || r["score"] != "55" || r["attempted"] != "10" || r["mentioned"] != "4" {
-		t.Fatalf("engine row: %v", r)
+	if r := row(t, rows, 3); r["engine"] != "chatgpt" || r["score"] != "55" || r["attempted"] != "10" || r["mentioned"] != "4" || r["model"] != "openai/gpt-5.4" {
+		t.Fatalf("engine row carries the model: %v", r)
+	}
+	if r := row(t, rows, 2); r["model"] != "" {
+		t.Fatalf("the overall row has no single model: %v", r)
 	}
 	if r := row(t, rows, 4); r["score"] != "62" {
 		t.Fatalf("newest run last: %v", r)

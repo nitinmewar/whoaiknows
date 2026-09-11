@@ -127,22 +127,25 @@ type Rival struct {
 }
 
 type Rating struct {
-	Domain        string
-	Profile       llm.Profile
-	Queries       []string
-	Answers       []engine.Answer
-	Results       []Result
-	Overall       score.Breakdown
-	PerEngine     []EngineScore
-	Competitors   []Competitor
-	Sources       []Source
-	Headline      string
-	Diagnoses     []Diagnosis
-	Fixes         []Fix
-	Artifacts     []Artifact
-	Claims        []ClaimRow
-	ShareOfVoice  []SOVRow
-	Rivals        []Rival
+	Domain       string
+	Profile      llm.Profile
+	Queries      []string
+	Answers      []engine.Answer
+	Results      []Result
+	Overall      score.Breakdown
+	PerEngine    []EngineScore
+	Competitors  []Competitor
+	Sources      []Source
+	Headline     string
+	Diagnoses    []Diagnosis
+	Fixes        []Fix
+	Artifacts    []Artifact
+	Claims       []ClaimRow
+	ShareOfVoice []SOVRow
+	Rivals       []Rival
+	// Models is engine to model slug for this run, so a trend can mark the
+	// run where one changed. Only engines that answered are listed.
+	Models        map[string]string
 	Signals       score.Signals
 	Detail        crawl.SignalDetail
 	BlockedAIBots []string
@@ -204,8 +207,12 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		prog.Answers = append(prog.Answers, Cell{Engine: a.Engine, Query: a.Query, Missing: a.Err != "", Mentioned: a.Err == "" && m.Mentioned(a.Text, a.CitedURLs)})
 		report()
 	})
+	r.Models = map[string]string{}
 	for _, a := range r.Answers {
 		r.CostUSD += a.CostUSD
+		if a.Err == "" && a.Model != "" {
+			r.Models[a.Engine] = a.Model
+		}
 	}
 	prog.Stage = "judge"
 	report()

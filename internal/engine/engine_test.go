@@ -37,6 +37,10 @@ func TestLLMEngineAsk(t *testing.T) {
 	if a.Engine != "chatgpt" || a.Text != "Acme is best" || len(a.CitedURLs) != 1 || a.CostUSD != 0.02 || a.RanAt.IsZero() {
 		t.Fatalf("%+v", a)
 	}
+	// The model is pinned on every answer, so a trend can say when it changed.
+	if a.Model != "openai/test" {
+		t.Fatalf("model not recorded: %q", a.Model)
+	}
 }
 
 func TestPerplexitySendsNoPlugin(t *testing.T) {
@@ -332,7 +336,7 @@ func TestSearchedIsInferredFromCitations(t *testing.T) {
 	}))
 	defer serper.Close()
 	se := &SerperEngine{key: "k", http: serper.Client(), url: serper.URL}
-	if a, err := se.Ask(context.Background(), "q", Market{}); err != nil || !a.Searched {
-		t.Fatalf("an AI Overview is the search: %+v %v", a, err)
+	if a, err := se.Ask(context.Background(), "q", Market{}); err != nil || !a.Searched || a.Model != "serper/aio" {
+		t.Fatalf("an AI Overview is the search, and names its source: %+v %v", a, err)
 	}
 }

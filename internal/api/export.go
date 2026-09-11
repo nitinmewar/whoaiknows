@@ -119,7 +119,7 @@ func (s *Server) getResultsCSV(w http.ResponseWriter, r *http.Request, u db.User
 	}
 }
 
-var historyCols = []string{"run_id", "kind", "at", "engine", "score", "mentioned", "attempted"}
+var historyCols = []string{"run_id", "kind", "at", "engine", "model", "score", "mentioned", "attempted"}
 
 // getHistoryCSV is the trend as a spreadsheet: per finished run, one row for
 // the overall score and one for each engine that answered.
@@ -146,21 +146,22 @@ func (s *Server) getHistoryCSV(w http.ResponseWriter, r *http.Request, u db.User
 				Engine string
 				scoreRow
 			}
+			Models map[string]string
 		}
 		if json.Unmarshal(x.Result, &stored) != nil {
 			continue
 		}
 		id, at := strconv.FormatInt(x.ID, 10), x.At.UTC().Format(time.RFC3339)
-		row := func(engine string, sc scoreRow) {
-			cw.Write([]string{id, x.Kind, at, engine, strconv.Itoa(sc.Score),
+		row := func(engine, model string, sc scoreRow) {
+			cw.Write([]string{id, x.Kind, at, engine, model, strconv.Itoa(sc.Score),
 				strconv.Itoa(sc.Mentioned), strconv.Itoa(sc.Attempted)})
 		}
-		row("all", stored.Overall)
+		row("all", "", stored.Overall)
 		for _, e := range stored.PerEngine {
 			// An engine that produced nothing that run is left out rather
 			// than written as a zero, exactly as the chart leaves it out.
 			if e.Attempted > 0 || e.Score > 0 {
-				row(e.Engine, e.scoreRow)
+				row(e.Engine, stored.Models[e.Engine], e.scoreRow)
 			}
 		}
 	}
