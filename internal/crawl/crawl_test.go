@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -250,5 +251,33 @@ func TestPageReadsOneCitedPage(t *testing.T) {
 	// Only http(s) is a page.
 	if _, err := c.Page(context.Background(), "ftp://x.example/a"); err == nil {
 		t.Fatal("non-http scheme refused")
+	}
+}
+
+// A batch on one host asks for robots.txt once, not once per page.
+func TestPagesFetchRobotsOncePerHost(t *testing.T) {
+	var robots, pages int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&robots, 1)
+		fmt.Fprint(w, "User-agent: *\nDisallow: /no\n")
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&pages, 1)
+		fmt.Fprint(w, `<html><title>p</title></html>`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := NewClient()
+	c.AllowPrivate = true
+	got := c.Pages(context.Background(), []string{srv.URL + "/a", srv.URL + "/b", srv.URL + "/no", "mailto:x"})
+	if got[srv.URL+"/a"].Err != nil || got[srv.URL+"/b"].Page.Title != "p" {
+		t.Fatalf("pages read: %+v", got)
+	}
+	if got[srv.URL+"/no"].Err == nil || got["mailto:x"].Err == nil {
+		t.Fatalf("disallowed and non-web entries carry an error: %+v", got)
+	}
+	if robots != 1 || pages != 2 {
+		t.Fatalf("robots once, pages twice: robots=%d pages=%d", robots, pages)
 	}
 }

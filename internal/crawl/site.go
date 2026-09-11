@@ -122,7 +122,8 @@ const minRenderedWords = 150
 // Question phrases buyers actually type; a bare "Who it's for" is a label, not a question.
 var questionStarts = []string{"what is ", "what are ", "how to ", "how do ", "how does ", "how much ", "why ", "which ", "when should ", "can i ", "can you ", "should i ", "is it ", "does "}
 
-func isQuestion(h string) bool {
+// IsQuestion says whether a heading is shaped like a buyer's question.
+func IsQuestion(h string) bool {
 	h = strings.TrimSpace(h)
 	if strings.HasSuffix(h, "?") {
 		return true
@@ -148,7 +149,7 @@ func ContentSignals(pages []Page) (score.Signals, SignalDetail) {
 	}
 	for _, p := range pages {
 		for _, h := range p.Headings {
-			if !s.QuestionHeadings && isQuestion(h) {
+			if !s.QuestionHeadings && IsQuestion(h) {
 				s.QuestionHeadings, d.QuestionHeading = true, h
 			}
 		}
@@ -204,31 +205,88 @@ func hasOrgSchema(blocks []string) bool {
 	return false
 }
 
-// Page reads one page a cited URL points at, under the same guards as the
-// site crawl: the SSRF dial, the redirect cap, the body cap, the timeout, and
-// that host's robots.txt. A cited URL comes from an engine answer and is
-// untrusted; it gets nothing weaker than the customer's own site does.
+// PageResult is one fetched page or the reason it was not.
+type PageResult struct {
+	Page Page
+	Err  error
+}
+
+// Pages reads the pages cited URLs point at, four at a time, under the same
+// guards as the site crawl: the SSRF dial, the redirect cap, the body cap,
+// the timeout, and each host's robots.txt, fetched once per host. A cited
+// URL comes from an engine answer and is untrusted; it gets nothing weaker
+// than the customer's own site does.
+func (c *Client) Pages(ctx context.Context, urls []string) map[string]PageResult {
+	out := make(map[string]PageResult, len(urls))
+	parsed := map[string]*url.URL{}
+	hosts := map[string]bool{}
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil {
+			out[raw] = PageResult{Err: err}
+			continue
+		}
+		if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			out[raw] = PageResult{Err: fmt.Errorf("not a web page: %s", raw)}
+			continue
+		}
+		parsed[raw] = u
+		hosts[u.Scheme+"://"+u.Host] = true
+	}
+
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	rb := map[string]*robots{}
+	for origin := range hosts {
+		wg.Add(1)
+		go func(origin string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			r := &robots{groups: map[string][]rule{}}
+			if b, _, err := c.get(ctx, origin+"/robots.txt"); err == nil {
+				r = parseRobots(string(b))
+			}
+			mu.Lock()
+			rb[origin] = r
+			mu.Unlock()
+		}(origin)
+	}
+	wg.Wait()
+
+	for raw, u := range parsed {
+		wg.Add(1)
+		go func(raw string, u *url.URL) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			var res PageResult
+			switch {
+			case !rb[u.Scheme+"://"+u.Host].allowed(UserAgent, u.Path):
+				res.Err = fmt.Errorf("robots.txt disallows %s", u.Path)
+			default:
+				body, ct, err := c.get(ctx, u.String())
+				switch {
+				case err != nil:
+					res.Err = err
+				case !strings.Contains(ct, "html"):
+					res.Err = fmt.Errorf("not html: %s", ct)
+				default:
+					res.Page = extract(u.String(), body).Page
+				}
+			}
+			mu.Lock()
+			out[raw] = res
+			mu.Unlock()
+		}(raw, u)
+	}
+	wg.Wait()
+	return out
+}
+
+// Page reads one cited page; see Pages.
 func (c *Client) Page(ctx context.Context, raw string) (Page, error) {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return Page{}, err
-	}
-	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return Page{}, fmt.Errorf("not a web page: %s", raw)
-	}
-	rb := &robots{groups: map[string][]rule{}}
-	if b, _, err := c.get(ctx, u.Scheme+"://"+u.Host+"/robots.txt"); err == nil {
-		rb = parseRobots(string(b))
-	}
-	if !rb.allowed(UserAgent, u.Path) {
-		return Page{}, fmt.Errorf("robots.txt disallows %s", u.Path)
-	}
-	body, ct, err := c.get(ctx, u.String())
-	if err != nil {
-		return Page{}, err
-	}
-	if !strings.Contains(ct, "html") {
-		return Page{}, fmt.Errorf("not html: %s", ct)
-	}
-	return extract(u.String(), body).Page, nil
+	r := c.Pages(ctx, []string{raw})[raw]
+	return r.Page, r.Err
 }
