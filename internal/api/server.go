@@ -22,6 +22,7 @@ import (
 	"geo/internal/billing"
 	"geo/internal/crawl"
 	"geo/internal/db"
+	"geo/internal/llm"
 	"geo/internal/mail"
 	"geo/internal/rating"
 )
@@ -38,6 +39,10 @@ type Server struct {
 	BaseURL    string // absolute, for links in email
 	TrustProxy bool   // take the client IP from X-Forwarded-For
 	Secure     bool   // set Secure cookies (prod)
+	// AdminEmails may open /api/admin; everyone else gets 404 there.
+	AdminEmails []string
+	// LLM is the OpenRouter client, for the key's own meter on the admin view.
+	LLM *llm.Client
 
 	once                                               sync.Once
 	loginIP, loginEmail, signupIP, magicEmail, magicIP *limiter
@@ -86,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/site/market", s.authed(s.setMarket))
 	mux.HandleFunc("POST /api/token", s.authed(s.createAPIToken))
 	mux.HandleFunc("DELETE /api/token", s.authed(s.deleteAPIToken))
+	mux.HandleFunc("GET /api/admin/overview", s.admin(s.adminOverview))
 	mux.HandleFunc("POST /api/billing/checkout", s.authed(s.checkout))
 	mux.HandleFunc("POST /api/billing/portal", s.authed(s.portal))
 	mux.HandleFunc("POST /api/billing/webhook", s.billingWebhook)
