@@ -64,7 +64,9 @@ func BudgetHit(r *Rating) bool {
 type Result struct {
 	Engine, Query string
 	Missing       bool
-	Mentioned     bool
+	Mentioned     bool // Named or Cited: what the score counts
+	Named         bool // an alias appears in the answer text
+	Cited         bool // our own host appears in the cited sources
 	Position      int
 	Sentiment     string
 	Accuracy      string
@@ -235,7 +237,8 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		if res.Missing {
 			continue
 		}
-		res.Mentioned = m.Mentioned(a.Text, a.CitedURLs)
+		res.Named, res.Cited = m.Named(a.Text), m.Cited(a.CitedURLs)
+		res.Mentioned = res.Named || res.Cited
 		if res.Mentioned {
 			res.Position = m.Position(res.Brands)
 			if res.Accuracy == "" {
@@ -412,7 +415,7 @@ func toScore(rs []Result, eng string) []score.Result {
 	var out []score.Result
 	for _, r := range rs {
 		if eng == "" || r.Engine == eng {
-			out = append(out, score.Result{Missing: r.Missing, Mentioned: r.Mentioned, Position: r.Position, Accuracy: r.Accuracy})
+			out = append(out, score.Result{Missing: r.Missing, Mentioned: r.Mentioned, Cited: r.Cited, Position: r.Position, Accuracy: r.Accuracy})
 		}
 	}
 	return out

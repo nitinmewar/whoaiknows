@@ -128,6 +128,16 @@ func TestRun(t *testing.T) {
 	if r.Headline != "Acme wins on ChatGPT but Widgetron owns Perplexity." {
 		t.Fatalf("headline: %q", r.Headline)
 	}
+	// The fixture engines cite reviews.example and never our own host, so every
+	// chatgpt answer is named but not cited, and the run cites us nowhere.
+	for _, res := range r.Results {
+		if res.Engine == "chatgpt" && (!res.Named || res.Cited || !res.Mentioned) {
+			t.Fatalf("named without being the source: %+v", res)
+		}
+	}
+	if r.Overall.Cited != 0 || r.Overall.CitationRate != 0 {
+		t.Fatalf("no answer cited our host: %+v", r.Overall)
+	}
 	if len(r.Diagnoses) != 3 || !strings.Contains(r.Diagnoses[0].Why, "Perplexity only names") {
 		t.Fatalf("diagnoses: %+v", r.Diagnoses)
 	}
@@ -397,5 +407,49 @@ func TestRunCarriesTheMarketToTheProfileAndTheEngines(t *testing.T) {
 		if !strings.Contains(sys, "IN") || !strings.Contains(sys, "hi") {
 			t.Fatalf("every engine call carries the market: %q", sys)
 		}
+	}
+}
+
+
+// citing answers every query with a competitor's name and our own page in
+// the sources: the engine read us and recommended someone else.
+type citing struct{ host string }
+
+func (citing) Name() string { return "citer" }
+func (c citing) Ask(_ context.Context, q string, _ engine.Market) (engine.Answer, error) {
+	return engine.Answer{Engine: "citer", Query: q, Text: "Widgetron is the one to pick.",
+		CitedURLs: []string{"https://" + c.host + "/pricing"}, RanAt: time.Now()}, nil
+}
+
+// An answer that cites our page under a competitor's recommendation is
+// cited and not named. It still counts as mentioned, which is what the score
+// has always used; the split is what lets the product say so.
+func TestRunTellsCitedFromNamed(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{citing{"acmewidgets.com"}}}
+
+	r, err := Run(context.Background(), deps, "acmewidgets.com", Options{
+		BaseURL: s.URL, Queries: 2, Pages: 5, Fixed: []string{"one", "two"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Results) != 2 {
+		t.Fatalf("got %d results", len(r.Results))
+	}
+	for _, res := range r.Results {
+		if res.Named || !res.Cited || !res.Mentioned {
+			t.Fatalf("cited under a rival's recommendation: %+v", res)
+		}
+	}
+	if r.Overall.Cited != 2 || r.Overall.CitationRate != 1 || r.Overall.Mentioned != 2 {
+		t.Fatalf("breakdown: %+v", r.Overall)
 	}
 }

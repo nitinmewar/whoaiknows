@@ -191,6 +191,23 @@ function trendLines(points: TrendPoint[]): { lines: Line[]; labels: string[] } {
   return { lines, labels: points.map((p) => shortDate(p.at)) }
 }
 
+// The facts beside the score. Being recommended and being the source are
+// different things: an answer can name you without reading your site, or
+// cite your pricing page under a rival's recommendation. Older ratings have
+// no split, and say nothing rather than a zero.
+function Counts({ r }: { r: Rating }) {
+  const o = r.Overall
+  if (o.Cited == null || o.Attempted === 0) return null
+  const named = r.Results.filter((x) => !x.Missing && x.Named).length
+  const citedOnly = r.Results.filter((x) => !x.Missing && x.Cited && !x.Named).length
+  return (
+    <Typography variant="body2" color="text.secondary" sx={{ mt: -0.5 }}>
+      Named in {named} of {o.Attempted} answers. Cited as a source in {o.Cited}.
+      {citedOnly > 0 && ` In ${citedOnly}, your page was cited under someone else's recommendation.`}
+    </Typography>
+  )
+}
+
 function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly: boolean; ranAt?: string }) {
   const t = useTokens()
   const [metric, setMetric] = useState<'score' | 'visibility'>('score')
@@ -255,6 +272,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
       >
         {r.Headline || `Named in ${r.Overall.Mentioned} of ${r.Overall.Attempted} answers across ${engines.length} engines.`}
       </VerdictLine>
+      <Counts r={r} />
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 1.5 }}>
         <Card sx={{ gridColumn: { lg: 'span 7' }, p: 2.5 }}>
