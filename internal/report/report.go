@@ -49,7 +49,7 @@ func namedQueries(r *rating.Rating) map[string]bool {
 // alerts are the changes worth interrupting someone for, worst first: a real
 // drop, a competitor passing them, prompts they used to win going quiet.
 //
-// Runs are daily, so a change is news only once it has held: hist is the
+// A change is news only once it has held: hist is the
 // earlier runs newest first, hist[1] is the baseline, and a change counts
 // when it is present in both hist[0] and now against that baseline. A
 // one-day flip is noise until the next run confirms it, and with fewer than
@@ -94,9 +94,10 @@ func alerts(now *rating.Rating, hist []*rating.Rating) []string {
 	return out
 }
 
-// Due says whether a finished run earns an email. Runs are daily; mail is
-// not, or it becomes noise nobody opens. Monday carries the summary whatever
-// happened; any other day mails only when an alert fired.
+// Due says whether a finished run earns an email. Every run is not, or it
+// becomes noise nobody opens. The scheduled Monday run carries the summary
+// whatever happened; a run the customer starts on another day mails only
+// when an alert fired.
 func Due(now *rating.Rating, hist []*rating.Rating, at time.Time) bool {
 	return at.Weekday() == time.Monday || len(alerts(now, hist)) > 0
 }

@@ -17,6 +17,7 @@ import CompetitorsPage from './pages/Competitors'
 import { FixesPage, SourcesPage } from './pages/RatingPages'
 import RunsPage from './pages/Runs'
 import BillingPage from './pages/Billing'
+import AdminPage from './pages/Admin'
 import PerceptionPage from './pages/Perception'
 
 const MAX = 1120
@@ -179,6 +180,7 @@ export default function App() {
             <Route path="runs" element={<RunsPage />} />
             <Route path="runs/:id/report" element={<RunReportPage />} />
             <Route path="billing" element={<BillingPage />} />
+            <Route path="admin" element={<AdminPage />} />
           </Route>
         </Routes>
       </ThemeProvider>

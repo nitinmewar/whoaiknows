@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +58,48 @@ type Engine interface {
 type LLMEngine struct {
 	name, model string
 	c           *llm.Client
+	Tuning      Tuning
+}
+
+// Tuning is the two cost knobs an answer has: how long it may be, and how
+// much of the web is put in front of the model. The recommendation sits in
+// the first few hundred tokens; the rest is spend. Measured in spec/01.
+type Tuning struct {
+	MaxTokens     int
+	SearchContext string // low|medium|high, for providers that size their own search
+	MaxResults    int    // plugin result count; zero sends nothing
+	MaxSearches   int    // native searches per answer; Anthropic honours it, OpenAI does not
+}
+
+// maxSearches is a per-engine search cap, off by default. Anthropic honours
+// it and one search cuts a Claude answer by a third, but it also halves the
+// pages Claude reads, which is not what a free Claude user gets; measured
+// and rejected in spec/01. Env: GEO_MAX_SEARCHES_<ENGINE>.
+var maxSearches = map[string]int{
+	"claude": envInt("GEO_MAX_SEARCHES_CLAUDE", 0),
+}
+
+// tuningFor reads the knobs from env so a cost change is a deploy, not a
+// release: GEO_ANSWER_TOKENS, GEO_SEARCH_CONTEXT, GEO_SEARCH_RESULTS, and
+// the per-engine search cap. The defaults are what spec/01 measured as
+// faithful: 1500 tokens, because 700 cut most answers mid-sentence and
+// dropped the brands they listed, and the provider's own search size.
+func tuningFor(name string) Tuning {
+	t := Tuning{MaxTokens: 1500, SearchContext: env("GEO_SEARCH_CONTEXT", ""), MaxSearches: maxSearches[name]}
+	if n, err := strconv.Atoi(env("GEO_ANSWER_TOKENS", "")); err == nil && n > 0 {
+		t.MaxTokens = n
+	}
+	if n, err := strconv.Atoi(env("GEO_SEARCH_RESULTS", "")); err == nil && n > 0 {
+		t.MaxResults = n
+	}
+	return t
+}
+
+func envInt(k string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
+		return n
+	}
+	return def
 }
 
 // Perplexity's Sonar models always search and reject the explicit plugin flag.
@@ -69,7 +112,11 @@ func (e *LLMEngine) Ask(ctx context.Context, q string, m Market) (Answer, error)
 	if sys := m.System(); sys != "" {
 		msgs = append([]llm.Msg{{Role: "system", Content: sys}}, msgs...)
 	}
-	o := llm.Opts{WebSearch: e.needsPlugin(), MaxTokens: 1500}
+	tn := e.Tuning
+	if tn.MaxTokens == 0 {
+		tn = tuningFor(e.name)
+	}
+	o := llm.Opts{WebSearch: e.needsPlugin(), MaxTokens: tn.MaxTokens, SearchContext: tn.SearchContext, MaxResults: tn.MaxResults, MaxSearches: tn.MaxSearches}
 	// Perplexity documents a location filter; the others do not, and an
 	// unknown field is a 400 waiting to happen. The system message above is
 	// the lever that works everywhere.
@@ -86,7 +133,7 @@ func (e *LLMEngine) Ask(ctx context.Context, q string, m Market) (Answer, error)
 
 // Models are the per-engine OpenRouter slugs, overridable by env.
 var Models = map[string]string{
-	"chatgpt":    env("GEO_MODEL_CHATGPT", "openai/gpt-5.4"),
+	"chatgpt":    env("GEO_MODEL_CHATGPT", "openai/gpt-5.6-luna"),
 	"gemini":     env("GEO_MODEL_GEMINI", "google/gemini-3.5-flash-lite"),
 	"perplexity": env("GEO_MODEL_PERPLEXITY", "perplexity/sonar"),
 	"claude":     env("GEO_MODEL_CLAUDE", "anthropic/claude-sonnet-5"),

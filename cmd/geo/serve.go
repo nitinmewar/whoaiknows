@@ -41,17 +41,20 @@ func serve() error {
 		log.Print("warning: GEO_HASH_SALT not set, using dev salt")
 		salt = "dev"
 	}
+	dp := deps()
 	s := &api.Server{
-		DB:         d,
-		Mail:       mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
-		Billing:    billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL()),
-		BaseURL:    strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
-		Limits:     db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
-		HashSalt:   salt,
-		TrustProxy: os.Getenv("GEO_TRUST_PROXY") == "1",
-		Secure:     os.Getenv("GEO_SECURE") == "1",
+		DB:          d,
+		LLM:         dp.LLM,
+		AdminEmails: strings.Split(os.Getenv("GEO_ADMIN_EMAILS"), ","),
+		Mail:        mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
+		Billing:     billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL()),
+		BaseURL:     strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
+		Limits:      db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
+		HashSalt:    salt,
+		TrustProxy:  os.Getenv("GEO_TRUST_PROXY") == "1",
+		Secure:      os.Getenv("GEO_SECURE") == "1",
 	}
-	go worker(ctx, d, deps(), s.Mail, s.BaseURL)
+	go worker(ctx, d, dp, s.Mail, s.BaseURL)
 
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
 	go func() {
@@ -150,6 +153,29 @@ func envInt(k string, def int) int {
 	return def
 }
 
+// trackedDailyUSD is the cap on what all tracked runs may spend in one UTC
+// day. A run past it fails without spending, so a bad day is bounded.
+func trackedDailyUSD() float64 {
+	if v, err := strconv.ParseFloat(os.Getenv("GEO_TRACKED_DAILY_USD"), 64); err == nil && v > 0 {
+		return v
+	}
+	return 25
+}
+
+// notifyOwner mails GEO_OWNER_EMAIL, when set, about a run that failed or
+// was refused by the cap: the one way the person running this hears about
+// a bad day before a customer does. Best effort, one line in the log on
+// failure, never a retry.
+func notifyOwner(ctx context.Context, mailer *mail.Mailer, subject, body string) {
+	to := os.Getenv("GEO_OWNER_EMAIL")
+	if to == "" {
+		return
+	}
+	if err := mailer.Send(ctx, to, subject, body); err != nil {
+		log.Printf("owner mail: %v", err)
+	}
+}
+
 // runMaxUSD is the cost cap per tracked run. Fifteen dollars covers 100
 // queries on five engines at the spike's measured prices with room to spare.
 func runMaxUSD() float64 {
@@ -170,6 +196,8 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		log.Printf("run %d site %d attempt %d: %v", runID, siteID, job.Attempts, err)
 		if job.Attempts >= 3 {
 			d.FinishRun(ctx, runID, nil, 0, err.Error())
+			notifyOwner(ctx, mailer, fmt.Sprintf("Run %d failed after 3 attempts", runID),
+				fmt.Sprintf("Site %d, run %d.\n\n%v\n", siteID, runID, err))
 		}
 		d.FinishJob(ctx, job.ID, err)
 	}
@@ -187,6 +215,20 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		// Not an error to retry: the account stopped paying between queueing and running.
 		d.FinishRun(ctx, runID, nil, 0, "plan not active")
 		d.FinishJob(ctx, job.ID, nil)
+		return
+	}
+	// The day's spend is checked before a cent goes out. Over the cap the
+	// run is done, not retried: next Monday's enqueue tries again, and a
+	// manual run can be started tomorrow.
+	if spent, err := d.SpendToday(jctx); err != nil {
+		fail(err)
+		return
+	} else if cap := trackedDailyUSD(); spent >= cap {
+		msg := fmt.Sprintf("daily spend cap reached: $%.2f of $%.2f spent today", spent, cap)
+		log.Printf("run %d site %d: %s", runID, siteID, msg)
+		d.FinishRun(ctx, runID, nil, 0, "daily spend cap reached, the run will be retried on the next schedule")
+		d.FinishJob(ctx, job.ID, nil)
+		notifyOwner(ctx, mailer, "Daily spend cap reached", fmt.Sprintf("Site %s (%d), run %d refused.\n\n%s\n", site.Domain, siteID, runID, msg))
 		return
 	}
 	qs, err := d.Queries(jctx, site.ID)

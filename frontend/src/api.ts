@@ -149,6 +149,7 @@ export type Me = {
     cancel_at_period_end: boolean
     has_password: boolean
     has_api_token: boolean
+    admin: boolean // on GEO_ADMIN_EMAILS; shows the Admin page
   }
 }
 
@@ -157,7 +158,7 @@ export const me = () => call<Me>('/api/me')
 // The tracked lists. A PUT sends the whole list and gets the stored list back;
 // the plan caps mirror db.MaxQueries and db.MaxCompetitors.
 export type Query = { id: number; text: string; source: 'auto' | 'user' }
-export const MAX_QUERIES = 100
+export const MAX_QUERIES = 50
 export const MAX_COMPETITORS = 5
 const put = <T,>(path: string, body: unknown) => call<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 // A retired query is one the runs stopped asking, with the reason. Sending
@@ -311,3 +312,27 @@ export function band(score: number): { label: string; color: 'success' | 'warnin
   if (score >= 40) return { label: 'Sometimes mentioned', color: 'warning' }
   return { label: 'Mostly invisible', color: 'error' }
 }
+
+// The admin overview (spec 17): everything the people running the service
+// glance at in the morning, from counts and the small per-engine column,
+// never from stored results. Lowercase keys throughout.
+export type AdminOverview = {
+  days: number
+  now: {
+    paying: number; by_plan: Record<string, number>; sites: number
+    pending_jobs: number; oldest_pending: string | null; failed_out_jobs: number; failed_runs_24h: number
+    free_today: number; free_cap: number; spent_month: number
+    openrouter: { limit_remaining: number | null; usage: number; usage_daily: number; usage_weekly: number; usage_monthly: number } | null
+  }
+  engines: { engine: string; usd: number; ok: number; missing: number; searched: number }[]
+  spend: { day: string; tracked: Record<string, number>; free: Record<string, number> }[]
+  users: {
+    id: number; email: string; plan: string; period_end: string | null; domain: string; country: string; language: string
+    queries: number; competitors: number; runs: number; last_run_at: string | null; last_run_status: string; last_score: number | null
+    spend: number; spend_all: number; has_token: boolean; created_at: string
+  }[]
+  runs: { id: number; domain: string; kind: string; status: string; created_at: string; finished_at: string | null; cost_usd: number; score: number | null; error: string }[]
+  free: { count: number; done: number; failed: number; cost_usd: number; claimed: number }
+  billing: { id: string; type: string; received_at: string }[]
+}
+export const getAdminOverview = (days: number) => call<AdminOverview>(`/api/admin/overview?days=${days}`)
