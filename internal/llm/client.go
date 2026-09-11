@@ -53,6 +53,12 @@ type Opts struct {
 	WebSearch bool
 	JSON      bool
 	MaxTokens int
+	// SearchContext and MaxResults bound how much of the web lands in the
+	// prompt: "low|medium|high" for providers that size their own search,
+	// a result count for the plugin. Zero values send nothing.
+	SearchContext string
+	MaxResults    int
+	MaxSearches   int // native searches per answer, where the provider honours it
 	// Country is an ISO 3166-1 alpha-2 code sent as a search location. Only
 	// Perplexity documents it; callers send it for nothing else.
 	Country string
@@ -65,8 +71,10 @@ type Resp struct {
 }
 
 type plugin struct {
-	ID     string `json:"id"`
-	Engine string `json:"engine,omitempty"`
+	ID         string `json:"id"`
+	Engine     string `json:"engine,omitempty"`
+	MaxResults int    `json:"max_results,omitempty"`
+	MaxUses    int    `json:"max_uses,omitempty"`
 }
 
 type chatReq struct {
@@ -148,10 +156,16 @@ func (c *Client) chat(ctx context.Context, model string, msgs []Msg, o Opts) (Re
 	if o.WebSearch {
 		// Explicit native engine: never let OpenRouter fall back to a third-party
 		// search, or the answer would not be what the engine tells real users.
-		req.Plugins = []plugin{{ID: "web", Engine: "native"}}
+		req.Plugins = []plugin{{ID: "web", Engine: "native", MaxResults: o.MaxResults, MaxUses: o.MaxSearches}}
 	}
-	if o.Country != "" {
-		req.WebSearchOptions = map[string]any{"user_location": map[string]any{"country": o.Country}}
+	if o.Country != "" || o.SearchContext != "" {
+		req.WebSearchOptions = map[string]any{}
+		if o.Country != "" {
+			req.WebSearchOptions["user_location"] = map[string]any{"country": o.Country}
+		}
+		if o.SearchContext != "" {
+			req.WebSearchOptions["search_context_size"] = o.SearchContext
+		}
 	}
 	if o.JSON {
 		req.ResponseFormat = map[string]any{"type": "json_object"}
