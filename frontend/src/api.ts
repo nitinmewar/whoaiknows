@@ -231,7 +231,12 @@ export type Latest = RatingRow & { kind: 'free' | 'weekly'; id?: number }
 // A fix the customer marked done: how its prompts stood then, and now. The
 // baseline is measured on the server, so the proof is not the browser's word.
 export type FixState = { queries?: string[]; named: number; score: number; mentioned: number; attempted: number; at: string }
-export type FixDone = { key: string; marked_at: string; baseline: FixState; now?: FixState }
+export type FixDone = {
+  key: string; marked_at: string; baseline: FixState; now?: FixState
+  // Verification by re-crawl (spec 21): the first date the change was seen
+  // live, else what is still missing; both absent until the worker has looked.
+  verified_at?: string | null; verify_note?: string
+}
 export const getFixesDone = () => call<{ fixes: FixDone[] }>('/api/site/fixes')
 export const markFixDone = (key: string) => post<{ fixes: FixDone[] }>('/api/site/fixes/done', { key })
 export const unmarkFix = (key: string) =>
