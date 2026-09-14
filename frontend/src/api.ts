@@ -19,6 +19,7 @@ export type Answer = { engine: string; query: string; text: string; cited_urls: 
 export type Fix = {
   ID: number; Key: string; Category: string; Title: string; Detail: string
   Queries: string[] | null; Sources: string[] | null; Displaces: string; EstGain: number; Artifact: string
+  Effort?: 'S' | 'M' | 'L' // missing on ratings stored before spec 21
 }
 export type Diagnosis = { Query: string; Named: number; Attempted: number; Winners: string[] | null; Hosts: string[] | null; Pages?: string[] | null; Why: string }
 // A cited page a tracked run read (spec 16): what an engine saw there,

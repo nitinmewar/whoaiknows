@@ -1,6 +1,7 @@
 package rating
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -446,5 +447,64 @@ func TestRivalSourcesComeFromTheAnswersThatSkipUs(t *testing.T) {
 	// The rival's own site stays: that the engines read it is the evidence.
 	if s := w.Sources[len(w.Sources)-1]; s.Host != "widgetron.com" && s.Host != "reddit.com" {
 		t.Fatalf("unexpected host: %+v", s)
+	}
+}
+
+// Effort is a lookup by fix key in Go (spec/21 §3). A key without an entry
+// cannot ship: it would reach the customer as a guess.
+func TestEveryFixKeyHasAnEffort(t *testing.T) {
+	r, m := fixture()
+	for _, f := range fixCandidates(r, m) {
+		e, ok := effortOf(f.Key)
+		if !ok || f.Effort != e {
+			t.Fatalf("fix %q has no effort entry (got %q, ok=%v)", f.Key, f.Effort, ok)
+		}
+	}
+	if e, ok := effortOf("made-up"); ok || e != "M" {
+		t.Fatalf("unknown key must fall back to M and say so: %q %v", e, ok)
+	}
+	if e, _ := effortOf("presence:g2.com"); e != "L" {
+		t.Fatalf("presence is someone else's site: %q", e)
+	}
+}
+
+// Rank: the customer's own questions first, then evidence we can show, then
+// the smallest job, and only then the modelled gain (spec/19 §2 Q3).
+func TestRankFixesPutsRelevanceBeforeGain(t *testing.T) {
+	fixes := []Fix{
+		{Key: "presence:g2.com", Queries: []string{"generated"}, EstGain: 9, Effort: "L"},
+		{Key: "faq", Queries: []string{"kept one"}, EstGain: 2, Effort: "M"},
+		{Key: "jsonld", EstGain: 3, Effort: "S"},
+		{Key: "comparison", Queries: []string{"kept two"}, EstGain: 7, Effort: "L"},
+	}
+	diags := []Diagnosis{{Query: "kept two", Pages: []string{"https://rival.example/vs"}}}
+	got := rankFixes(fixes, []string{"kept one", "kept two"}, diags)
+	var keys []string
+	for i, f := range got {
+		keys = append(keys, f.Key)
+		if f.ID != i+1 {
+			t.Fatalf("ids renumbered after rank: %+v", got)
+		}
+	}
+	// comparison: relevant with a read page. faq: relevant, no page. Then the
+	// two irrelevant ones by effort, S before L, whatever the gain.
+	if want := "comparison faq jsonld presence:g2.com"; strings.Join(keys, " ") != want {
+		t.Fatalf("order %v, want %s", keys, want)
+	}
+	// No customer list (a free rating): gain order stands.
+	got = rankFixes(fixes, nil, nil)
+	if got[0].Key != "presence:g2.com" || got[1].Key != "comparison" {
+		t.Fatalf("without a list the gain order stands: %+v", got)
+	}
+}
+
+// The writer model gets neither effort nor rank: it writes copy for
+// Go-built candidates and cannot reorder them.
+func TestWriterNeverSeesEffort(t *testing.T) {
+	r, m := fixture()
+	r.Fixes = fixCandidates(r, m)
+	b, _ := json.Marshal(analysisInput(r, m).FixCandidates)
+	if s := strings.ToLower(string(b)); strings.Contains(s, "effort") || strings.Contains(s, "rank") {
+		t.Fatalf("writer input carries effort or rank: %s", b)
 	}
 }
