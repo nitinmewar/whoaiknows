@@ -182,16 +182,29 @@ func TestRewriteDraftIsMadeListedAndBecomesAFix(t *testing.T) {
 	// The draft is work the customer has not done yet, so it joins the fixes
 	// as a candidate and leaves when they mark it done.
 	_, out = c.get("/api/site/fixes")
-	cand := candidate(out, "rewrite:/pricing")
+	cand := candidate(out, "rewrite:acme.com/pricing")
 	if cand == nil || cand["Bucket"] != "refresh" || cand["Effort"] != "M" || cand["Artifact"] != fmt.Sprint(int64(id)) {
 		t.Fatalf("rewrite candidate: %v", out["candidates"])
 	}
-	if st, out := c.post("/api/site/fixes/done", map[string]string{"key": "rewrite:/pricing"}, true); st != 200 {
+	if st, out := c.post("/api/site/fixes/done", map[string]string{"key": "rewrite:acme.com/pricing"}, true); st != 200 {
 		t.Fatalf("mark the rewrite done: %d %v", st, out)
 	}
 	_, out = c.get("/api/site/fixes")
-	if candidate(out, "rewrite:/pricing") != nil {
+	if candidate(out, "rewrite:acme.com/pricing") != nil {
 		t.Fatalf("a rewrite marked done is not still a candidate: %v", out["candidates"])
+	}
+
+	// A subdomain is the customer's to rewrite too, so its key carries its
+	// host: the same path on another host is its own fix, and the one just
+	// marked done does not cover it.
+	_, out = c.post("/api/site/rewrite", map[string]string{"url": "https://blog.acme.com/pricing"}, true)
+	sub := int64(out["id"].(float64))
+	if err := s.DB.FinishDraft(ctx, sub, body, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, out = c.get("/api/site/fixes")
+	if cand := candidate(out, "rewrite:blog.acme.com/pricing"); cand == nil || cand["Artifact"] != fmt.Sprint(sub) {
+		t.Fatalf("subdomain rewrite candidate: %v", out["candidates"])
 	}
 
 	// A page with a title and no readable text is a JavaScript shell: the
@@ -212,7 +225,7 @@ func TestRewriteDraftIsMadeListedAndBecomesAFix(t *testing.T) {
 		t.Fatalf("failed draft: %v", row)
 	}
 	_, out = c.get("/api/site/fixes")
-	if candidate(out, "rewrite:/shell") != nil {
+	if candidate(out, "rewrite:acme.com/shell") != nil {
 		t.Fatalf("a draft with no body is not a fix: %v", out["candidates"])
 	}
 }

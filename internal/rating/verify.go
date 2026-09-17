@@ -69,7 +69,7 @@ func Verify(ctx context.Context, c *crawl.Client, domain, name string, keys []st
 	for _, k := range keys {
 		kind, target, _ := strings.Cut(k, ":")
 		if kind == "rewrite" {
-			out[k] = rewritten(ctx, c, origin+target, proof[k])
+			out[k] = rewritten(ctx, c, rewriteURL(origin, target), proof[k])
 			continue
 		}
 		if auditKinds[kind] {
@@ -123,6 +123,18 @@ func audited(a *crawl.BotAudit, err error, key string) VerifyResult {
 		}
 	}
 	return VerifyResult{Verified: true}
+}
+
+// rewriteURL is the page a rewrite key names. The key carries the host
+// (rewrite:blog.acme.com/pricing) because a customer may rewrite any
+// subdomain, and the apex is a different page. A key written before the host
+// was in it is a bare path on the site's own origin.
+func rewriteURL(origin, target string) string {
+	if target == "" || strings.HasPrefix(target, "/") {
+		return origin + target
+	}
+	scheme, _, _ := strings.Cut(origin, ":")
+	return scheme + "://" + target
 }
 
 // rewritten fetches the page the draft was written for and passes when any of

@@ -105,12 +105,14 @@ results. At most `Limits(plan).Rewrites` per seven days (Indie 3, Company
 5. Store in `drafts` (§8) with `kind = 'rewrite'`, `target = url`,
    `fix_key`, `body` jsonb, `cost_usd`; `MaxUSD` 0.50 per draft.
 
-**The fix it creates.** A draft adds a fix candidate `rewrite:<path>`
+**The fix it creates.** A draft adds a fix candidate `rewrite:<host><path>`
 (bucket refresh, effort M, artifact the draft id) to the site's fix list
-until the customer marks it done. Verification (21 §4.1) for this key: the
-re-crawl fetches the URL and passes when any FAQ question or passage
-heading from the draft appears in the page text (case-insensitive
-substring). The confirm run (21 §4.2) then re-asks the draft's questions.
+until the customer marks it done. The host is in the key because a rewrite
+may be on any subdomain (`crawl.SameSite`); a key that is a bare path is
+one stored before that and belongs to the site's own domain. Verification
+(21 §4.1) for this key: the re-crawl fetches `https://<host><path>` and
+passes when any FAQ question or passage heading from the draft appears in
+the page text (case-insensitive substring). The confirm run (21 §4.2) then re-asks the draft's questions.
 
 **Page.** `/app/drafts/{id}`: the original text on the left, the blocks on
 the right, Copy on each, "Copy all as Markdown", "Copy FAQ JSON-LD", and

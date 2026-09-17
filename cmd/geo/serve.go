@@ -358,8 +358,16 @@ func rewriteProof(ctx context.Context, d *db.DB, siteID int64) map[string][]stri
 		if x.Kind != "rewrite" || len(x.Body) == 0 {
 			continue
 		}
-		if k := rating.RewriteKey(x.Target); out[k] == nil {
-			out[k] = rating.RewriteProof(x.Body)
+		k := rating.RewriteKey(x.Target)
+		if out[k] != nil {
+			continue
+		}
+		out[k] = rating.RewriteProof(x.Body)
+		// A fix marked done before the key carried its host is stored as a
+		// bare path, and must still find the draft it was written from.
+		_, path, _ := strings.Cut(strings.TrimPrefix(k, "rewrite:"), "/")
+		if legacy := "rewrite:/" + path; out[legacy] == nil {
+			out[legacy] = out[k]
 		}
 	}
 	return out
