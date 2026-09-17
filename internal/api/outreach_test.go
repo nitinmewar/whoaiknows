@@ -12,6 +12,7 @@ import (
 func outreachSite(t *testing.T, s *Server, c *client) db.Site {
 	t.Helper()
 	ownerWithSite(t, s, c)
+	activate(t, s, "owner@b.co") // outreach is the plan's, not the session's
 	site, err := s.DB.SiteByUser(context.Background(), mustUser(t, s, "owner@b.co").ID)
 	if err != nil {
 		t.Fatal(err)

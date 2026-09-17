@@ -101,12 +101,8 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 		d.FinishJob(ctx, job.ID, verifyFixes(ctx, d, deps, job.Payload.SiteID, []string{job.Payload.FixKey}))
 		return
 	}
-	if job.Kind == "rewrite" {
-		d.FinishJob(ctx, job.ID, rewriteDraft(ctx, d, deps, job.Payload))
-		return
-	}
-	if job.Kind == "outreach" {
-		d.FinishJob(ctx, job.ID, outreachDraft(ctx, d, deps, job.Payload))
+	if job.Kind == "rewrite" || job.Kind == "outreach" {
+		draftJob(ctx, d, deps, job)
 		return
 	}
 	if job.Kind == "audit" {
@@ -234,10 +230,33 @@ func verifyFixes(ctx context.Context, d *db.DB, deps rating.Deps, siteID int64, 
 	return nil
 }
 
+// draftJob runs one rewrite or outreach draft. A failure is the draft's
+// answer, never the queue's to retry: the customer is watching that row and a
+// bodiless draft polls forever, and a retried model call bills one click
+// twice on top of the LLM client's own retry. The week's slot is spent either
+// way, which is what bounds the clicking.
+func draftJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job) {
+	var err error
+	if job.Kind == "rewrite" {
+		err = rewriteDraft(ctx, d, deps, job.Payload)
+	} else {
+		err = outreachDraft(ctx, d, deps, job.Payload)
+	}
+	if err != nil {
+		// The reason stays in the log: the customer gets a sentence, never
+		// the URL, the model or the error we hit.
+		log.Printf("job %d %s draft %d: %v", job.ID, job.Kind, job.Payload.DraftID, err)
+		if err := d.FinishDraft(ctx, job.Payload.DraftID, nil, 0, "we could not write this draft — try again"); err != nil {
+			log.Printf("draft %d: finish: %v", job.Payload.DraftID, err)
+		}
+	}
+	d.FinishJob(ctx, job.ID, nil)
+}
+
 // rewriteDraft writes one page rewrite: fetch the page, brief the writer from
 // the site's last full run, store the blocks or the reason there are none
-// (spec/22 §3). A failure here is the queue's to retry; a page we could not
-// read is not a failure, it is the draft's answer.
+// (spec/22 §3). A page we could not read is not a failure, it is the draft's
+// answer; anything else draftJob turns into one.
 func rewriteDraft(ctx context.Context, d *db.DB, deps rating.Deps, p db.Payload) error {
 	rctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()

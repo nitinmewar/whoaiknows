@@ -21,6 +21,7 @@ func TestSiteAuditIsADailyJobAndNeverARun(t *testing.T) {
 	c := newClient(t, srv)
 	ctx := context.Background()
 	ownerWithSite(t, s, c)
+	activate(t, s, "owner@b.co") // an audit spends the customer's server, so it is the plan's
 	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
 
 	if st, _ := c.post("/api/site/audit", nil, false); st != 403 {
