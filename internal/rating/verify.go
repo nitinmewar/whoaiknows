@@ -43,10 +43,15 @@ var stillMissing = map[string]string{
 	"faq":             "no question heading with a quotable answer under it yet",
 }
 
+// unverifiable is what the card says for a fix the site cannot answer for.
+const unverifiable = "we can't see this from your site; the Monday runs will show it"
+
 // Verify crawls the site once and reports, per fix key, whether the change
 // is live. name is the brand as the last run knew it, for the definition
-// check; base is the test override for the site URL.
-func Verify(ctx context.Context, c *crawl.Client, domain, name string, keys []string, base string) (map[string]VerifyResult, error) {
+// check; base is the test override for the site URL. proof carries, per key,
+// the strings whose presence on a page proves that key is live: a rewrite is
+// verified by its own words appearing, not by a crawl signal (spec/22 §3).
+func Verify(ctx context.Context, c *crawl.Client, domain, name string, keys []string, base string, proof map[string][]string) (map[string]VerifyResult, error) {
 	site, err := crawlSite(ctx, c, domain, Options{BaseURL: base, Pages: 10})
 	if err != nil {
 		return nil, err
@@ -55,13 +60,21 @@ func Verify(ctx context.Context, c *crawl.Client, domain, name string, keys []st
 	if len(site.Pages) > 0 {
 		sig.Definition = crawl.HasDefinition(site.Pages[0].Text, match.Aliases(name, domain, nil))
 	}
+	origin := base
+	if origin == "" {
+		origin = "https://" + domain
+	}
 	out := map[string]VerifyResult{}
 	for _, k := range keys {
-		kind, _, _ := strings.Cut(k, ":")
+		kind, target, _ := strings.Cut(k, ":")
+		if kind == "rewrite" {
+			out[k] = rewritten(ctx, c, origin+target, proof[k])
+			continue
+		}
 		check, ok := verifiedBy[kind]
 		switch {
 		case !ok:
-			out[k] = VerifyResult{Unverifiable: true, Note: "we can't see this from your site; the Monday runs will show it"}
+			out[k] = VerifyResult{Unverifiable: true, Note: unverifiable}
 		case check(sig):
 			out[k] = VerifyResult{Verified: true}
 		default:
@@ -69,4 +82,24 @@ func Verify(ctx context.Context, c *crawl.Client, domain, name string, keys []st
 		}
 	}
 	return out, nil
+}
+
+// rewritten fetches the page the draft was written for and passes when any of
+// the draft's headings or FAQ questions is on it. Case-insensitive substring:
+// the customer will have edited around the block, not kept it to the letter.
+func rewritten(ctx context.Context, c *crawl.Client, pageURL string, proof []string) VerifyResult {
+	if len(proof) == 0 {
+		return VerifyResult{Unverifiable: true, Note: unverifiable}
+	}
+	page, err := c.Page(ctx, pageURL)
+	if err != nil {
+		return VerifyResult{Note: "we could not read that page yet"}
+	}
+	text := strings.ToLower(page.Text)
+	for _, p := range proof {
+		if p = strings.ToLower(strings.TrimSpace(p)); p != "" && strings.Contains(text, p) {
+			return VerifyResult{Verified: true}
+		}
+	}
+	return VerifyResult{Note: "the rewritten blocks are not on that page yet"}
 }

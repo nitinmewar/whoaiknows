@@ -100,6 +100,10 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 		d.FinishJob(ctx, job.ID, verifyFixes(ctx, d, deps, job.Payload.SiteID, []string{job.Payload.FixKey}))
 		return
 	}
+	if job.Kind == "rewrite" {
+		d.FinishJob(ctx, job.ID, rewriteDraft(ctx, d, deps, job.Payload))
+		return
+	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	progress := progressWriter(ctx, d, job.Payload.RatingID, job.Attempts)
@@ -206,7 +210,7 @@ func verifyFixes(ctx context.Context, d *db.DB, deps rating.Deps, siteID int64, 
 	if hist := previousRatings(vctx, d, site, 0, 1); len(hist) > 0 {
 		name = hist[0].Profile.Name
 	}
-	got, err := rating.Verify(vctx, deps.Crawler, site.Domain, name, keys, "")
+	got, err := rating.Verify(vctx, deps.Crawler, site.Domain, name, keys, "", rewriteProof(vctx, d, siteID))
 	if err != nil {
 		return fmt.Errorf("verify %s: %w", site.Domain, err)
 	}
@@ -217,6 +221,62 @@ func verifyFixes(ctx context.Context, d *db.DB, deps rating.Deps, siteID int64, 
 		log.Printf("verify %s %s: live=%v %s", site.Domain, k, v.Verified, v.Note)
 	}
 	return nil
+}
+
+// rewriteDraft writes one page rewrite: fetch the page, brief the writer from
+// the site's last full run, store the blocks or the reason there are none
+// (spec/22 §3). A failure here is the queue's to retry; a page we could not
+// read is not a failure, it is the draft's answer.
+func rewriteDraft(ctx context.Context, d *db.DB, deps rating.Deps, p db.Payload) error {
+	rctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	draft, err := d.DraftByID(rctx, p.SiteID, p.DraftID)
+	if err != nil {
+		return err
+	}
+	site, err := d.SiteByID(rctx, p.SiteID)
+	if err != nil {
+		return err
+	}
+	in := rating.RewriteInput{URL: draft.Target, FixKey: draft.FixKey}
+	if hist := previousRatings(rctx, d, site, 0, 1); len(hist) > 0 {
+		in.Last = hist[0]
+	}
+	if qs, err := d.Queries(rctx, site.ID); err == nil {
+		for _, q := range qs {
+			in.Queries = append(in.Queries, q.Text)
+		}
+	}
+	out, err := rating.Rewrite(rctx, deps, in)
+	if err != nil {
+		return fmt.Errorf("rewrite %s: %w", draft.Target, err)
+	}
+	var body []byte
+	if out.Error == "" || len(out.Out.Notes) > 0 {
+		body, _ = json.Marshal(out.Out)
+	}
+	log.Printf("draft %d %s: $%.3f %s", draft.ID, draft.Target, out.Out.CostUSD, out.Error)
+	return d.FinishDraft(rctx, draft.ID, body, out.Out.CostUSD, out.Error)
+}
+
+// rewriteProof is what a published rewrite would put on the page: the
+// headings and questions of each finished draft, keyed by its fix.
+func rewriteProof(ctx context.Context, d *db.DB, siteID int64) map[string][]string {
+	drafts, err := d.Drafts(ctx, siteID, 50)
+	if err != nil {
+		log.Printf("site %d: drafts: %v", siteID, err)
+		return nil
+	}
+	out := map[string][]string{}
+	for _, x := range drafts {
+		if x.Kind != "rewrite" || len(x.Body) == 0 {
+			continue
+		}
+		if k := rating.RewriteKey(x.Target); out[k] == nil {
+			out[k] = rating.RewriteProof(x.Body)
+		}
+	}
+	return out
 }
 
 // runTracked is a tracked run: the free-rating pipeline on the site's own
