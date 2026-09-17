@@ -83,6 +83,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/fixes", s.authed(s.getFixes))
 	mux.HandleFunc("GET /api/site/opportunities", s.authed(s.getOpportunities))
 	mux.HandleFunc("PUT /api/site/opportunities", s.authed(s.putOpportunityStatus))
+	mux.HandleFunc("POST /api/site/outreach", s.authed(s.postOutreach))
 	mux.HandleFunc("POST /api/site/fixes/done", s.authed(s.postFixDone))
 	mux.HandleFunc("DELETE /api/site/fixes/done/{key}", s.authed(s.deleteFixDone))
 	mux.HandleFunc("GET /api/site/runs/{id}/full", s.active(s.getRunReport))

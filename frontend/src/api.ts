@@ -250,6 +250,12 @@ export const getFixesDone = () => call<{ fixes: FixDone[] }>('/api/site/fixes')
 export const markFixDone = (key: string) => post<{ fixes: FixDone[] }>('/api/site/fixes/done', { key })
 export const unmarkFix = (key: string) =>
   call<{ fixes: FixDone[] }>(`/api/site/fixes/done/${encodeURIComponent(key)}`, { method: 'DELETE' })
+// An outreach draft is one message for one external page the engines already
+// cite (spec/22 §4.3): body is the message, notes what could not be written
+// into it. A review site's checklist is on the draft as soon as it is made.
+export type OutreachBody = { body: string; notes: string[] | null }
+export const requestOutreach = (url: string) => post<{ id: number }>('/api/site/outreach', { url })
+
 export const getLatest = () => call<Latest>('/api/site/latest')
 export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/api/site/runs/${id}/full`)
 
