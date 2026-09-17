@@ -81,6 +81,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/share", s.authed(s.getShareTrend))
 	mux.HandleFunc("GET /api/site/latest", s.authed(s.getLatest))
 	mux.HandleFunc("GET /api/site/fixes", s.authed(s.getFixes))
+	mux.HandleFunc("GET /api/site/audit", s.authed(s.getAudit))
+	mux.HandleFunc("POST /api/site/audit", s.authed(s.postAudit))
 	mux.HandleFunc("POST /api/site/fixes/done", s.authed(s.postFixDone))
 	mux.HandleFunc("DELETE /api/site/fixes/done/{key}", s.authed(s.deleteFixDone))
 	// Drafts: copy written for one of the customer's own pages (spec/22 §3).
