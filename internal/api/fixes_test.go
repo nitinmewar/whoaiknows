@@ -116,3 +116,57 @@ func TestFixesDoneKeepTheirBaselineAndShowTheMove(t *testing.T) {
 		t.Fatalf("stranger: %d", st)
 	}
 }
+
+// The card's three states are read straight off this endpoint: a date once
+// the re-crawl found the change live, a note while it has not, and never a
+// date for a key the crawl cannot answer for (spec/21 §4.1).
+func TestFixesCarryTheirVerificationBack(t *testing.T) {
+	s, srv := testServer(t)
+	ctx := context.Background()
+	slug := finishedRating(t, s, "acme.com", "owner@v.co")
+	c := signedIn(t, s, srv, "owner@v.co")
+	c.post("/api/site", map[string]string{"slug": slug}, true)
+	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@v.co").ID)
+	runWith(t, s, site.ID, rating.Rating{
+		Overall: score.Breakdown{Score: 30},
+		Fixes: []rating.Fix{
+			{ID: 1, Key: "jsonld", Category: "technical"},
+			{ID: 2, Key: "presence:g2.com", Category: "presence"},
+		},
+	})
+	rows := func() map[string]map[string]any {
+		t.Helper()
+		_, out := c.get("/api/site/fixes")
+		fixes, _ := out["fixes"].([]any)
+		m := map[string]map[string]any{}
+		for _, f := range fixes {
+			row, _ := f.(map[string]any)
+			m[row["key"].(string)] = row
+		}
+		return m
+	}
+	for _, k := range []string{"jsonld", "presence:g2.com"} {
+		if st, out := c.post("/api/site/fixes/done", map[string]string{"key": k}, true); st != 200 {
+			t.Fatalf("mark %s: %d %v", k, st, out)
+		}
+	}
+
+	// What the worker writes after a re-crawl: the signal is still false, and
+	// a presence fix lives on someone else's site, so it is never verified.
+	s.DB.SetFixVerified(ctx, site.ID, "jsonld", false, "the homepage still has no Organization JSON-LD")
+	s.DB.SetFixVerified(ctx, site.ID, "presence:g2.com", false, "we can't see this from your site; the Monday runs will show it")
+	r := rows()
+	if r["jsonld"]["verified_at"] != nil || r["jsonld"]["verify_note"] != "the homepage still has no Organization JSON-LD" {
+		t.Fatalf("a miss reads back as a note and no date: %v", r["jsonld"])
+	}
+
+	// The next pass finds it live: a date, and the note is gone.
+	s.DB.SetFixVerified(ctx, site.ID, "jsonld", true, "")
+	r = rows()
+	if at, _ := r["jsonld"]["verified_at"].(string); at == "" || r["jsonld"]["verify_note"] != "" {
+		t.Fatalf("verified reads back as a date with no note: %v", r["jsonld"])
+	}
+	if r["presence:g2.com"]["verified_at"] != nil {
+		t.Fatalf("an unverifiable key never carries a date: %v", r["presence:g2.com"])
+	}
+}
