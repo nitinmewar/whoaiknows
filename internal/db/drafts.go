@@ -13,6 +13,10 @@ import (
 // spec/22 §7 the per-plan values (Indie 3, Company 10).
 const MaxRewritesPerWeek = 10
 
+// MaxOutreachPerWeek is the same for outreach drafts (spec/21 §8, spec/22 §7:
+// Indie 5, Company 25).
+const MaxOutreachPerWeek = 25
+
 // Draft is one piece of copy written for the customer to publish or send.
 // Body is nil while the job runs and when it failed; Error is then the
 // sentence the page shows instead.
@@ -31,6 +35,19 @@ type Draft struct {
 // job in one transaction, so two clicks at once cannot slip past the limit.
 // Over it, the error is *ErrLimited.
 func (d *DB) CreateRewrite(ctx context.Context, siteID int64, url, fixKey string) (int64, error) {
+	return d.createDraft(ctx, siteID, "rewrite", url, fixKey, nil, MaxRewritesPerWeek)
+}
+
+// CreateOutreach is the same for one external page (spec/22 §4.3). A body
+// given here is a draft Go already wrote (the review-site checklist): it is
+// stored finished and no job is queued.
+func (d *DB) CreateOutreach(ctx context.Context, siteID int64, url string, body []byte) (int64, error) {
+	return d.createDraft(ctx, siteID, "outreach", url, "", body, MaxOutreachPerWeek)
+}
+
+// createDraft counts this kind's week, stores the row and queues its job in
+// one transaction, so two clicks at once cannot slip past the limit.
+func (d *DB) createDraft(ctx context.Context, siteID int64, kind, url, fixKey string, body []byte, max int) (int64, error) {
 	tx, err := d.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return 0, err
@@ -38,19 +55,22 @@ func (d *DB) CreateRewrite(ctx context.Context, siteID int64, url, fixKey string
 	defer tx.Rollback(ctx)
 	var n int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM drafts
-		WHERE site_id = $1 AND kind = 'rewrite' AND created_at > now() - interval '7 days'`, siteID).Scan(&n); err != nil {
+		WHERE site_id = $1 AND kind = $2 AND created_at > now() - interval '7 days'`, siteID, kind).Scan(&n); err != nil {
 		return 0, err
 	}
-	if n >= MaxRewritesPerWeek {
-		return 0, &ErrLimited{"rewrites"}
+	if n >= max {
+		return 0, &ErrLimited{kind}
 	}
 	var id int64
-	if err := tx.QueryRow(ctx, `INSERT INTO drafts (site_id, kind, target, fix_key)
-		VALUES ($1, 'rewrite', $2, $3) RETURNING id`, siteID, url, fixKey).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO drafts (site_id, kind, target, fix_key, body)
+		VALUES ($1, $2, $3, $4, $5) RETURNING id`, siteID, kind, url, fixKey, body).Scan(&id); err != nil {
 		return 0, err
 	}
+	if len(body) > 0 {
+		return id, tx.Commit(ctx) // already written; there is nothing to run
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO jobs (kind, payload)
-		VALUES ('rewrite', jsonb_build_object('site_id', $1::bigint, 'draft_id', $2::bigint))`, siteID, id); err != nil {
+		VALUES ($1, jsonb_build_object('site_id', $2::bigint, 'draft_id', $3::bigint))`, kind, siteID, id); err != nil {
 		return 0, err
 	}
 	return id, tx.Commit(ctx)

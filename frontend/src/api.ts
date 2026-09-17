@@ -321,6 +321,11 @@ export const setOpportunityStatus = (url: string, status: 'new' | 'contacted' | 
   put<OppList>('/api/site/opportunities', { url, status })
 // Asks for a draft of the approach to one page; the draft opens at /app/drafts/{id}.
 export const requestOutreach = (url: string) => post<{ id: number }>('/api/site/outreach', { url })
+
+// An outreach draft is one message for one external page the engines already
+// cite (spec/22 §4.3): body is the message, notes what could not be written
+// into it. A review site's checklist is on the draft as soon as it is made.
+export type OutreachBody = { body: string; notes: string[] | null }
 export const getLatest = () => call<Latest>('/api/site/latest')
 export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/api/site/runs/${id}/full`)
 

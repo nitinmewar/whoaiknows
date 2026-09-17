@@ -105,6 +105,10 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 		d.FinishJob(ctx, job.ID, rewriteDraft(ctx, d, deps, job.Payload))
 		return
 	}
+	if job.Kind == "outreach" {
+		d.FinishJob(ctx, job.ID, outreachDraft(ctx, d, deps, job.Payload))
+		return
+	}
 	if job.Kind == "audit" {
 		d.FinishJob(ctx, job.ID, auditJob(ctx, d, deps, job.Payload.SiteID))
 		return
@@ -264,6 +268,34 @@ func rewriteDraft(ctx context.Context, d *db.DB, deps rating.Deps, p db.Payload)
 	}
 	log.Printf("draft %d %s: $%.3f %s", draft.ID, draft.Target, out.Out.CostUSD, out.Error)
 	return d.FinishDraft(rctx, draft.ID, body, out.Out.CostUSD, out.Error)
+}
+
+// outreachDraft writes one outreach message: the page is an opportunity of
+// the site's last full run, which is where its questions and the rivals named
+// beside it come from (spec/22 §4.3). Nothing is sent anywhere; the draft is
+// the customer's to copy.
+func outreachDraft(ctx context.Context, d *db.DB, deps rating.Deps, p db.Payload) error {
+	octx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	draft, err := d.DraftByID(octx, p.SiteID, p.DraftID)
+	if err != nil {
+		return err
+	}
+	site, err := d.SiteByID(octx, p.SiteID)
+	if err != nil {
+		return err
+	}
+	hist := previousRatings(octx, d, site, 0, 1)
+	if len(hist) == 0 {
+		return d.FinishDraft(octx, draft.ID, nil, 0, "we have no finished run for this site yet")
+	}
+	out, err := rating.Outreach(octx, deps, hist[0], draft.Target)
+	if err != nil {
+		return fmt.Errorf("outreach %s: %w", draft.Target, err)
+	}
+	body, _ := json.Marshal(out)
+	log.Printf("draft %d %s: $%.3f", draft.ID, draft.Target, out.CostUSD)
+	return d.FinishDraft(octx, draft.ID, body, out.CostUSD, "")
 }
 
 // rewriteProof is what a published rewrite would put on the page: the
