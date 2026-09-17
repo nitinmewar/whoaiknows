@@ -16,6 +16,7 @@ import (
 
 	"geo/internal/api"
 	"geo/internal/billing"
+	"geo/internal/crawl"
 	"geo/internal/db"
 	"geo/internal/engine"
 	"geo/internal/mail"
@@ -102,6 +103,10 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	}
 	if job.Kind == "rewrite" {
 		d.FinishJob(ctx, job.ID, rewriteDraft(ctx, d, deps, job.Payload))
+		return
+	}
+	if job.Kind == "audit" {
+		d.FinishJob(ctx, job.ID, auditJob(ctx, d, deps, job.Payload.SiteID))
 		return
 	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
@@ -200,7 +205,9 @@ func verifyFixes(ctx context.Context, d *db.DB, deps rating.Deps, siteID int64, 
 	if len(keys) == 0 {
 		return nil
 	}
-	vctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	// Room for a bot audit: an audit key is verified by visiting the site as
+	// every crawler again, paced at one request per second per host.
+	vctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
 	defer cancel()
 	site, err := d.SiteByID(vctx, siteID)
 	if err != nil {
@@ -274,6 +281,59 @@ func rewriteProof(ctx context.Context, d *db.DB, siteID int64) map[string][]stri
 		}
 		if k := rating.RewriteKey(x.Target); out[k] == nil {
 			out[k] = rating.RewriteProof(x.Body)
+		}
+	}
+	return out
+}
+
+// auditJob is the on-demand bot audit (spec/22 §5): it stores what the
+// crawlers got on the site and writes no run row, because an audit measures
+// the site rather than a week.
+func auditJob(ctx context.Context, d *db.DB, deps rating.Deps, siteID int64) error {
+	site, err := d.SiteByID(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	var prev *rating.Rating
+	if hist := previousRatings(ctx, d, site, 0, 1); len(hist) > 0 {
+		prev = hist[0]
+	}
+	_, err = siteAudit(ctx, d, deps, site, prev)
+	return err
+}
+
+// siteAudit visits the site as every AI crawler, stores the result on the
+// site and returns it for the run to carry. Every caller starts from a sites
+// row: we fetch under a crawler's name only on a site whose owner asked, so
+// a free rating can never reach here.
+func siteAudit(ctx context.Context, d *db.DB, deps rating.Deps, site db.Site, prev *rating.Rating) (*crawl.BotAudit, error) {
+	actx, cancel := context.WithTimeout(ctx, 6*time.Minute)
+	defer cancel()
+	a, err := deps.Crawler.BotAudit(actx, "https://"+site.Domain, ownCited(prev))
+	if err != nil {
+		return nil, fmt.Errorf("bot audit %s: %w", site.Domain, err)
+	}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.SetBotAudit(actx, site.ID, raw); err != nil {
+		return nil, err
+	}
+	log.Printf("site %d %s: audited %d urls in %d requests, %d findings", site.ID, site.Domain, len(a.URLs), a.Requests, len(a.Findings))
+	return &a, nil
+}
+
+// ownCited are the customer's own pages the last run's engines cited: the
+// pages it matters most that a crawler can still fetch.
+func ownCited(prev *rating.Rating) []string {
+	if prev == nil {
+		return nil
+	}
+	var out []string
+	for _, s := range prev.Sources {
+		if s.Own {
+			out = append(out, s.URLs...)
 		}
 	}
 	return out
@@ -369,10 +429,17 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	for _, h := range hist {
 		known = append(known, h.Pages...)
 	}
+	// What the AI crawlers get is taken before the run, so this week's fixes
+	// carry what each of them actually saw (spec/22 §5). A failed audit is
+	// not a failed run: the run goes on without it.
+	audit, err := siteAudit(jctx, d, deps, site, prev)
+	if err != nil {
+		log.Printf("run %d site %d: %v", runID, siteID, err)
+	}
 	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
 		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap, Good: good, Avoid: avoid,
 		Market:    engine.Market{Country: site.Country, Language: site.Language},
-		ReadPages: true, KnownPages: known,
+		ReadPages: true, KnownPages: known, BotAudit: audit,
 	})
 	if err != nil {
 		fail(err)
