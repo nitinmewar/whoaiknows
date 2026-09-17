@@ -149,8 +149,30 @@ func TestRewriteDraftIsMadeListedAndBecomesAFix(t *testing.T) {
 	if len(got["faq"].([]any)) != 1 || len(got["passages"].([]any)) != 1 {
 		t.Fatalf("draft body: %v", got)
 	}
-	if st, one := c.get(fmt.Sprintf("/api/site/drafts/%d", int64(id))); st != 200 || one["draft"].(map[string]any)["id"].(float64) != id {
+	// The single draft carries what the model was shown and the FAQ's markup,
+	// both built in Go: the page renders them, it never rebuilds them.
+	st, one := c.get(fmt.Sprintf("/api/site/drafts/%d", int64(id)))
+	only, _ := one["draft"].(map[string]any)
+	if st != 200 || only["id"].(float64) != id {
 		t.Fatalf("one draft: %d %v", st, one)
+	}
+	if text, _ := only["body"].(map[string]any)["page_text"].(string); !strings.Contains(text, "charges twelve dollars a month") {
+		t.Fatalf("the page text the writer saw: %.200q", text)
+	}
+	ld, _ := only["faq_jsonld"].(string)
+	if err := rating.ValidateJSONLD(ld, "FAQPage", "mainEntity"); err != nil || !strings.Contains(ld, "How much does Acme Widgets cost?") {
+		t.Fatalf("faq json-ld: %v %.300q", err, ld)
+	}
+	// A draft with no FAQ has no markup to offer, so the field is absent
+	// rather than an empty FAQPage.
+	_, out = c.post("/api/site/rewrite", map[string]string{"url": "https://acme.com/about"}, true)
+	noFAQ := int64(out["id"].(float64))
+	plain, _ := json.Marshal(llm.RewriteOut{Passages: []llm.Passage{{Heading: "About Acme"}}, PageText: "Acme Widgets is a widget maker."})
+	if err := s.DB.FinishDraft(ctx, noFAQ, plain, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, one := c.get(fmt.Sprintf("/api/site/drafts/%d", noFAQ)); one["draft"].(map[string]any)["faq_jsonld"] != nil {
+		t.Fatalf("faq json-ld with no faq: %v", one["draft"])
 	}
 	if st, _ := signedIn(t, s, srv, "stranger@b.co").get(fmt.Sprintf("/api/site/drafts/%d", int64(id))); st != 404 {
 		t.Fatalf("another account read the draft: %d", st)

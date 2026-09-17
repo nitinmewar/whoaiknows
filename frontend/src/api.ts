@@ -259,10 +259,16 @@ export type RewriteBody = {
   faq: { q: string; a: string }[] | null
   comparison: { columns: string[] | null; rows: string[][] | null }
   notes: string[] | null
+  // The page as the writer was shown it, stored with the draft so the app
+  // shows what the model read and not a fresh fetch.
+  page_text: string
 }
 export type Draft = {
   id: number; kind: 'rewrite' | 'outreach'; target: string; fix_key: string
   created_at: string; cost_usd: number; error: string | null; body?: RewriteBody
+  // Built in Go from the stored FAQ, on the single draft only and absent
+  // when the draft has no FAQ.
+  faq_jsonld?: string
 }
 export const requestRewrite = (url: string, fix_key = '') =>
   post<{ id: number }>('/api/site/rewrite', { url, fix_key })

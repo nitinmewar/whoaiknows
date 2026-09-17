@@ -125,6 +125,17 @@ func RewriteFix(target, artifact string, queries []string) Fix {
 	return f
 }
 
+// DraftFAQJSONLD is the FAQPage markup for a stored draft's FAQ, built by the
+// same Go builder as the run's own artifact so there is one source of it.
+// Empty when the draft carries no FAQ.
+func DraftFAQJSONLD(body []byte) string {
+	var o llm.RewriteOut
+	if json.Unmarshal(body, &o) != nil || len(o.FAQ) == 0 {
+		return ""
+	}
+	return faqJSONLD(o.FAQ)
+}
+
 // RewriteProof is what proves a draft was published: its headings and FAQ
 // questions, which verification looks for in the page text (spec/22 §3).
 func RewriteProof(body []byte) []string {
