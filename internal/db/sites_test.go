@@ -170,4 +170,26 @@ func TestSiteMarketRoundTripsEverywhereASiteIsRead(t *testing.T) {
 	if got, _ := d.SiteByUser(ctx, u.ID); got.Country != "" || got.Language != "" {
 		t.Fatalf("cleared: %+v", got)
 	}
+
+	// Migration 013's columns travel the same way: a bot audit or a GA4
+	// property that reaches the dashboard and not the scheduler is a feature
+	// that works on one page only (spec/22 §8).
+	if _, err := d.Exec(ctx, `UPDATE sites SET bot_audit = '{"requests":3}'::jsonb, bot_audit_at = now(),
+		ga4_property = 'properties/42', ga4_token = '\x0102'::bytea WHERE id = $1`, site.ID); err != nil {
+		t.Fatal(err)
+	}
+	byUser, _ := d.SiteByUser(ctx, u.ID)
+	byID, _ := d.SiteByID(ctx, site.ID)
+	sites, _ = d.ActiveSites(ctx)
+	var active Site
+	for _, s := range sites {
+		if s.ID == site.ID {
+			active = s
+		}
+	}
+	for name, got := range map[string]Site{"SiteByUser": byUser, "SiteByID": byID, "ActiveSites": active} {
+		if len(got.BotAudit) == 0 || got.BotAuditAt == nil || got.GA4Property != "properties/42" || len(got.GA4Token) != 2 {
+			t.Fatalf("%s drops the spec/22 columns: %+v", name, got)
+		}
+	}
 }

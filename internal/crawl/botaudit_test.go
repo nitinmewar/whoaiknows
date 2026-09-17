@@ -279,6 +279,29 @@ func TestBotAuditJSONFieldNames(t *testing.T) {
 	}
 }
 
+// SameSite is the gate on every URL a customer hands us for a rewrite: their
+// own pages and subdomains pass, a lookalike host and a path that merely
+// mentions them do not (spec/22 §3).
+func TestSameSiteTakesSubdomainsAndRefusesLookalikes(t *testing.T) {
+	cases := []struct {
+		url  string
+		want bool
+	}{
+		{"https://www.acme.com/pricing", true},
+		{"https://blog.acme.com/why-widgets", true},
+		{"https://acme.com/", true},
+		{"https://acme.com.evil.io/pricing", false},
+		{"https://evil.io/acme.com", false},
+		{"evil.io/acme.com", false},
+		{"ftp://acme.com/pricing", false},
+	}
+	for _, c := range cases {
+		if got := SameSite("acme.com", c.url); got != c.want {
+			t.Errorf("SameSite(acme.com, %q) = %v, want %v", c.url, got, c.want)
+		}
+	}
+}
+
 func finding(a BotAudit, key string) *Finding {
 	for i := range a.Findings {
 		if a.Findings[i].Key == key {

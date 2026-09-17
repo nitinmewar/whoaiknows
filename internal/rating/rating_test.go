@@ -603,7 +603,7 @@ func TestVerifyReadsTheSignalsAgain(t *testing.T) {
 	cr.AllowPrivate = true
 	keys := []string{"jsonld", "definition", "presence:g2.com", "robots", "comparison", "accuracy"}
 
-	got, err := Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL)
+	got, err := Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -625,11 +625,53 @@ func TestVerifyReadsTheSignalsAgain(t *testing.T) {
 	}
 
 	jsonld = true
-	got, err = Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL)
+	got, err = Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if v := got["jsonld"]; !v.Verified || v.Note != "" {
 		t.Fatalf("jsonld after the fix: %+v", v)
+	}
+}
+
+// A rewrite is not a crawl signal: it is verified by finding the draft's own
+// words on the page it was written for (spec/22 §3).
+func TestVerifyFindsARewriteOnceItIsPublished(t *testing.T) {
+	published := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pricing" && published {
+			fmt.Fprint(w, `<html><head><title>Pricing</title></head><body><h2>How Much Does Acme Widgets Cost?</h2><p>Twelve dollars a month.</p></body></html>`)
+			return
+		}
+		fmt.Fprint(w, `<html><head><title>Acme</title></head><body><p>Acme Widgets is a Berlin widget maker for teams.</p></body></html>`)
+	}))
+	defer srv.Close()
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	body, _ := json.Marshal(llm.RewriteOut{FAQ: []llm.FAQ{{Q: "How much does Acme Widgets cost?", A: "Twelve dollars a month."}}})
+	keys := []string{"rewrite:/pricing"}
+	proof := map[string][]string{"rewrite:/pricing": RewriteProof(body)}
+
+	got, err := Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL, proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got["rewrite:/pricing"]; v.Verified || v.Unverifiable || v.Note == "" {
+		t.Fatalf("before publishing: %+v", v)
+	}
+	published = true
+	if got, err = Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL, proof); err != nil {
+		t.Fatal(err)
+	}
+	if v := got["rewrite:/pricing"]; !v.Verified || v.Note != "" {
+		t.Fatalf("after publishing: %+v", v)
+	}
+	// With no draft behind the key there is nothing to look for, so the card
+	// must not claim the page was checked.
+	if got, err = Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v := got["rewrite:/pricing"]; !v.Unverifiable {
+		t.Fatalf("no draft: %+v", v)
 	}
 }
