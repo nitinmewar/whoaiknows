@@ -196,25 +196,43 @@ type Job struct {
 
 const maxAttempts = 3
 
-// ClaimJob locks one runnable job (FOR UPDATE SKIP LOCKED). Locks older than
-// 10 minutes are treated as abandoned so a crashed worker cannot strand a job.
+// LockTTL is how long a lock is honoured after the last heartbeat. A running
+// job refreshes locked_at well inside this window, so the window has to
+// outlive a missed beat, not the job: jobs run far longer than this and a
+// rolling deploy that overlaps two workers must not re-claim one mid-flight.
+// Only a dead worker's job goes stale, and it is retried this soon.
+const LockTTL = 10 * time.Minute
+
+// runnable is the job the queue will hand out: not done, due, attempts left,
+// and either unlocked or holding a lock nobody has refreshed. $1 is
+// maxAttempts, $2 the lock TTL in seconds.
+const runnable = `done_at IS NULL AND run_after <= now() AND attempts < $1
+	AND (locked_at IS NULL OR locked_at < now() - make_interval(secs => $2))`
+
+// ClaimJob locks one runnable job (FOR UPDATE SKIP LOCKED).
 func (d *DB) ClaimJob(ctx context.Context) (*Job, error) {
 	var j Job
 	err := d.QueryRow(ctx, `
 		UPDATE jobs SET locked_at = now(), attempts = attempts + 1
 		WHERE id = (
 			SELECT id FROM jobs
-			WHERE done_at IS NULL AND run_after <= now() AND attempts < $1
-			  AND (locked_at IS NULL OR locked_at < now() - interval '10 minutes')
+			WHERE `+runnable+`
 			ORDER BY run_after
 			FOR UPDATE SKIP LOCKED
 			LIMIT 1
 		)
-		RETURNING id, kind, payload, attempts`, maxAttempts).Scan(&j.ID, &j.Kind, &j.Payload, &j.Attempts)
+		RETURNING id, kind, payload, attempts`, maxAttempts, LockTTL.Seconds()).Scan(&j.ID, &j.Kind, &j.Payload, &j.Attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return &j, err
+}
+
+// TouchJob refreshes a running job's lock. The worker calls it on a timer
+// while the job runs; a failure is a log line, not a failed job.
+func (d *DB) TouchJob(ctx context.Context, id int64) error {
+	_, err := d.Exec(ctx, "UPDATE jobs SET locked_at = now() WHERE id = $1 AND done_at IS NULL", id)
+	return err
 }
 
 // FinishJob marks success, or schedules a retry one minute later. After the

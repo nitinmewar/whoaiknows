@@ -90,7 +90,35 @@ func worker(ctx context.Context, d *db.DB, deps rating.Deps, mailer *mail.Mailer
 	}
 }
 
+// heartbeat is how often a running job refreshes its lock; tests lower it.
+// Several beats have to fit inside db.LockTTL with room to miss one.
+var heartbeat = time.Minute
+
+// keepLocked refreshes the job's lock until the returned stop is called. A
+// tracked run takes far longer than db.LockTTL, and a rolling deploy runs the
+// old and the new container at once: without this the new worker claims the
+// job the old one is still running and the engines are paid for twice.
+func keepLocked(ctx context.Context, d *db.DB, id int64) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		t := time.NewTicker(heartbeat)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := d.TouchJob(ctx, id); err != nil {
+					log.Printf("job %d: keep lock: %v", id, err)
+				}
+			}
+		}
+	}()
+	return cancel
+}
+
 func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer *mail.Mailer, baseURL string) {
+	defer keepLocked(ctx, d, job.ID)()
 	// The job kind is a value already stored in the jobs table; runs became
 	// daily without a migration to rename it.
 	if job.Kind == "weekly_run" {
