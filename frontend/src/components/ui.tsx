@@ -1,13 +1,56 @@
-import type { ReactNode } from 'react'
-import { Box, Paper, Stack, Typography } from '@mui/material'
+import { useState, type ReactNode } from 'react'
+import { Box, Button, Link, Paper, Stack, Typography } from '@mui/material'
+import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded'
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
 import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRounded'
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded'
 import NorthEastRoundedIcon from '@mui/icons-material/NorthEastRounded'
 import { seriesColor, useTokens, type Tone } from '../theme'
+import { pagePath, safeURL } from '../api'
 
 export const tabular = { fontVariantNumeric: 'tabular-nums' } as const
+
+// How long ago, in the coarsest unit that still reads: nothing here is worth a
+// second's precision.
+export const ago = (s: string | null | undefined) => {
+  if (!s) return ''
+  const m = Math.round((Date.now() - new Date(s).getTime()) / 60000)
+  return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`
+}
+
+// The one way anything paste-ready leaves the app: the clipboard, never a
+// download and never a push to the customer's site.
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [ok, setOk] = useState(false)
+  return (
+    <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={() => {
+      navigator.clipboard.writeText(text).then(() => {
+        setOk(true)
+        setTimeout(() => setOk(false), 1500)
+      })
+    }}>
+      {ok ? 'Copied' : label}
+    </Button>
+  )
+}
+
+// The host is what a customer recognises, the path is where the work happens.
+// A cited URL comes out of an engine answer, so it is only ever linked when it
+// is a well-formed http(s) URL, and never followed.
+export function PageLink({ url, host }: { url: string; host: string }) {
+  const href = safeURL(url)
+  const path = pagePath(url)
+  const inner = (
+    <>
+      <Box component="span" sx={{ fontWeight: 600 }}>{host}</Box>
+      {path !== 'home page' && <Box component="span" sx={{ color: 'text.secondary' }}>{path}</Box>}
+    </>
+  )
+  return href
+    ? <Link href={href} target="_blank" rel="noopener noreferrer nofollow" sx={{ minWidth: 0, wordBreak: 'break-all' }}>{inner}</Link>
+    : <Typography component="span" sx={{ minWidth: 0, wordBreak: 'break-all' }}>{inner}</Typography>
+}
 
 export function Card({ children, sx, ...rest }: React.ComponentProps<typeof Paper>) {
   return <Paper {...rest} sx={{ p: 2, minWidth: 0, ...sx }}>{children}</Paper>

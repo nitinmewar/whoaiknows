@@ -73,6 +73,8 @@ func router(t *testing.T) *httptest.Server {
 			for i := 0; i < n; i++ {
 				if strings.Contains(body.Messages[1].Content, "Nobody else") {
 					js = append(js, `{"brands":["Widgetron"],"sentiment":"neutral","accuracy":"ok"}`)
+				} else if strings.Contains(body.Messages[1].Content, "Acme Widgets first") {
+					js = append(js, `{"brands":["Acme Widgets","Widgetron"],"sentiment":"positive","accuracy":"ok"}`)
 				} else {
 					js = append(js, `{"brands":["Widgetron","Acme Widgets","Gizmo"],"sentiment":"positive","accuracy":"partial"}`)
 				}
@@ -206,6 +208,21 @@ func TestRunWithFixedQueriesAndCompetitors(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Fixes that target the customer's own questions come before the rest,
+	// and the ids are sequential after the ranking (spec/21 §3).
+	seenOther := false
+	for i, f := range r.Fixes {
+		rel := false
+		for _, q := range f.Queries {
+			for _, k := range fixed {
+				rel = rel || q == k
+			}
+		}
+		if f.ID != i+1 || rel && seenOther {
+			t.Fatalf("fixes not ranked by relevance: %+v", r.Fixes)
+		}
+		seenOther = seenOther || !rel
 	}
 	if len(r.Queries) != 3 || r.Queries[0] != fixed[0] || r.Queries[2] != fixed[2] {
 		t.Fatalf("tracked queries must be used verbatim: %v", r.Queries)
@@ -446,6 +463,44 @@ func (memory) Ask(_ context.Context, q string, _ engine.Market) (engine.Answer, 
 	return engine.Answer{Engine: "memory", Query: q, Text: "Acme Widgets, as I recall.", RanAt: time.Now()}, nil
 }
 
+// leader names us ahead of a rival.
+type leader struct{}
+
+func (leader) Name() string { return "leader" }
+func (leader) Ask(_ context.Context, q string, _ engine.Market) (engine.Answer, error) {
+	return engine.Answer{Engine: "leader", Query: q, Text: "Acme Widgets first, then Widgetron.", RanAt: time.Now(), Searched: true}, nil
+}
+
+// Recommended is named first (spec/21 §2): named behind a rival is not,
+// and cited under a rival's recommendation is not.
+func TestRunTellsRecommendedFromNamed(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{leader{}, memory{}, citing{host: "acmewidgets.com"}}}
+
+	r, err := Run(context.Background(), deps, "acmewidgets.com", Options{
+		BaseURL: s.URL, Queries: 2, Pages: 5, Fixed: []string{"one", "two"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]bool{"leader": {true, true}, "memory": {true, false}, "citer": {false, false}} // named, recommended
+	for _, res := range r.Results {
+		if w := want[res.Engine]; res.Named != w[0] || res.Recommended != w[1] {
+			t.Fatalf("%s: named=%v recommended=%v, want %v", res.Engine, res.Named, res.Recommended, w)
+		}
+	}
+	if r.Overall.Named != 4 || r.Overall.Recommended != 2 || r.Overall.Mentioned != 6 {
+		t.Fatalf("breakdown: %+v", r.Overall)
+	}
+}
+
 func TestRunCountsWhichAnswersSearchedTheWeb(t *testing.T) {
 	s := site()
 	defer s.Close()
@@ -554,5 +609,99 @@ func TestCrawlSiteExplainsASiteThatDoesNotAnswer(t *testing.T) {
 	}
 	if l := logs.String(); !strings.Contains(l, "https://"+domain) || !strings.Contains(l, "http://"+domain) {
 		t.Fatalf("log = %q, want both attempts", l)
+	}
+}
+
+// Verification is a re-crawl that asks whether the signal behind a fix is
+// now true (spec/21 §4.1). Fixes derived from answers cannot be verified
+// from the site and say so.
+func TestVerifyReadsTheSignalsAgain(t *testing.T) {
+	jsonld := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		head := ""
+		if jsonld {
+			head = `<script type="application/ld+json">{"@type":"Organization","name":"Acme Widgets"}</script>`
+		}
+		fmt.Fprintf(w, `<html><head><title>Acme</title>%s</head><body><p>Acme Widgets is a Berlin widget maker for teams.</p></body></html>`, head)
+	}))
+	defer srv.Close()
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	keys := []string{"jsonld", "definition", "presence:g2.com", "robots", "comparison", "accuracy"}
+
+	got, err := Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got["jsonld"]; v.Verified || v.Unverifiable || !strings.Contains(v.Note, "no Organization JSON-LD") {
+		t.Fatalf("jsonld before the fix: %+v", v)
+	}
+	if v := got["definition"]; !v.Verified {
+		t.Fatalf("the homepage opens with a definition: %+v", v)
+	}
+	if v := got["robots"]; !v.Verified {
+		t.Fatalf("no robots.txt blocks nobody: %+v", v)
+	}
+	// These three are the set the fix card names as unverifiable; the card
+	// hardcodes them, so a key that changes sides here must change there too.
+	for _, k := range []string{"presence:g2.com", "comparison", "accuracy"} {
+		if v := got[k]; !v.Unverifiable || v.Verified {
+			t.Fatalf("%s is not something the site can answer for: %+v", k, v)
+		}
+	}
+
+	jsonld = true
+	got, err = Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got["jsonld"]; !v.Verified || v.Note != "" {
+		t.Fatalf("jsonld after the fix: %+v", v)
+	}
+}
+
+// A rewrite is not a crawl signal: it is verified by finding the draft's own
+// words on the page it was written for (spec/22 §3).
+func TestVerifyFindsARewriteOnceItIsPublished(t *testing.T) {
+	published := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pricing" && published {
+			fmt.Fprint(w, `<html><head><title>Pricing</title></head><body><h2>How Much Does Acme Widgets Cost?</h2><p>Twelve dollars a month.</p></body></html>`)
+			return
+		}
+		fmt.Fprint(w, `<html><head><title>Acme</title></head><body><p>Acme Widgets is a Berlin widget maker for teams.</p></body></html>`)
+	}))
+	defer srv.Close()
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	body, _ := json.Marshal(llm.RewriteOut{FAQ: []llm.FAQ{{Q: "How much does Acme Widgets cost?", A: "Twelve dollars a month."}}})
+	keys := []string{"rewrite:/pricing"}
+	proof := map[string][]string{"rewrite:/pricing": RewriteProof(body)}
+
+	got, err := Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL, proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got["rewrite:/pricing"]; v.Verified || v.Unverifiable || v.Note == "" {
+		t.Fatalf("before publishing: %+v", v)
+	}
+	published = true
+	if got, err = Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL, proof); err != nil {
+		t.Fatal(err)
+	}
+	if v := got["rewrite:/pricing"]; !v.Verified || v.Note != "" {
+		t.Fatalf("after publishing: %+v", v)
+	}
+	// With no draft behind the key there is nothing to look for, so the card
+	// must not claim the page was checked.
+	if got, err = Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL, nil); err != nil {
+		t.Fatal(err)
+	}
+	if v := got["rewrite:/pricing"]; !v.Unverifiable {
+		t.Fatalf("no draft: %+v", v)
 	}
 }

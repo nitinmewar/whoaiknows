@@ -4,6 +4,12 @@ export type Breakdown = {
   // Beside the score, not inside it: answers that cited our own domain.
   // Missing on ratings stored before spec 15.
   Cited?: number; CitationRate?: number
+  // The share of everything the engines cited that is not ours: the size of
+  // the opportunity list. Missing on ratings stored before spec 22.
+  ExternalShare?: number
+  // Named counts answers whose text names us; Recommended the ones that name
+  // us first. Missing on ratings stored before spec 21.
+  Named?: number; Recommended?: number; RecommendedRate?: number
   // Answers that read the web; the rest came from the model's memory.
   Searched?: number
 }
@@ -12,6 +18,7 @@ export type Result = {
   Engine: string; Query: string; Missing: boolean; Mentioned: boolean; Position: number
   // Mentioned is Named or Cited. Both absent on ratings stored before spec 15.
   Named?: boolean; Cited?: boolean; Searched?: boolean
+  Recommended?: boolean // named first; missing before spec 21
   Sentiment: string; Accuracy: string; Brands: string[] | null; Claims?: Claim[] | null
 }
 export type EngineScore = { Engine: string } & Breakdown
@@ -19,6 +26,8 @@ export type Answer = { engine: string; query: string; text: string; cited_urls: 
 export type Fix = {
   ID: number; Key: string; Category: string; Title: string; Detail: string
   Queries: string[] | null; Sources: string[] | null; Displaces: string; EstGain: number; Artifact: string
+  Effort?: 'S' | 'M' | 'L' // missing on ratings stored before spec 21
+  Bucket?: Bucket // missing on ratings stored before spec 22
 }
 export type Diagnosis = { Query: string; Named: number; Attempted: number; Winners: string[] | null; Hosts: string[] | null; Pages?: string[] | null; Why: string }
 // A cited page a tracked run read (spec 16): what an engine saw there,
@@ -52,6 +61,18 @@ export type Rival = {
 
 export type Source = { Host: string; Count: number; Own: boolean; Type: string; URLs: string[] | null; Action: string }
 
+// An external page the engines cite when they recommend a rival and not us:
+// somewhere a mention can be earned (spec/22 4.1). Go field names, no json
+// tags on rating.Opportunity; the status fields are promoted from
+// db.Opportunity and are absent on the public rating, which shows no controls.
+export type OppKind = 'community' | 'video' | 'review' | 'listicle' | 'other'
+export type OppStatus = 'new' | 'contacted' | 'won' | 'skip'
+export type Opportunity = {
+  URL: string; Host: string; Kind: OppKind
+  Answers: number; Queries: string[] | null; Competitors: string[] | null; Engines: string[] | null
+  Status?: OppStatus; WonRunID?: number | null; UpdatedAt?: string
+}
+
 // Engine answers are untrusted, so a cited link is only ever rendered when it
 // is a well-formed http(s) URL.
 export function safeURL(raw: string): string | null {
@@ -68,6 +89,24 @@ export const pagePath = (raw: string) => {
   const { pathname, search } = new URL(u)
   return pathname === '/' && !search ? 'home page' : (pathname + search).slice(0, 60)
 }
+// The host as Go writes it (rating.Host): lowercased, without the www.
+export const pageHost = (raw: string) => {
+  const u = safeURL(raw)
+  return u ? new URL(u).hostname.replace(/^www\./, '') : raw
+}
+
+// What each AI crawler got when we visited the site as it (spec/22 §5).
+// crawl.BotAudit in Go, lowercase json tags.
+export type BotResult = { bot: string; url: string; allowed: boolean; status: number; bytes: number; ms: number; err?: string }
+export type BotFinding = { key: string; evidence: string[]; artifact?: string }
+export type BotAudit = {
+  at: string
+  urls: string[]
+  sitemap?: string
+  results: BotResult[] // one row per URL per bot, plus one as 'control': our own crawler
+  findings: BotFinding[]
+  requests: number
+}
 
 export type Rating = {
   Domain: string
@@ -78,6 +117,7 @@ export type Rating = {
   PerEngine: EngineScore[]
   Competitors: { Name: string; Mentions: number }[] | null
   Sources: Source[] | null
+  Opportunities?: Opportunity[] | null // runs made after spec 22
   Headline: string
   Diagnoses: Diagnosis[] | null
   Fixes: Fix[] | null
@@ -86,6 +126,7 @@ export type Rating = {
   ShareOfVoice: SOVRow[] | null
   Rivals: Rival[] | null
   Pages?: PageNote[] | null // tracked runs made after spec 16
+  BotAudit?: BotAudit | null // claimed sites only; never on a free rating
   Signals: Signals
   Detail: SignalDetail
   BlockedAIBots: string[] | null
@@ -109,6 +150,9 @@ export type Progress = {
 }
 export type RatingRow = {
   slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress
+  // How many pages to earn a mention on the run found; the public page shows
+  // the first three of them.
+  opportunities_total?: number
 }
 
 export class ApiError extends Error {
@@ -234,11 +278,66 @@ export type Latest = RatingRow & { kind: RunKind; id?: number }
 // A fix the customer marked done: how its prompts stood then, and now. The
 // baseline is measured on the server, so the proof is not the browser's word.
 export type FixState = { queries?: string[]; named: number; score: number; mentioned: number; attempted: number; at: string }
-export type FixDone = { key: string; marked_at: string; baseline: FixState; now?: FixState }
-export const getFixesDone = () => call<{ fixes: FixDone[] }>('/api/site/fixes')
-export const markFixDone = (key: string) => post<{ fixes: FixDone[] }>('/api/site/fixes/done', { key })
+export type FixDone = {
+  key: string; marked_at: string; baseline: FixState; now?: FixState
+  // Verification by re-crawl (spec 21): the first date the change was seen
+  // live, else what is still missing; both absent until the worker has looked.
+  verified_at?: string | null; verify_note?: string
+}
+// candidates are the fixes the drafts created (spec/22 §3), beside the ones
+// the run found; they leave the list when the customer marks them done.
+export type Fixes = { fixes: FixDone[]; candidates: Fix[] }
+export const getFixesDone = () => call<Fixes>('/api/site/fixes')
+export const markFixDone = (key: string) => post<Fixes>('/api/site/fixes/done', { key })
 export const unmarkFix = (key: string) =>
-  call<{ fixes: FixDone[] }>(`/api/site/fixes/done/${encodeURIComponent(key)}`, { method: 'DELETE' })
+  call<Fixes>(`/api/site/fixes/done/${encodeURIComponent(key)}`, { method: 'DELETE' })
+
+// The last visit we made as each AI crawler, and a request for another one.
+// Once a day per site; a second ask inside the day is a 429.
+export const getAudit = () => call<{ bot_audit: BotAudit | null; bot_audit_at: string | null }>('/api/site/audit')
+export const runAudit = () => post<{ queued: boolean }>('/api/site/audit')
+
+// A draft is copy written for one of the customer's own pages (spec/22 §3).
+// These keys are lowercase: the handler builds the row, it is not a Go struct.
+// body is absent until the job finishes, and stays absent when it failed.
+export type RewriteBody = {
+  passages: { question: string; heading: string; text: string }[] | null
+  faq: { q: string; a: string }[] | null
+  comparison: { columns: string[] | null; rows: string[][] | null }
+  notes: string[] | null
+  // The page as the writer was shown it, stored with the draft so the app
+  // shows what the model read and not a fresh fetch.
+  page_text: string
+}
+// kind says which body the draft carries: a rewrite holds blocks for one of
+// the customer's own pages, an outreach draft one message for a page they do
+// not own, so the two are one union the app narrows on kind.
+type DraftOf<K, B> = {
+  id: number; kind: K; target: string; fix_key: string
+  created_at: string; cost_usd: number; error: string | null; body?: B
+  // Built in Go from the stored FAQ, on the single draft only and absent
+  // when the draft has no FAQ.
+  faq_jsonld?: string
+}
+export type Draft = DraftOf<'rewrite', RewriteBody> | DraftOf<'outreach', OutreachBody>
+export const requestRewrite = (url: string, fix_key = '') =>
+  post<{ id: number }>('/api/site/rewrite', { url, fix_key })
+export const getDrafts = () => call<{ drafts: Draft[] }>('/api/site/drafts')
+export const getDraft = (id: number) => call<{ draft: Draft }>(`/api/site/drafts/${id}`)
+
+// The merged list: what this run counted plus the status that survives runs.
+// A PUT sends the whole answer back, so the list is never patched in place.
+type OppList = { opportunities: Opportunity[] }
+export const getOpportunities = () => call<OppList>('/api/site/opportunities')
+export const setOpportunityStatus = (url: string, status: 'new' | 'contacted' | 'skip') =>
+  put<OppList>('/api/site/opportunities', { url, status })
+// Asks for a draft of the approach to one page; the draft opens at /app/drafts/{id}.
+export const requestOutreach = (url: string) => post<{ id: number }>('/api/site/outreach', { url })
+
+// An outreach draft is one message for one external page the engines already
+// cite (spec/22 §4.3): body is the message, notes what could not be written
+// into it. A review site's checklist is on the draft as soon as it is made.
+export type OutreachBody = { body: string; notes: string[] | null }
 export const getLatest = () => call<Latest>('/api/site/latest')
 export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/api/site/runs/${id}/full`)
 
@@ -270,6 +369,42 @@ export const engineLabel: Record<string, string> = {
   grok: 'Grok',
 }
 export const engineShort: Record<string, string> = { ...engineLabel, aio: 'AI Overviews' }
+
+// The four things a customer can do about a fix, cheapest to own first
+// (spec/22 §2). Go sets Fix.Bucket; the app only groups and names them.
+export type Bucket = 'technical' | 'refresh' | 'create' | 'earn'
+export const buckets: Bucket[] = ['technical', 'refresh', 'create', 'earn']
+export const bucketLabel: Record<Bucket, string> = {
+  technical: 'Fix something technical', refresh: 'Refresh a page', create: 'Create a page', earn: 'Earn a mention',
+}
+
+export const kindLabel: Record<string, string> = {
+  community: 'Community', video: 'Video', review: 'Review site', listicle: 'Listicle', other: 'Other',
+}
+
+// The count is the reason a page is on the list, so it is the only thing the
+// row says about why (spec/22 4.1); nothing here is estimated.
+export const citedIn = (answers: number, queries?: number) =>
+  `cited in ${answers} ${answers === 1 ? 'answer' : 'answers'}` +
+  (queries ? ` across ${queries} ${queries === 1 ? 'question' : 'questions'}` : '')
+
+// Overall.ExternalShare counted in Go; the page only rounds it. A run that
+// cited nothing has no share to state, and says nothing.
+export const externalShareLine = (share: number | undefined, anyCitations: boolean) =>
+  share == null || !anyCitations ? null
+    : `${Math.round(share * 100)}% of the pages engines cite on your questions are not yours.`
+
+// What the customer may do next about a page. "won" offers nothing: Go counts
+// it from the runs and a click can never claim it (spec/22 4.2).
+export const oppActions = (status: OppStatus | undefined): { label: string; to: 'new' | 'contacted' | 'skip' }[] => {
+  switch (status) {
+    case 'won': return []
+    case 'skip': return [{ label: 'Un-skip', to: 'new' }]
+    case 'contacted': return [{ label: 'Skip', to: 'skip' }]
+    default: return [{ label: 'Mark contacted', to: 'contacted' }, { label: 'Skip', to: 'skip' }]
+  }
+}
+export const oppStatusLabel: Record<string, string> = { contacted: 'Contacted', skip: 'Skipped', won: 'Now cites you' }
 
 export const categoryLabel: Record<string, string> = {
   technical: 'Technical signal', entity: 'Entity clarity', content: 'Missing content', presence: 'Third-party presence', accuracy: 'Accuracy',

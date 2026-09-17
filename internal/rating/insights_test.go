@@ -1,6 +1,7 @@
 package rating
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -446,5 +447,77 @@ func TestRivalSourcesComeFromTheAnswersThatSkipUs(t *testing.T) {
 	// The rival's own site stays: that the engines read it is the evidence.
 	if s := w.Sources[len(w.Sources)-1]; s.Host != "widgetron.com" && s.Host != "reddit.com" {
 		t.Fatalf("unexpected host: %+v", s)
+	}
+}
+
+// Effort and bucket are one lookup by fix key in Go (spec/21 §3, spec/22 §2).
+// A key missing from it cannot ship: it would reach the customer as a guess,
+// and with no bucket it would fall out of the Fixes page's four sections.
+func TestEveryFixKeyHasAnEffortAndABucket(t *testing.T) {
+	r, m := fixture()
+	for _, f := range fixCandidates(r, m) {
+		k, ok := kindOf(f.Key)
+		if !ok || f.Effort != k.Effort || f.Bucket != k.Bucket {
+			t.Fatalf("fix %q has no table entry (got %q/%q, ok=%v)", f.Key, f.Effort, f.Bucket, ok)
+		}
+	}
+	if k, ok := kindOf("made-up"); ok || k.Effort != "M" || k.Bucket != "" {
+		t.Fatalf("unknown key must fall back to M, no bucket, and say so: %+v %v", k, ok)
+	}
+	// Keys with a target match on the part before the colon, including the
+	// ones only later PRs produce: the table knows them now so they cannot
+	// ship bucketless.
+	for key, want := range map[string]fixKind{
+		"presence:g2.com":    {"L", "earn"},
+		"rewrite:/pricing":   {"M", "refresh"},
+		"bot_blocked:GPTBot": {"S", "technical"},
+		"broken:3":           {"S", "technical"},
+		"comparison":         {"L", "create"},
+		"entity_page":        {"M", "create"},
+	} {
+		if k, ok := kindOf(key); !ok || k != want {
+			t.Fatalf("%s: got %+v %v, want %+v", key, k, ok, want)
+		}
+	}
+}
+
+// Rank: the customer's own questions first, then evidence we can show, then
+// the smallest job, and only then the modelled gain (spec/19 §2 Q3).
+func TestRankFixesPutsRelevanceBeforeGain(t *testing.T) {
+	fixes := []Fix{
+		{Key: "presence:g2.com", Queries: []string{"generated"}, EstGain: 9, Effort: "L"},
+		{Key: "faq", Queries: []string{"kept one"}, EstGain: 2, Effort: "M"},
+		{Key: "jsonld", EstGain: 3, Effort: "S"},
+		{Key: "comparison", Queries: []string{"kept two"}, EstGain: 7, Effort: "L"},
+	}
+	diags := []Diagnosis{{Query: "kept two", Pages: []string{"https://rival.example/vs"}}}
+	got := rankFixes(fixes, []string{"kept one", "kept two"}, diags)
+	var keys []string
+	for i, f := range got {
+		keys = append(keys, f.Key)
+		if f.ID != i+1 {
+			t.Fatalf("ids renumbered after rank: %+v", got)
+		}
+	}
+	// comparison: relevant with a read page. faq: relevant, no page. Then the
+	// two irrelevant ones by effort, S before L, whatever the gain.
+	if want := "comparison faq jsonld presence:g2.com"; strings.Join(keys, " ") != want {
+		t.Fatalf("order %v, want %s", keys, want)
+	}
+	// No customer list (a free rating): gain order stands.
+	got = rankFixes(fixes, nil, nil)
+	if got[0].Key != "presence:g2.com" || got[1].Key != "comparison" {
+		t.Fatalf("without a list the gain order stands: %+v", got)
+	}
+}
+
+// The writer model gets neither effort nor rank: it writes copy for
+// Go-built candidates and cannot reorder them.
+func TestWriterNeverSeesEffort(t *testing.T) {
+	r, m := fixture()
+	r.Fixes = fixCandidates(r, m)
+	b, _ := json.Marshal(analysisInput(r, m).FixCandidates)
+	if s := strings.ToLower(string(b)); strings.Contains(s, "effort") || strings.Contains(s, "rank") {
+		t.Fatalf("writer input carries effort or rank: %s", b)
 	}
 }

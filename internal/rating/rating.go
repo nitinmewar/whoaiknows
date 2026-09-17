@@ -55,6 +55,10 @@ type Options struct {
 	// KnownPages are notes from the previous runs; a page read recently is
 	// reused with fresh counts and not fetched again.
 	KnownPages []PageNote
+	// BotAudit is what each AI crawler got when the worker visited the site
+	// just before this run (spec/22 §5). Tracked runs only: we fetch under a
+	// crawler's name on a claimed site, never on a free rating.
+	BotAudit *crawl.BotAudit
 }
 
 // BudgetHit reports whether the run stopped asking engines at its cost cap.
@@ -72,6 +76,7 @@ type Result struct {
 	Missing       bool
 	Mentioned     bool // Named or Cited: what the score counts
 	Named         bool // an alias appears in the answer text
+	Recommended   bool // named first: no other brand before us (spec/21)
 	Cited         bool // our own host appears in the cited sources
 	Searched      bool // the engine read the web; false means a memory answer
 	Position      int
@@ -79,6 +84,9 @@ type Result struct {
 	Accuracy      string
 	Brands        []string
 	Claims        []llm.Claim // wrong statements about us, from the judge
+	// Citations is how many sources this answer cited and OwnCitations how many
+	// of those are ours: the two halves of Overall.ExternalShare.
+	Citations, OwnCitations int
 }
 
 type EngineScore struct {
@@ -149,7 +157,13 @@ type Rating struct {
 	Claims       []ClaimRow
 	ShareOfVoice []SOVRow
 	Rivals       []Rival
-	Pages        []PageNote // the cited pages this run read; nil on the free rating
+	// Opportunities are the external pages cited beside a rival and not us
+	// (spec/22 §4.1); the free rating shows the first three.
+	Opportunities []Opportunity
+	Pages         []PageNote // the cited pages this run read; nil on the free rating
+	// BotAudit is what each AI crawler got the moment this run started; nil
+	// on the free rating, which is never visited under a crawler's name.
+	BotAudit *crawl.BotAudit
 	// Models is engine to model slug for this run, so a trend can mark the
 	// run where one changed. Only engines that answered are listed.
 	Models        map[string]string
@@ -168,7 +182,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	if o.Pages == 0 {
 		o.Pages = 11
 	}
-	r := &Rating{Domain: domain}
+	r := &Rating{Domain: domain, BotAudit: o.BotAudit}
 	prog := Progress{Stage: "crawl"}
 	report := func() {
 		if o.OnProgress != nil {
@@ -268,8 +282,15 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		}
 		res.Named, res.Cited = m.Named(a.Text), m.Cited(a.CitedURLs)
 		res.Mentioned = res.Named || res.Cited
+		res.Citations = len(a.CitedURLs)
+		for _, u := range a.CitedURLs {
+			if m.Cited([]string{u}) {
+				res.OwnCitations++
+			}
+		}
 		if res.Mentioned {
 			res.Position = m.Position(res.Brands)
+			res.Recommended = res.Named && res.Position == 1
 			if res.Accuracy == "" {
 				res.Accuracy = "ok"
 			}
@@ -301,6 +322,12 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		r.Pages = pageNotes(r, cands, got, o.KnownPages, m)
 		linkPages(r)
 	}
+	// After the pages, because a read page's title is what tells a ranked list
+	// from an ordinary page when the path says nothing (spec/22 §4.1).
+	r.Opportunities = opportunities(r, m)
+	// Ranked once the diagnoses know which pages were read, and before the
+	// writer sees the candidates, so its copy lands on the ranked ids.
+	r.Fixes = rankFixes(r.Fixes, o.Fixed, r.Diagnoses)
 	prog.Stage = "analyze"
 	report()
 
@@ -469,7 +496,7 @@ func toScore(rs []Result, eng string) []score.Result {
 	var out []score.Result
 	for _, r := range rs {
 		if eng == "" || r.Engine == eng {
-			out = append(out, score.Result{Missing: r.Missing, Mentioned: r.Mentioned, Cited: r.Cited, Searched: r.Searched, Position: r.Position, Accuracy: r.Accuracy})
+			out = append(out, score.Result{Missing: r.Missing, Mentioned: r.Mentioned, Named: r.Named, Recommended: r.Recommended, Cited: r.Cited, Searched: r.Searched, Position: r.Position, Accuracy: r.Accuracy, Citations: r.Citations, OwnCitations: r.OwnCitations})
 		}
 	}
 	return out

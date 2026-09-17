@@ -19,19 +19,46 @@ type Site struct {
 	// empty for US English. See spec/14.
 	Country  string
 	Language string
+	// What the crawlers saw last time we visited as each of them (spec/22 §5),
+	// and the customer's GA4 connection (§6.2). GA4Token is a refresh token
+	// encrypted at rest: it is never logged and never leaves the server.
+	BotAudit    []byte
+	BotAuditAt  *time.Time
+	GA4Property string
+	GA4Token    []byte
 }
 
 // siteCols and scanSite are shared by every site read, so a column added here
 // cannot reach one caller and not another.
-const siteCols = `s.id, s.user_id, s.domain, COALESCE(f.slug, ''), s.country, s.language`
+const siteCols = `s.id, s.user_id, s.domain, COALESCE(f.slug, ''), s.country, s.language,
+	s.bot_audit, s.bot_audit_at, s.ga4_property, s.ga4_token`
 
 func scanSite(row pgx.Row) (Site, error) {
 	var s Site
-	err := row.Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug, &s.Country, &s.Language)
+	err := row.Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug, &s.Country, &s.Language,
+		&s.BotAudit, &s.BotAuditAt, &s.GA4Property, &s.GA4Token)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
 	return s, err
+}
+
+// SetBotAudit stores what the AI crawlers got on the site itself, so the
+// newest audit is one read wherever the site is (spec/22 §5). The date is the
+// server's, never the caller's: it is what the daily limit is measured from.
+func (d *DB) SetBotAudit(ctx context.Context, siteID int64, audit []byte) error {
+	_, err := d.Exec(ctx, `UPDATE sites SET bot_audit = $2, bot_audit_at = now() WHERE id = $1`, siteID, audit)
+	return err
+}
+
+// EnqueueAudit queues one bot audit for a site, unless one is already
+// waiting. It is a job, never a run: an audit measures the site, not a week.
+func (d *DB) EnqueueAudit(ctx context.Context, siteID int64) error {
+	_, err := d.Exec(ctx, `INSERT INTO jobs (kind, payload)
+		SELECT 'audit', jsonb_build_object('site_id', $1::bigint)
+		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'audit' AND done_at IS NULL
+			AND payload->>'site_id' = $1::text)`, siteID)
+	return err
 }
 
 // SetMarket stores the country and language tracked runs ask in. Empty means
@@ -322,10 +349,53 @@ func (d *DB) SetCompetitors(ctx context.Context, siteID int64, names []string) e
 }
 
 // FixDone is a fix the customer marked done, with the numbers at that moment.
+// VerifiedAt is the first re-crawl that found the change live; until then
+// VerifyNote says what is still missing, or is empty before the first check.
 type FixDone struct {
-	Key      string
-	MarkedAt time.Time
-	Baseline []byte
+	Key        string
+	MarkedAt   time.Time
+	Baseline   []byte
+	VerifiedAt *time.Time
+	VerifyNote string
+}
+
+// SetFixVerified records a verification pass. The first date a fix was seen
+// live stands; a later miss cannot unverify it, only refresh the note.
+func (d *DB) SetFixVerified(ctx context.Context, siteID int64, key string, verified bool, note string) error {
+	_, err := d.Exec(ctx, `UPDATE fixes_done SET
+		verified_at = CASE WHEN $3 THEN COALESCE(verified_at, now()) ELSE verified_at END,
+		verify_note = CASE WHEN $3 THEN '' ELSE $4 END
+		WHERE site_id = $1 AND fix_key = $2`, siteID, key, verified, note)
+	return err
+}
+
+// EnqueueVerify queues a re-crawl for one fix, unless one is already waiting
+// for the same site and fix. It is a job, never a run.
+func (d *DB) EnqueueVerify(ctx context.Context, siteID int64, key string) error {
+	_, err := d.Exec(ctx, `INSERT INTO jobs (kind, payload)
+		SELECT 'verify', jsonb_build_object('site_id', $1::bigint, 'fix_key', $2::text)
+		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'verify' AND done_at IS NULL
+			AND payload->>'site_id' = $1::text AND payload->>'fix_key' = $2)`, siteID, key)
+	return err
+}
+
+// UnverifiedFixes are the keys marked done and not yet seen live, for the
+// weekly run to check again.
+func (d *DB) UnverifiedFixes(ctx context.Context, siteID int64) ([]string, error) {
+	rows, err := d.Query(ctx, `SELECT fix_key FROM fixes_done WHERE site_id = $1 AND verified_at IS NULL ORDER BY marked_at`, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
 }
 
 // MarkFixDone records the fix and the baseline it is measured against. Marking
@@ -343,7 +413,7 @@ func (d *DB) UnmarkFix(ctx context.Context, siteID int64, key string) error {
 }
 
 func (d *DB) FixesDone(ctx context.Context, siteID int64) ([]FixDone, error) {
-	rows, err := d.Query(ctx, `SELECT fix_key, marked_at, baseline FROM fixes_done WHERE site_id = $1 ORDER BY marked_at`, siteID)
+	rows, err := d.Query(ctx, `SELECT fix_key, marked_at, baseline, verified_at, verify_note FROM fixes_done WHERE site_id = $1 ORDER BY marked_at`, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -351,7 +421,7 @@ func (d *DB) FixesDone(ctx context.Context, siteID int64) ([]FixDone, error) {
 	out := []FixDone{}
 	for rows.Next() {
 		var f FixDone
-		if err := rows.Scan(&f.Key, &f.MarkedAt, &f.Baseline); err != nil {
+		if err := rows.Scan(&f.Key, &f.MarkedAt, &f.Baseline, &f.VerifiedAt, &f.VerifyNote); err != nil {
 			return nil, err
 		}
 		out = append(out, f)

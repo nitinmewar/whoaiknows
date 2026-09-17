@@ -29,6 +29,99 @@ type Fix struct {
 	Displaces string   // competitor holding the slot
 	EstGain   int      // points, from recomputing the score with the fix applied
 	Artifact  string   // artifact kind that implements it, if any
+	Effort    string   // S|M|L, a lookup by key in Go, never a model's guess
+	Bucket    string   // earn|create|refresh|technical, the same lookup
+}
+
+// fixKind is what Go knows about a fix key before any model sees it: how big
+// the job is (S a file or a sentence, M a page to write, L a project or
+// someone else's site) and which of the four things a customer can do about
+// it the fix is (spec/21 §3, spec/22 §2).
+type fixKind struct{ Effort, Bucket string }
+
+// fixKinds is keyed by the part of a fix key before the colon, so the keys
+// carrying a target (presence:g2.com, bot_blocked:GPTBot) share one entry.
+// Keys no run produces yet are here so the PRs that add them cannot ship
+// without a size and a bucket.
+var fixKinds = map[string]fixKind{
+	"robots":          {"S", "technical"},
+	"jsonld":          {"S", "technical"},
+	"bot_blocked":     {"S", "technical"},
+	"broken":          {"S", "technical"},
+	"sitemap":         {"S", "technical"},
+	"server_rendered": {"L", "technical"},
+	"definition":      {"S", "refresh"},
+	"structure":       {"M", "refresh"},
+	"faq":             {"M", "refresh"},
+	"accuracy":        {"M", "refresh"},
+	"rewrite":         {"M", "refresh"},
+	"entity_page":     {"M", "create"},
+	"comparison":      {"L", "create"},
+	"presence":        {"L", "earn"},
+}
+
+// kindOf returns the table entry for a fix key and whether the key is known;
+// an unknown key is sized M so the customer sees something, carries no
+// bucket, and fails a test so it does not ship that way.
+func kindOf(key string) (fixKind, bool) {
+	k, _, _ := strings.Cut(key, ":")
+	e, ok := fixKinds[k]
+	if !ok {
+		return fixKind{Effort: "M"}, false
+	}
+	return e, true
+}
+
+// rankFixes orders fixes the way the customer would act on them: those that
+// target a question on the customer's own list first, then those resting
+// on a page we read, then the smallest job, and only then the modelled
+// gain. With no list (a free rating) the first two tiers are flat and the
+// gain order stands. IDs are renumbered so the writer's copy lands by ID.
+func rankFixes(fixes []Fix, kept []string, diags []Diagnosis) []Fix {
+	isKept := map[string]bool{}
+	for _, q := range kept {
+		isKept[q] = true
+	}
+	read := map[string]bool{}
+	for _, d := range diags {
+		if len(d.Pages) > 0 {
+			read[d.Query] = true
+		}
+	}
+	tier := func(f Fix) (relevant, evidence int) {
+		for _, q := range f.Queries {
+			if isKept[q] {
+				relevant = 1
+			}
+			if read[q] {
+				evidence = 1
+			}
+		}
+		return
+	}
+	effortRank := map[string]int{"S": 0, "M": 1, "L": 2}
+	out := append([]Fix(nil), fixes...)
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, ei := tier(out[i])
+		rj, ej := tier(out[j])
+		if ri != rj {
+			return ri > rj
+		}
+		if ei != ej {
+			return ei > ej
+		}
+		if len(kept) > 0 && out[i].Effort != out[j].Effort {
+			return effortRank[out[i].Effort] < effortRank[out[j].Effort]
+		}
+		if out[i].EstGain != out[j].EstGain {
+			return out[i].EstGain > out[j].EstGain
+		}
+		return out[i].Key < out[j].Key
+	})
+	for i := range out {
+		out[i].ID = i + 1
+	}
+	return out
 }
 
 type Diagnosis struct {
@@ -85,6 +178,8 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 	var fixes []Fix
 	add := func(f Fix) {
 		f.ID = len(fixes) + 1
+		k, _ := kindOf(f.Key)
+		f.Effort, f.Bucket = k.Effort, k.Bucket
 		fixes = append(fixes, f)
 	}
 	queriesOf := func(idx []int) []string {
@@ -99,6 +194,9 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		return qs
 	}
 
+	for _, f := range auditFixes(r.BotAudit) {
+		add(f)
+	}
 	if len(r.BlockedAIBots) > 0 {
 		add(Fix{Key: "robots", Category: "technical", Title: "Unblock " + strings.Join(r.BlockedAIBots, ", ") + " in robots.txt",
 			Detail:  "Your robots.txt disallows these AI crawlers, so those engines cannot read your site at all. Remove the Disallow rules for them.",
@@ -262,11 +360,19 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			})})
 	}
 
-	sort.SliceStable(fixes, func(i, j int) bool { return fixes[i].EstGain > fixes[j].EstGain })
-	// A fix that cannot move the score is noise, unless it is all there is.
+	// Audit findings sort first: a crawler that cannot fetch the site at all
+	// is measured, and outranks any modelled gain (spec/22 §5).
+	sort.SliceStable(fixes, func(i, j int) bool {
+		if a, b := fromAudit(fixes[i].Key), fromAudit(fixes[j].Key); a != b {
+			return a
+		}
+		return fixes[i].EstGain > fixes[j].EstGain
+	})
+	// A fix that cannot move the score is noise, unless it is all there is or
+	// it came from the audit, which is evidence rather than a model.
 	kept := fixes[:0]
 	for _, f := range fixes {
-		if f.EstGain > 0 || len(kept) < 3 && len(fixes) <= 3 {
+		if f.EstGain > 0 || fromAudit(f.Key) || len(kept) < 3 && len(fixes) <= 3 {
 			kept = append(kept, f)
 		}
 	}

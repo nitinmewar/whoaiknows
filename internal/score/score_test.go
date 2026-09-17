@@ -86,6 +86,31 @@ func TestCitedIsCountedBesideTheScoreNotInsideIt(t *testing.T) {
 	}
 }
 
+// Recommended is named first: it is the number the verdict line leads with,
+// and like Cited it sits beside the score, never inside it (spec/21).
+func TestRecommendedIsCountedBesideTheScoreNotInsideIt(t *testing.T) {
+	rs := []Result{
+		{Mentioned: true, Named: true, Recommended: true, Position: 1, Accuracy: "ok"},
+		{Mentioned: true, Named: true, Position: 2, Accuracy: "ok"},
+		{Mentioned: true, Cited: true, Position: 3, Accuracy: "ok"}, // cited only: named by nobody
+		{Mentioned: false},
+		{Missing: true, Recommended: true},
+	}
+	b := Compute(rs, Signals{})
+	if b.Attempted != 4 || b.Named != 2 || b.Recommended != 1 {
+		t.Fatalf("counts: %+v", b)
+	}
+	if b.RecommendedRate != 0.25 {
+		t.Fatalf("recommended rate is recommended over attempted: %v", b.RecommendedRate)
+	}
+	for i := range rs {
+		rs[i].Recommended = !rs[i].Recommended
+	}
+	if got := Compute(rs, Signals{}); got.Score != b.Score {
+		t.Fatalf("Recommended must not move the score: %d vs %d", got.Score, b.Score)
+	}
+}
+
 func TestSearchedIsCountedNotScored(t *testing.T) {
 	rs := []Result{
 		{Mentioned: true, Searched: true, Position: 1, Accuracy: "ok"},
@@ -102,5 +127,34 @@ func TestSearchedIsCountedNotScored(t *testing.T) {
 	}
 	if got := Compute(rs, Signals{}); got.Score != b.Score {
 		t.Fatalf("Searched must not move the score: %d vs %d", got.Score, b.Score)
+	}
+}
+
+// ExternalShare is how much of what the engines cite is somebody else's page.
+// Like Cited it is counted beside the score and never inside it (spec/22 §4.1).
+func TestExternalShareIsCountedBesideTheScoreNotInsideIt(t *testing.T) {
+	rs := []Result{
+		{Mentioned: true, Position: 1, Accuracy: "ok", Citations: 2, OwnCitations: 1},
+		{Mentioned: false, Citations: 2},
+		{Mentioned: false, Citations: 1},
+		{Missing: true, Citations: 9}, // a missing answer cited nothing we can count
+	}
+	b := Compute(rs, Signals{})
+	if b.ExternalShare != 0.8 {
+		t.Fatalf("4 of 5 cited pages are not ours: %v", b.ExternalShare)
+	}
+	// Same inputs with every citation host flipped give the same score.
+	for i := range rs {
+		rs[i].OwnCitations = rs[i].Citations - rs[i].OwnCitations
+	}
+	got := Compute(rs, Signals{})
+	if got.Score != b.Score {
+		t.Fatalf("ExternalShare must not move the score: %d vs %d", got.Score, b.Score)
+	}
+	if got.ExternalShare != 0.2 {
+		t.Fatalf("flipped share: %v", got.ExternalShare)
+	}
+	if Compute([]Result{{Mentioned: true, Position: 1, Accuracy: "ok"}}, Signals{}).ExternalShare != 0 {
+		t.Fatal("no citations, no share")
 	}
 }

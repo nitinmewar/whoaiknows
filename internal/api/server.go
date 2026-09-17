@@ -81,8 +81,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/share", s.authed(s.getShareTrend))
 	mux.HandleFunc("GET /api/site/latest", s.authed(s.getLatest))
 	mux.HandleFunc("GET /api/site/fixes", s.authed(s.getFixes))
+	mux.HandleFunc("GET /api/site/opportunities", s.authed(s.getOpportunities))
+	mux.HandleFunc("PUT /api/site/opportunities", s.authed(s.putOpportunityStatus))
+	mux.HandleFunc("POST /api/site/outreach", s.authed(s.postOutreach))
+	mux.HandleFunc("GET /api/site/audit", s.authed(s.getAudit))
+	mux.HandleFunc("POST /api/site/audit", s.authed(s.postAudit))
 	mux.HandleFunc("POST /api/site/fixes/done", s.authed(s.postFixDone))
 	mux.HandleFunc("DELETE /api/site/fixes/done/{key}", s.authed(s.deleteFixDone))
+	// Drafts: copy written for one of the customer's own pages (spec/22 §3).
+	mux.HandleFunc("POST /api/site/rewrite", s.authed(s.postRewrite))
+	mux.HandleFunc("GET /api/site/drafts", s.authed(s.getDrafts))
+	mux.HandleFunc("GET /api/site/drafts/{id}", s.authed(s.getDraft))
 	mux.HandleFunc("GET /api/site/runs/{id}/full", s.active(s.getRunReport))
 	// Export: the same data the pages show, as a file. Paid, like the pages.
 	mux.HandleFunc("GET /api/site/runs/{id}/results.csv", s.active(s.getResultsCSV))
@@ -228,6 +237,12 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rt.Answers, rt.CostUSD, rt.Profile.Aliases = nil, 0, nil
+		// The free rating shows the first few pages to earn a mention on and
+		// says how many it is holding back; the list is the plan's (spec/22 §0).
+		out["opportunities_total"] = len(rt.Opportunities)
+		if len(rt.Opportunities) > publicOpportunities {
+			rt.Opportunities = rt.Opportunities[:publicOpportunities]
+		}
 		out["rating"] = rt
 	}
 	w.Header().Set("Cache-Control", "no-store")

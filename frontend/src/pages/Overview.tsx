@@ -11,7 +11,7 @@ import {
   BrandMark, BrandRow, Card, CardHead, FilterChip, IconButtonSquare, MetricCell, MetricTabs, OpenIcon,
   RankBadge, Tag, VerdictLine, tabular,
 } from '../components/ui'
-import { ApiError, band, categoryLabel, createRating, createSite, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
+import { ApiError, band, buckets, categoryLabel, createRating, createSite, engineShort, getTrend, sourceTypeLabel, type Bucket, type Rating, type RatingRow, type TrendPoint } from '../api'
 import { seriesColor, useTokens, type Tone } from '../theme'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
@@ -20,6 +20,14 @@ const sourceTone: Record<string, Tone> = {
   review_site: 'orange', listicle: 'orange', news: 'orange', forum: 'blue', competitor: 'violet', docs: 'green', directory: 'grey', other: 'grey',
 }
 const categoryTone: Record<string, Tone> = { technical: 'grey', entity: 'grey', content: 'orange', presence: 'blue', accuracy: 'red' }
+
+// What a bucket holds, counted from the fix list. Earn says what the work is,
+// because "3 fixes" reads as work on our own site; the count is the reason
+// either way, never an estimate.
+const bucketCount = (b: Bucket, n: number) =>
+  b === 'earn'
+    ? `${n} ${n === 1 ? 'site cites' : 'sites cite'} competitors on your questions`
+    : `${n} ${n === 1 ? 'fix' : 'fixes'}`
 
 const when = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''
@@ -252,7 +260,16 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
   }))
   const ownCites = sources.filter((s) => s.Own).reduce((a, s) => a + s.Count, 0)
 
-  const fixes = (r.Fixes ?? []).slice(0, 3)
+  // The top fix in full, then what is waiting in the other buckets, counted
+  // from the same list (spec/22 §2).
+  // A rating stored before spec 22 has no buckets to summarise, so it keeps
+  // the three cards it showed before.
+  const allFixes = r.Fixes ?? []
+  const fixes = allFixes.slice(0, allFixes.some((f) => f.Bucket) ? 1 : 3)
+  const others = buckets
+    .filter((b) => b !== allFixes[0]?.Bucket)
+    .map((b) => ({ b, n: allFixes.filter((f) => f.Bucket === b).length }))
+    .filter(({ n }) => n > 0)
 
   return (
     <Stack sx={{ gap: 1 }}>
@@ -422,8 +439,8 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
 
         <Card sx={{ gridColumn: { lg: 'span 12' } }}>
           <CardHead
-            title="Fixes, ranked by expected gain"
-            sub="Each gain is your score recomputed with that fix applied, so the order is the order to work in"
+            title="What do I change"
+            sub="The fix to do first, then what is waiting in the other kinds of work"
             action={<Button component={RouterLink} to={`${full}#fixes`} size="small" variant="text">All fixes and paste-ready code</Button>}
           />
           {fixes.length ? (
@@ -446,6 +463,16 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           ) : (
             <Typography color="text.secondary">Nothing obvious to fix. Track it weekly to keep it that way.</Typography>
           )}
+          {others.length ? (
+            <Stack sx={{ gap: 0.5, mt: 1.5 }}>
+              {others.map(({ b, n }) => (
+                <Typography key={b} variant="body2" color="text.secondary">
+                  <Box component="span" sx={{ fontWeight: 600, color: 'text.primary' }}>{b}</Box>
+                  {': '}{bucketCount(b, n)}
+                </Typography>
+              ))}
+            </Stack>
+          ) : null}
         </Card>
       </Box>
     </Stack>

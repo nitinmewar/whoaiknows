@@ -16,6 +16,7 @@ import (
 
 	"geo/internal/api"
 	"geo/internal/billing"
+	"geo/internal/crawl"
 	"geo/internal/db"
 	"geo/internal/engine"
 	"geo/internal/mail"
@@ -94,6 +95,22 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	// daily without a migration to rename it.
 	if job.Kind == "weekly_run" {
 		runTracked(ctx, d, deps, job, mailer, baseURL)
+		return
+	}
+	if job.Kind == "verify" {
+		d.FinishJob(ctx, job.ID, verifyFixes(ctx, d, deps, job.Payload.SiteID, []string{job.Payload.FixKey}))
+		return
+	}
+	if job.Kind == "rewrite" {
+		d.FinishJob(ctx, job.ID, rewriteDraft(ctx, d, deps, job.Payload))
+		return
+	}
+	if job.Kind == "outreach" {
+		d.FinishJob(ctx, job.ID, outreachDraft(ctx, d, deps, job.Payload))
+		return
+	}
+	if job.Kind == "audit" {
+		d.FinishJob(ctx, job.ID, auditJob(ctx, d, deps, job.Payload.SiteID))
 		return
 	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
@@ -185,6 +202,175 @@ func runMaxUSD() float64 {
 	return 15
 }
 
+// verifyFixes re-crawls a site and records, per fix, whether the change is
+// live. The brand name comes from the latest run, which is the one the fix
+// came from. Cents and seconds, so a failure is just retried by the queue.
+func verifyFixes(ctx context.Context, d *db.DB, deps rating.Deps, siteID int64, keys []string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	// Room for a bot audit: an audit key is verified by visiting the site as
+	// every crawler again, paced at one request per second per host.
+	vctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
+	defer cancel()
+	site, err := d.SiteByID(vctx, siteID)
+	if err != nil {
+		return err
+	}
+	name := site.Domain
+	if hist := previousRatings(vctx, d, site, 0, 1); len(hist) > 0 {
+		name = hist[0].Profile.Name
+	}
+	got, err := rating.Verify(vctx, deps.Crawler, site.Domain, name, keys, "", rewriteProof(vctx, d, siteID))
+	if err != nil {
+		return fmt.Errorf("verify %s: %w", site.Domain, err)
+	}
+	for k, v := range got {
+		if err := d.SetFixVerified(vctx, siteID, k, v.Verified, v.Note); err != nil {
+			return err
+		}
+		log.Printf("verify %s %s: live=%v %s", site.Domain, k, v.Verified, v.Note)
+	}
+	return nil
+}
+
+// rewriteDraft writes one page rewrite: fetch the page, brief the writer from
+// the site's last full run, store the blocks or the reason there are none
+// (spec/22 §3). A failure here is the queue's to retry; a page we could not
+// read is not a failure, it is the draft's answer.
+func rewriteDraft(ctx context.Context, d *db.DB, deps rating.Deps, p db.Payload) error {
+	rctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	draft, err := d.DraftByID(rctx, p.SiteID, p.DraftID)
+	if err != nil {
+		return err
+	}
+	site, err := d.SiteByID(rctx, p.SiteID)
+	if err != nil {
+		return err
+	}
+	in := rating.RewriteInput{URL: draft.Target, FixKey: draft.FixKey}
+	if hist := previousRatings(rctx, d, site, 0, 1); len(hist) > 0 {
+		in.Last = hist[0]
+	}
+	if qs, err := d.Queries(rctx, site.ID); err == nil {
+		for _, q := range qs {
+			in.Queries = append(in.Queries, q.Text)
+		}
+	}
+	out, err := rating.Rewrite(rctx, deps, in)
+	if err != nil {
+		return fmt.Errorf("rewrite %s: %w", draft.Target, err)
+	}
+	var body []byte
+	if out.Error == "" || len(out.Out.Notes) > 0 {
+		body, _ = json.Marshal(out.Out)
+	}
+	log.Printf("draft %d %s: $%.3f %s", draft.ID, draft.Target, out.Out.CostUSD, out.Error)
+	return d.FinishDraft(rctx, draft.ID, body, out.Out.CostUSD, out.Error)
+}
+
+// outreachDraft writes one outreach message: the page is an opportunity of
+// the site's last full run, which is where its questions and the rivals named
+// beside it come from (spec/22 §4.3). Nothing is sent anywhere; the draft is
+// the customer's to copy.
+func outreachDraft(ctx context.Context, d *db.DB, deps rating.Deps, p db.Payload) error {
+	octx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	draft, err := d.DraftByID(octx, p.SiteID, p.DraftID)
+	if err != nil {
+		return err
+	}
+	site, err := d.SiteByID(octx, p.SiteID)
+	if err != nil {
+		return err
+	}
+	hist := previousRatings(octx, d, site, 0, 1)
+	if len(hist) == 0 {
+		return d.FinishDraft(octx, draft.ID, nil, 0, "we have no finished run for this site yet")
+	}
+	out, err := rating.Outreach(octx, deps, hist[0], draft.Target)
+	if err != nil {
+		return fmt.Errorf("outreach %s: %w", draft.Target, err)
+	}
+	body, _ := json.Marshal(out)
+	log.Printf("draft %d %s: $%.3f", draft.ID, draft.Target, out.CostUSD)
+	return d.FinishDraft(octx, draft.ID, body, out.CostUSD, "")
+}
+
+// rewriteProof is what a published rewrite would put on the page: the
+// headings and questions of each finished draft, keyed by its fix.
+func rewriteProof(ctx context.Context, d *db.DB, siteID int64) map[string][]string {
+	drafts, err := d.Drafts(ctx, siteID, 50)
+	if err != nil {
+		log.Printf("site %d: drafts: %v", siteID, err)
+		return nil
+	}
+	out := map[string][]string{}
+	for _, x := range drafts {
+		if x.Kind != "rewrite" || len(x.Body) == 0 {
+			continue
+		}
+		if k := rating.RewriteKey(x.Target); out[k] == nil {
+			out[k] = rating.RewriteProof(x.Body)
+		}
+	}
+	return out
+}
+
+// auditJob is the on-demand bot audit (spec/22 §5): it stores what the
+// crawlers got on the site and writes no run row, because an audit measures
+// the site rather than a week.
+func auditJob(ctx context.Context, d *db.DB, deps rating.Deps, siteID int64) error {
+	site, err := d.SiteByID(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	var prev *rating.Rating
+	if hist := previousRatings(ctx, d, site, 0, 1); len(hist) > 0 {
+		prev = hist[0]
+	}
+	_, err = siteAudit(ctx, d, deps, site, prev)
+	return err
+}
+
+// siteAudit visits the site as every AI crawler, stores the result on the
+// site and returns it for the run to carry. Every caller starts from a sites
+// row: we fetch under a crawler's name only on a site whose owner asked, so
+// a free rating can never reach here.
+func siteAudit(ctx context.Context, d *db.DB, deps rating.Deps, site db.Site, prev *rating.Rating) (*crawl.BotAudit, error) {
+	actx, cancel := context.WithTimeout(ctx, 6*time.Minute)
+	defer cancel()
+	a, err := deps.Crawler.BotAudit(actx, "https://"+site.Domain, ownCited(prev))
+	if err != nil {
+		return nil, fmt.Errorf("bot audit %s: %w", site.Domain, err)
+	}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.SetBotAudit(actx, site.ID, raw); err != nil {
+		return nil, err
+	}
+	log.Printf("site %d %s: audited %d urls in %d requests, %d findings", site.ID, site.Domain, len(a.URLs), a.Requests, len(a.Findings))
+	return &a, nil
+}
+
+// ownCited are the customer's own pages the last run's engines cited: the
+// pages it matters most that a crawler can still fetch.
+func ownCited(prev *rating.Rating) []string {
+	if prev == nil {
+		return nil
+	}
+	var out []string
+	for _, s := range prev.Sources {
+		if s.Own {
+			out = append(out, s.URLs...)
+		}
+	}
+	return out
+}
+
 // runTracked is a tracked run: the free-rating pipeline on the site's own
 // queries and competitors, under a cost cap, with the plan re-checked before
 // a cent is spent. The run row was created when the job was queued.
@@ -216,6 +402,13 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		d.FinishRun(ctx, runID, nil, 0, "plan not active")
 		d.FinishJob(ctx, job.ID, nil)
 		return
+	}
+	// Fixes marked done and not yet seen live are checked again before
+	// every run, so a change published mid-week is verified by Monday.
+	if pending, err := d.UnverifiedFixes(jctx, siteID); err == nil {
+		if err := verifyFixes(jctx, d, deps, siteID, pending); err != nil {
+			log.Printf("run %d site %d: %v", runID, siteID, err)
+		}
 	}
 	// The day's spend is checked before a cent goes out. Over the cap the
 	// run is done, not retried: next Monday's enqueue tries again, and a
@@ -268,10 +461,17 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	for _, h := range hist {
 		known = append(known, h.Pages...)
 	}
+	// What the AI crawlers get is taken before the run, so this week's fixes
+	// carry what each of them actually saw (spec/22 §5). A failed audit is
+	// not a failed run: the run goes on without it.
+	audit, err := siteAudit(jctx, d, deps, site, prev)
+	if err != nil {
+		log.Printf("run %d site %d: %v", runID, siteID, err)
+	}
 	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
 		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap, Good: good, Avoid: avoid,
 		Market:    engine.Market{Country: site.Country, Language: site.Language},
-		ReadPages: true, KnownPages: known,
+		ReadPages: true, KnownPages: known, BotAudit: audit,
 	})
 	if err != nil {
 		fail(err)
@@ -302,6 +502,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		return
 	}
 	log.Printf("run %d %s: score %d in %s, $%.3f", runID, site.Domain, r.Overall.Score, r.Duration.Round(time.Second), r.CostUSD)
+	sweepWon(ctx, d, site.ID, runID, r)
 	d.FinishJob(ctx, job.ID, nil)
 
 	// The report is the one message a customer gets from us, and runs are
@@ -313,6 +514,30 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	subject, body := report.Weekly(r, hist, baseURL+"/app")
 	if err := mailer.Send(ctx, user.Email, subject, body); err != nil {
 		log.Printf("run %d: report mail: %v", runID, err)
+	}
+}
+
+// sweepWon is the run-end sweep (spec/22 §4.2): every page on the opportunity
+// list, this run's or an earlier week's, that this run's answers cited while
+// naming us becomes won, with the run that proved it. Won is counted, never
+// clicked. A failure is logged; the next run sweeps again.
+func sweepWon(ctx context.Context, d *db.DB, siteID, runID int64, r *rating.Rating) {
+	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	rows, err := d.OpportunityRows(sctx, siteID)
+	if err != nil {
+		log.Printf("run %d: opportunities: %v", runID, err)
+		return
+	}
+	cited := rating.CitedWithUs(r)
+	var won []string
+	for _, o := range api.MergeOpportunities(r.Opportunities, rows) {
+		if o.Status != "won" && cited[o.URL] {
+			won = append(won, o.URL)
+		}
+	}
+	if err := d.MarkOpportunitiesWon(sctx, siteID, runID, won); err != nil {
+		log.Printf("run %d: won opportunities: %v", runID, err)
 	}
 }
 
