@@ -7,7 +7,7 @@ import { BrandRow, Card, Eyebrow, Tag, tabular } from '../components/ui'
 import { Gain } from '../components/ResultView'
 import { NoSite } from './Lists'
 import {
-  categoryLabel, getFixesDone, markFixDone, pagePath, safeURL, sourceTypeLabel, unmarkFix,
+  bucketLabel, buckets, categoryLabel, getFixesDone, markFixDone, pagePath, safeURL, sourceTypeLabel, unmarkFix,
   type Fix, type FixDone, type PageNote, type Rating,
 } from '../api'
 import { useTokens, type Tone } from '../theme'
@@ -222,6 +222,39 @@ function Done({ fix, done, onChange }: { fix: Fix; done?: FixDone; onChange: (fi
   )
 }
 
+function FixCard({ fix: f, rank, full, done, onChange }: {
+  fix: Fix; rank: number; full: string; done?: FixDone; onChange: (fixes: FixDone[]) => void
+}) {
+  return (
+    <Card sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '72px 1fr' }, gap: { xs: 1, sm: 2.5 } }}>
+      <Stack sx={{ gap: 0.5, alignItems: { xs: 'center', sm: 'flex-start' }, flexDirection: { xs: 'row', sm: 'column' } }}>
+        <Typography color="text.secondary" sx={tabular}>{String(rank).padStart(2, '0')}</Typography>
+        <Gain points={f.EstGain} />
+      </Stack>
+      <Box sx={{ minWidth: 0 }}>
+        <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+          <Typography variant="h4" component="h3" sx={{ fontSize: 16 }}>{f.Title}</Typography>
+          <Tag tone={categoryTone[f.Category] ?? 'grey'}>{categoryLabel[f.Category] ?? f.Category}</Tag>
+        </Stack>
+        {f.Detail && <Typography sx={{ mt: 1, maxWidth: '75ch' }}>{f.Detail}</Typography>}
+        {(f.Queries?.length || f.Sources?.length || f.Displaces) ? (
+          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 1.5 }}>
+            {f.Displaces && <Tag tone="red">displaces {f.Displaces}</Tag>}
+            {(f.Sources ?? []).map((s) => <Tag key={s} tone="blue">{s}</Tag>)}
+            {(f.Queries ?? []).map((q) => <Tag key={q} tone="grey">{q}</Tag>)}
+          </Stack>
+        ) : null}
+        {f.Artifact && (
+          <Button component={RouterLink} to={`${full}#artifacts`} size="small" variant="text" sx={{ mt: 1.5, ml: -1 }}>
+            Open the ready-to-paste code
+          </Button>
+        )}
+        {f.Key && <Done fix={f} done={done} onChange={onChange} />}
+      </Box>
+    </Card>
+  )
+}
+
 export function FixesPage() {
   const [done, setDone] = useState<FixDone[]>([])
   useEffect(() => {
@@ -235,43 +268,28 @@ export function FixesPage() {
         const fixes = r.Fixes ?? []
         const byKey = new Map(done.map((d) => [d.key, d]))
         const total = fixes.reduce((a, f) => a + (f.EstGain || 0), 0)
+        const card = (f: Fix) => (
+          <FixCard key={f.ID} fix={f} rank={fixes.indexOf(f) + 1} full={full} done={byKey.get(f.Key)} onChange={setDone} />
+        )
+        // A bucket with nothing in it is left out. Fixes from a rating stored
+        // before spec 22 carry no bucket and keep the old flat list.
+        const groups = buckets.map((b) => [b, fixes.filter((f) => f.Bucket === b)] as const).filter(([, list]) => list.length)
+        const loose = fixes.filter((f) => !f.Bucket || !buckets.includes(f.Bucket))
         return (
           <Stack sx={{ gap: 2, maxWidth: 880 }}>
             <PageHead
               title="Fixes"
-              lead={`Ranked by expected gain: each one is your score recomputed with that fix applied, so the order is the order to work in. ${total ? `${total} points available in total.` : ''}`}
+              lead={`Grouped by the kind of work, cheapest to own first, and ranked inside each group. ${total ? `${total} points available in total.` : ''}`}
               action={<Button component={RouterLink} to={`${full}#artifacts`} variant="outlined" size="small">Paste-ready code</Button>}
             />
-            {fixes.length ? fixes.map((f, i) => (
-              <Card key={f.ID} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '72px 1fr' }, gap: { xs: 1, sm: 2.5 } }}>
-                <Stack sx={{ gap: 0.5, alignItems: { xs: 'center', sm: 'flex-start' }, flexDirection: { xs: 'row', sm: 'column' } }}>
-                  <Typography color="text.secondary" sx={tabular}>{String(i + 1).padStart(2, '0')}</Typography>
-                  <Gain points={f.EstGain} />
-                </Stack>
-                <Box sx={{ minWidth: 0 }}>
-                  <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-                    <Typography variant="h4" component="h2" sx={{ fontSize: 16 }}>{f.Title}</Typography>
-                    <Tag tone={categoryTone[f.Category] ?? 'grey'}>{categoryLabel[f.Category] ?? f.Category}</Tag>
-                  </Stack>
-                  {f.Detail && <Typography sx={{ mt: 1, maxWidth: '75ch' }}>{f.Detail}</Typography>}
-                  {(f.Queries?.length || f.Sources?.length || f.Displaces) ? (
-                    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 1.5 }}>
-                      {f.Displaces && <Tag tone="red">displaces {f.Displaces}</Tag>}
-                      {(f.Sources ?? []).map((s) => <Tag key={s} tone="blue">{s}</Tag>)}
-                      {(f.Queries ?? []).map((q) => <Tag key={q} tone="grey">{q}</Tag>)}
-                    </Stack>
-                  ) : null}
-                  {f.Artifact && (
-                    <Button component={RouterLink} to={`${full}#artifacts`} size="small" variant="text" sx={{ mt: 1.5, ml: -1 }}>
-                      Open the ready-to-paste code
-                    </Button>
-                  )}
-                  {f.Key && <Done fix={f} done={byKey.get(f.Key)} onChange={setDone} />}
-                </Box>
-              </Card>
-            )) : (
-              <Typography color="text.secondary">Nothing obvious to fix. Track it weekly to keep it that way.</Typography>
-            )}
+            {groups.map(([b, list]) => (
+              <Stack key={b} sx={{ gap: 2 }}>
+                <Typography variant="h4" component="h2">{bucketLabel[b]}</Typography>
+                {list.map(card)}
+              </Stack>
+            ))}
+            {loose.map(card)}
+            {!fixes.length && <Typography color="text.secondary">Nothing obvious to fix. Track it weekly to keep it that way.</Typography>}
           </Stack>
         )
       }}
