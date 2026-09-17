@@ -90,7 +90,7 @@ func (s *Server) getFixes(w http.ResponseWriter, r *http.Request, u db.User) {
 		out = append(out, row)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"fixes": out})
+	writeJSON(w, http.StatusOK, map[string]any{"fixes": out, "candidates": s.rewriteCandidates(ctx, site.ID, rt, done)})
 }
 
 // postFixDone marks a fix done and freezes the baseline it will be judged
@@ -120,6 +120,14 @@ func (s *Server) postFixDone(w http.ResponseWriter, r *http.Request, u db.User) 
 		return
 	}
 	fix, ok := fixByKey(rt, req.Key)
+	if !ok {
+		// A rewrite is a fix a draft created, not one the run found.
+		for _, c := range s.rewriteCandidates(ctx, site.ID, rt, nil) {
+			if c.Key == req.Key {
+				fix, ok = c, true
+			}
+		}
+	}
 	if !ok {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "That fix is not in your latest run.", "field": "key"})
 		return
