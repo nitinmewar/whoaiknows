@@ -86,6 +86,31 @@ func TestCitedIsCountedBesideTheScoreNotInsideIt(t *testing.T) {
 	}
 }
 
+// Recommended is named first: it is the number the verdict line leads with,
+// and like Cited it sits beside the score, never inside it (spec/21).
+func TestRecommendedIsCountedBesideTheScoreNotInsideIt(t *testing.T) {
+	rs := []Result{
+		{Mentioned: true, Named: true, Recommended: true, Position: 1, Accuracy: "ok"},
+		{Mentioned: true, Named: true, Position: 2, Accuracy: "ok"},
+		{Mentioned: true, Cited: true, Position: 3, Accuracy: "ok"}, // cited only: named by nobody
+		{Mentioned: false},
+		{Missing: true, Recommended: true},
+	}
+	b := Compute(rs, Signals{})
+	if b.Attempted != 4 || b.Named != 2 || b.Recommended != 1 {
+		t.Fatalf("counts: %+v", b)
+	}
+	if b.RecommendedRate != 0.25 {
+		t.Fatalf("recommended rate is recommended over attempted: %v", b.RecommendedRate)
+	}
+	for i := range rs {
+		rs[i].Recommended = !rs[i].Recommended
+	}
+	if got := Compute(rs, Signals{}); got.Score != b.Score {
+		t.Fatalf("Recommended must not move the score: %d vs %d", got.Score, b.Score)
+	}
+}
+
 func TestSearchedIsCountedNotScored(t *testing.T) {
 	rs := []Result{
 		{Mentioned: true, Searched: true, Position: 1, Accuracy: "ok"},

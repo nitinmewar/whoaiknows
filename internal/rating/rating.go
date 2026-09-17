@@ -72,6 +72,7 @@ type Result struct {
 	Missing       bool
 	Mentioned     bool // Named or Cited: what the score counts
 	Named         bool // an alias appears in the answer text
+	Recommended   bool // named first: no other brand before us (spec/21)
 	Cited         bool // our own host appears in the cited sources
 	Searched      bool // the engine read the web; false means a memory answer
 	Position      int
@@ -270,6 +271,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		res.Mentioned = res.Named || res.Cited
 		if res.Mentioned {
 			res.Position = m.Position(res.Brands)
+			res.Recommended = res.Named && res.Position == 1
 			if res.Accuracy == "" {
 				res.Accuracy = "ok"
 			}
@@ -463,7 +465,7 @@ func toScore(rs []Result, eng string) []score.Result {
 	var out []score.Result
 	for _, r := range rs {
 		if eng == "" || r.Engine == eng {
-			out = append(out, score.Result{Missing: r.Missing, Mentioned: r.Mentioned, Cited: r.Cited, Searched: r.Searched, Position: r.Position, Accuracy: r.Accuracy})
+			out = append(out, score.Result{Missing: r.Missing, Mentioned: r.Mentioned, Named: r.Named, Recommended: r.Recommended, Cited: r.Cited, Searched: r.Searched, Position: r.Position, Accuracy: r.Accuracy})
 		}
 	}
 	return out

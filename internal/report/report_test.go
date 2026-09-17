@@ -189,3 +189,58 @@ func TestDueSendsTheMondaySummaryAndAlertDaysOnly(t *testing.T) {
 		t.Fatal("a first run mails on Monday only")
 	}
 }
+
+// verdictSample is a run with results the verdict line can count: three
+// questions, two engines, six answers.
+func verdictSample(sc int) *rating.Rating {
+	r := &rating.Rating{Domain: "acme.com", Queries: []string{"q1", "q2", "q3"},
+		PerEngine: []rating.EngineScore{{Engine: "chatgpt"}, {Engine: "claude"}}}
+	add := func(eng string, named, rec bool, acc string, brands ...string) {
+		r.Results = append(r.Results, rating.Result{Engine: eng, Named: named, Mentioned: named, Recommended: rec, Accuracy: acc, Brands: brands})
+	}
+	add("chatgpt", true, true, "ok", "Acme", "Widgetron")
+	add("chatgpt", true, false, "ok", "Widgetron", "Acme")
+	add("chatgpt", false, false, "", "Widgetron")
+	add("claude", false, false, "", "Widgetron", "Gizmo")
+	add("claude", false, false, "")
+	add("claude", false, false, "", "Gizmo")
+	r.Overall = score.Breakdown{Score: sc, Attempted: 6, Mentioned: 2, Named: 2, Recommended: 1}
+	return r
+}
+
+func TestVerdict(t *testing.T) {
+	now := verdictSample(41)
+	got := Verdict(now, nil)
+	for _, want := range []string{
+		"Across 3 buying questions on 2 AI engines",
+		"recommended in 1 answer and named in 2 of 6",
+		"Competitors are named in 5",
+		"ChatGPT describes you correctly",
+		"Claude has never heard of you",
+		"Score 41, your first tracked run.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("verdict %q lacks %q", got, want)
+		}
+	}
+	prev := verdictSample(37)
+	if got := Verdict(now, prev); !strings.Contains(got, "Score 41, up 4 from last week.") {
+		t.Fatalf("second run: %q", got)
+	}
+	if got := Verdict(verdictSample(30), now); !strings.Contains(got, "down 11") {
+		t.Fatalf("a drop: %q", got)
+	}
+	none := verdictSample(20)
+	none.Overall.Recommended = 0
+	if got := Verdict(none, nil); !strings.Contains(got, "not yet recommended in any answer") || strings.Contains(got, "in 0 answer") {
+		t.Fatalf("zero: %q", got)
+	}
+	for i := range now.Results {
+		if now.Results[i].Named {
+			now.Results[i].Accuracy = "wrong"
+		}
+	}
+	if got := Verdict(now, nil); !strings.Contains(got, "ChatGPT gets facts about you wrong") {
+		t.Fatalf("wrong facts: %q", got)
+	}
+}
