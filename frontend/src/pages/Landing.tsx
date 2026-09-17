@@ -12,6 +12,49 @@ import { BrandRow, Card, Eyebrow, MetricCell, Tag, tabular } from '../components
 import { easeCss, seriesColor, shadow, useTokens } from '../theme'
 import { useSession } from '../session'
 
+// FAQ content rendered on the page and emitted as FAQPage JSON-LD, so the
+// answers are citable by the same engines the product measures (spec 11).
+const faqs = [
+  {
+    q: 'What is generative engine optimization (GEO)?',
+    a: 'Generative engine optimization, or GEO, is the practice of making a business visible in the answers AI assistants give when a buyer asks a question. Unlike classic SEO, which targets the ten blue links on a Google results page, GEO targets the prose answer a chatbot reads out — whether the business is named, how accurately it is described, and which sources the engine cited to get there.',
+  },
+  {
+    q: 'How does Who AI Knows measure AI search visibility?',
+    a: 'Who AI Knows crawls your website, writes the buyer questions your customers ask an AI assistant, runs each question on ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews, and scores the answers. The score combines visibility (how often you are named), position (first or last among the brands named), accuracy (whether what engines say is true), and AI-readability signals on your site.',
+  },
+  {
+    q: 'Which AI engines does it track?',
+    a: 'ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews. Each is asked through its own native web search, so what we score is what a real user sees — not a logged-out or free-tier model that answers differently.',
+  },
+  {
+    q: 'How is this different from traditional SEO tools?',
+    a: 'Traditional SEO tools track where you rank on a list of links. Who AI Knows tracks whether an AI assistant recommends you in a sentence — a different surface, a different metric, and a different set of fixes. A site can rank first on Google and never be named by ChatGPT, because the engine reads different sources and answers in prose.',
+  },
+  {
+    q: 'What does a fix look like?',
+    a: 'A fix is one change to make, in plain language, with a paste-ready artifact attached: Organization JSON-LD, an entity page, an FAQ page with FAQPage schema, or a comparison draft. Every gain is your score recomputed with that fix applied — never a guess — so the order of the list is the order to work in.',
+  },
+  {
+    q: 'How often does it run?',
+    a: 'A free rating runs once and takes about two minutes. A paid plan runs every Monday automatically, plus up to three runs a week you start yourself, one a day, so a fix marked done can be verified within a day instead of waiting a week.',
+  },
+]
+
+const faqJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faqs.map((f) => ({
+    '@type': 'Question',
+    name: f.q,
+    acceptedAnswer: { '@type': 'Answer', text: f.a },
+  })),
+}
+
+function JsonLd({ data }: { data: unknown }) {
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }} />
+}
+
 
 const weights = [
   { label: 'Visibility', pct: 50, note: 'How often you are named at all.' },
@@ -156,6 +199,7 @@ export default function Landing() {
 
   return (
     <Stack sx={{ gap: { xs: 6, md: 10 } }}>
+      {/* HERO — unchanged: the rotating engine headline and the rating form. */}
       <Stack sx={{ alignItems: 'center', textAlign: 'center', gap: 2.5, pt: { xs: 2, md: 4 } }}>
         <Stack direction="row" sx={{
           alignItems: 'center', gap: 1, px: 1.5, py: 0.75, borderRadius: '999px',
@@ -207,6 +251,17 @@ export default function Landing() {
         </Stack>
       </Stack>
 
+      {/* DEFINITION — a citable paragraph in the first screen of content,
+          so an engine that lands here has a plain "Who AI Knows is …" sentence. */}
+      <Box id="what" sx={{ scrollMarginTop: 24, maxWidth: 760, mx: 'auto' }}>
+        <Typography component="p" sx={{ fontSize: { xs: 18, md: 20 }, lineHeight: 1.55, color: 'text.primary' }}>
+          <strong>Who AI Knows</strong> is an AI search visibility tool that measures whether ChatGPT,
+          Gemini, Perplexity, Claude and Google AI Overviews recommend your business when a buyer
+          asks a question, and hands you the fixes — with paste-ready code — to change the answer.
+        </Typography>
+      </Box>
+
+      {/* SAMPLE REPORT */}
       <Paper id="sample" sx={{ p: { xs: 2.5, md: 4 }, boxShadow: shadow(t.dark), scrollMarginTop: 24 }}>
         <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 2.5 }}>
           <Eyebrow>A finished rating</Eyebrow>
@@ -215,11 +270,44 @@ export default function Landing() {
         <ResultView r={sample} compact />
       </Paper>
 
+      {/* HOW IT WORKS — four numbered steps, question-shaped headings, each
+          with a citable sentence answering the heading. */}
       <Box id="how" sx={{ scrollMarginTop: 24 }}>
-        <Eyebrow>How the score works</Eyebrow>
-        <Typography variant="h2" sx={{ mt: 1, mb: 1 }}>Fifty answers, one number</Typography>
+        <Eyebrow>How it works</Eyebrow>
+        <Typography variant="h2" component="h2" sx={{ mt: 1, mb: 1 }}>How AI search visibility is measured</Typography>
+        <Typography color="text.secondary" sx={{ maxWidth: '62ch', mb: 4 }}>
+          Four steps turn a domain into a score and a fix list. Each one is real work the worker
+          records, so a running rating can be watched live and a finished one stands on its evidence.
+        </Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(4, 1fr)' }, gap: { xs: 3, md: 3 } }}>
+          {[
+            { n: 1, h: 'How does it read your site?', p: 'We crawl your homepage and up to ten internal pages, extract a profile — name, category, what it does, location, competitors — and check eight AI-readability signals: AI crawlers allowed, content readable without JavaScript, a definition sentence up front, Organization JSON-LD, and more.' },
+            { n: 2, h: 'How does it write the questions?', p: 'The profile goes to a model that writes ten buyer-voice prompts — first person, twelve to thirty words, never containing your brand name — the way a person actually types into an assistant. You can edit the list, add your own, or keep what we generate.' },
+            { n: 3, h: 'How does it ask the engines?', p: 'Each question runs once on ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews, each through its own native web search. We match mentions deterministically, then judge position, sentiment and accuracy per answer — never trusting the model to grade itself.' },
+            { n: 4, h: 'How does it score and fix?', p: 'The score is one number out of a hundred: fifty percent visibility, twenty percent position, fifteen percent accuracy, fifteen percent signals. Then we build the report — diagnoses, ranked fixes with computed gains, and paste-ready artifacts.' },
+          ].map((s) => (
+            <Box key={s.n} sx={{ minWidth: 0 }}>
+              <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, mb: 1 }}>
+                <Box sx={{
+                  width: 28, height: 28, flex: 'none', borderRadius: '50%', border: 1, borderColor: 'divider',
+                  display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 600, ...tabular,
+                }}>{s.n}</Box>
+                <Typography variant="overline" component="span" color="text.secondary">Step {s.n}</Typography>
+              </Stack>
+              <Typography variant="h3" component="h3" sx={{ fontSize: 17, mb: 0.75 }}>{s.h}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.6 }}>{s.p}</Typography>
+            </Box>
+          ))}
+        </Box>
+      </Box>
+
+      {/* THE SCORE — question heading + the weighted bar + the four factors. */}
+      <Box id="score" sx={{ scrollMarginTop: 24 }}>
+        <Eyebrow>The score</Eyebrow>
+        <Typography variant="h2" component="h2" sx={{ mt: 1, mb: 1 }}>What makes up the AI visibility score?</Typography>
         <Typography color="text.secondary" sx={{ maxWidth: '62ch', mb: 3.5 }}>
-          We crawl your site, write ten questions a buyer would ask an AI assistant, run each on five engines, and score the fifty answers.
+          The score is one number out of a hundred, built from four measured factors so you know
+          exactly what to move. Cited and searched counts are shown beside it, never inside it.
         </Typography>
         <Stack direction="row" sx={{ height: 10, borderRadius: '999px', overflow: 'hidden', gap: '2px', mb: 3 }}>
           {weights.map((w, i) => (
@@ -237,11 +325,12 @@ export default function Landing() {
         </Box>
       </Box>
 
+      {/* FEATURES — three rows, each a question an engine can cite. */}
       <Box>
         <FeatureRow
           eyebrow="Measure"
-          title="Your score against theirs, every week"
-          body="The same hundred queries on the same engines, for you and five competitors. One line per brand, and the verdict written out in plain language above it."
+          title="What is your score against your competitors?"
+          body="The same queries on the same engines, for you and five competitors. One line per brand, and the verdict written out in plain language above it — so you know who is ahead and whether the gap is closing."
         >
           <Card sx={{ p: 2.5 }}>
             <Chart lines={lines} labels={weeks} height={200} />
@@ -250,8 +339,8 @@ export default function Landing() {
 
         <FeatureRow
           eyebrow="Compare"
-          title="Who gets recommended instead, and by how much"
-          body="Rank within your tracked set, per metric, with the change since last week. The number you repeat to your boss."
+          title="Who gets recommended instead, and by how much?"
+          body="Rank within your tracked set, per metric, with the change since last week. The number you repeat to your boss, backed by the answers the engines actually gave."
         >
           <Card>
             <Stack sx={{ gap: 0 }}>
@@ -276,8 +365,8 @@ export default function Landing() {
 
         <FeatureRow
           eyebrow="Fix"
-          title="A ranked list, not a lecture"
-          body="Every gain is your score recomputed with that fix applied, so the order is the order to work in. Artifacts come ready to paste."
+          title="What should you change first?"
+          body="Every gain is your score recomputed with that fix applied, so the order is the order to work in. Artifacts come ready to paste: JSON-LD, entity pages, FAQ pages with schema, comparison drafts."
         >
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' }, gap: 1.5 }}>
             {fixes.map((f) => (
@@ -294,11 +383,33 @@ export default function Landing() {
         </FeatureRow>
       </Box>
 
+      {/* FAQ — rendered as content and as FAQPage JSON-LD for the engines. */}
+      <Box id="faq" sx={{ scrollMarginTop: 24, maxWidth: 820, mx: 'auto' }}>
+        <Eyebrow>FAQ</Eyebrow>
+        <Typography variant="h2" component="h2" sx={{ mt: 1, mb: 1 }}>Frequently asked questions</Typography>
+        <Typography color="text.secondary" sx={{ maxWidth: '62ch', mb: 4 }}>
+          The questions a marketing lead asks before buying, answered in plain language.
+        </Typography>
+        <Stack sx={{ gap: 0, borderTop: 1, borderColor: 'divider' }}>
+          {faqs.map((f) => (
+            <Box key={f.q} sx={{
+              py: 3, borderBottom: 1, borderColor: 'divider',
+            }}>
+              <Typography variant="h3" component="h3" sx={{ fontSize: 17, mb: 1 }}>{f.q}</Typography>
+              <Typography color="text.secondary" sx={{ lineHeight: 1.6, maxWidth: '70ch' }}>{f.a}</Typography>
+            </Box>
+          ))}
+        </Stack>
+        <JsonLd data={faqJsonLd} />
+      </Box>
+
+      {/* PRICING — one plan, honest copy, no promised feature the code lacks. */}
       <Box id="pricing" sx={{ scrollMarginTop: 24 }}>
         <Eyebrow>Pricing</Eyebrow>
-        <Typography variant="h2" sx={{ mt: 1, mb: 1 }}>Track it weekly, get every fix</Typography>
+        <Typography variant="h2" component="h2" sx={{ mt: 1, mb: 1 }}>Track it weekly, get every fix</Typography>
         <Typography color="text.secondary" sx={{ maxWidth: '62ch', mb: 3.5 }}>
-          One plan. Fifty tracked queries, five competitors, five engines, a run every Monday plus two you start yourself, and the full fix list with code you can paste.
+          One plan. Fifty tracked queries, five competitors, five engines, a run every Monday plus
+          up to three a week you start yourself, and the full fix list with code you can paste.
         </Typography>
         <Paper sx={{ p: { xs: 2.5, md: 4 }, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '2fr 1fr' }, gap: { xs: 3, md: 5 } }}>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 3 }}>
@@ -310,7 +421,7 @@ export default function Landing() {
                   'Competitor share of voice on your queries',
                   'Accuracy check: what engines get wrong about you',
                   'Source map of every page engines cite',
-                  'An alert when you drop or a competitor overtakes you',
+                  'The winning pages read, with the move for each',
                 ].map((s) => <Typography key={s} variant="body2" color="text.secondary">{s}</Typography>)}
               </Stack>
             </Box>
