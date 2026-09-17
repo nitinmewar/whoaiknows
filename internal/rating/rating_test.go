@@ -705,3 +705,54 @@ func TestVerifyFindsARewriteOnceItIsPublished(t *testing.T) {
 		t.Fatalf("no draft: %+v", v)
 	}
 }
+
+// The key carries the page's host: crawl.SameSite lets a customer rewrite any
+// subdomain, so a key that is only a path names the wrong page and makes two
+// pages that share a path one fix.
+func TestRewriteKeyCarriesTheHost(t *testing.T) {
+	for _, c := range []struct{ url, key string }{
+		{"https://blog.acme.com/pricing", "rewrite:blog.acme.com/pricing"},
+		{"https://acme.com/pricing", "rewrite:acme.com/pricing"},
+		// www is a subdomain to crawl.SameSite, which normalises the site it
+		// compares against and never the host, so the key keeps it as given.
+		{"https://www.acme.com/", "rewrite:www.acme.com/"},
+		{"https://acme.com", "rewrite:acme.com/"},
+		{"HTTPS://Acme.COM/Pricing", "rewrite:acme.com/Pricing"},
+	} {
+		if got := RewriteKey(c.url); got != c.key {
+			t.Fatalf("RewriteKey(%q) = %q, want %q", c.url, got, c.key)
+		}
+	}
+}
+
+// Verification fetches the host the key names, so a draft written for a
+// subdomain is checked there and not on the apex, which never carries its
+// words. A key stored before the host was in it is a path on the site's own
+// domain and must keep working.
+func TestVerifyFetchesTheHostInTheRewriteKey(t *testing.T) {
+	apex := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><head><title>Acme</title></head><body><p>Acme Widgets is a Berlin widget maker for teams.</p></body></html>`)
+	}))
+	defer apex.Close()
+	blog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<html><head><title>Pricing</title></head><body><h2>How Much Does Acme Widgets Cost?</h2><p>Twelve dollars a month.</p></body></html>`)
+	}))
+	defer blog.Close()
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	body, _ := json.Marshal(llm.RewriteOut{FAQ: []llm.FAQ{{Q: "How much does Acme Widgets cost?", A: "Twelve dollars a month."}}})
+	key := "rewrite:" + strings.TrimPrefix(blog.URL, "http://") + "/pricing"
+	keys := []string{key, "rewrite:/pricing"}
+	proof := map[string][]string{key: RewriteProof(body), "rewrite:/pricing": RewriteProof(body)}
+
+	got, err := Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, apex.URL, proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got[key]; !v.Verified || v.Note != "" {
+		t.Fatalf("the draft's words are on the host the key names: %+v", v)
+	}
+	if v := got["rewrite:/pricing"]; v.Verified || v.Unverifiable || v.Note == "" {
+		t.Fatalf("a path-only key is the site's own domain, which has nothing: %+v", v)
+	}
+}

@@ -281,12 +281,16 @@ function AuditArtifact({ fix: f }: { fix: Fix }) {
 }
 
 // The page a fix is about, when Go already knows which one it is: a draft's
-// key carries its path, and the signals the refresh bucket is made of are all
-// measured on the homepage (rating.Run reads the first page it crawled).
+// key carries its host and path (an older one carries a bare path, which is
+// this site), and the signals the refresh bucket is made of are all measured
+// on the homepage (rating.Run reads the first page it crawled).
 const homepageFix = ['definition', 'structure', 'faq', 'accuracy']
 function fixTarget(key: string, domain: string): string {
   if (!domain) return ''
-  if (key.startsWith('rewrite:')) return `https://${domain}${key.slice('rewrite:'.length)}`
+  if (key.startsWith('rewrite:')) {
+    const page = key.slice('rewrite:'.length)
+    return page.startsWith('/') ? `https://${domain}${page}` : `https://${page}`
+  }
   return homepageFix.includes(key) ? `https://${domain}/` : ''
 }
 

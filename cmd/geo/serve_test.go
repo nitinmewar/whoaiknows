@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -133,5 +134,28 @@ func TestAFailedDraftIsFinishedOnceAndNeverRetried(t *testing.T) {
 	}
 	if shell.Error != "we could not read this page" || calls != 0 {
 		t.Fatalf("javascript shell: %q after %d model calls", shell.Error, calls)
+	}
+}
+
+// The fix key carries the page's host, but a fix marked done before it did is
+// stored as a bare path. Both must find the draft's words, or a customer who
+// published one never sees it verified.
+func TestRewriteProofIsFoundUnderTheOldPathKeyToo(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	site := draftSite(t, d)
+	id, err := d.CreateRewrite(ctx, site.ID, "https://blog.acme.com/pricing", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(llm.RewriteOut{FAQ: []llm.FAQ{{Q: "How much does Acme cost?", A: "Twelve dollars."}}})
+	if err := d.FinishDraft(ctx, id, body, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	proof := rewriteProof(ctx, d, site.ID)
+	for _, k := range []string{"rewrite:blog.acme.com/pricing", "rewrite:/pricing"} {
+		if len(proof[k]) != 1 || proof[k][0] != "How much does Acme cost?" {
+			t.Fatalf("proof for %s: %v", k, proof[k])
+		}
 	}
 }

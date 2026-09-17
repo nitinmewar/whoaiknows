@@ -98,14 +98,21 @@ func rewriteBrief(in RewriteInput, page crawl.Page) llm.RewriteBrief {
 	return b
 }
 
-// RewriteKey is the fix key a draft for this page creates. The path is the
-// identity, so rewriting the same page twice is one fix, not two.
+// RewriteKey is the fix key a draft for this page creates. Host and path are
+// the identity: rewriting the same page twice is one fix, but a customer may
+// rewrite any subdomain (crawl.SameSite), so the same path on two hosts is two
+// fixes and verification knows which page to read. A target with no host
+// yields the bare path keys written before this, which still verify.
 func RewriteKey(target string) string {
-	path := "/"
-	if u, err := url.Parse(target); err == nil && u.Path != "" {
-		path = u.Path
+	u, err := url.Parse(target)
+	if err != nil {
+		return "rewrite:/"
 	}
-	return "rewrite:" + path
+	path := u.Path
+	if path == "" {
+		path = "/"
+	}
+	return "rewrite:" + strings.ToLower(u.Host) + path
 }
 
 // RewriteFix is the fix a finished draft adds to the site's list: the copy is
