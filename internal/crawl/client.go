@@ -58,6 +58,9 @@ func blockedIP(ip net.IP) bool {
 type Client struct {
 	http         *http.Client
 	AllowPrivate bool // tests only: lets httptest servers on loopback be crawled
+	// BotPace overrides the bot audit's one-request-per-second-per-host
+	// pacing. Zero keeps it; tests lower it.
+	BotPace time.Duration
 }
 
 func NewClient() *Client {

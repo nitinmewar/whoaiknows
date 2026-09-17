@@ -55,6 +55,10 @@ type Options struct {
 	// KnownPages are notes from the previous runs; a page read recently is
 	// reused with fresh counts and not fetched again.
 	KnownPages []PageNote
+	// BotAudit is what each AI crawler got when the worker visited the site
+	// just before this run (spec/22 §5). Tracked runs only: we fetch under a
+	// crawler's name on a claimed site, never on a free rating.
+	BotAudit *crawl.BotAudit
 }
 
 // BudgetHit reports whether the run stopped asking engines at its cost cap.
@@ -151,6 +155,9 @@ type Rating struct {
 	ShareOfVoice []SOVRow
 	Rivals       []Rival
 	Pages        []PageNote // the cited pages this run read; nil on the free rating
+	// BotAudit is what each AI crawler got the moment this run started; nil
+	// on the free rating, which is never visited under a crawler's name.
+	BotAudit *crawl.BotAudit
 	// Models is engine to model slug for this run, so a trend can mark the
 	// run where one changed. Only engines that answered are listed.
 	Models        map[string]string
@@ -169,7 +176,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	if o.Pages == 0 {
 		o.Pages = 11
 	}
-	r := &Rating{Domain: domain}
+	r := &Rating{Domain: domain, BotAudit: o.BotAudit}
 	prog := Progress{Stage: "crawl"}
 	report := func() {
 		if o.OnProgress != nil {
