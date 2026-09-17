@@ -129,6 +129,17 @@ func (c *Client) BotAudit(ctx context.Context, base string, cited []string) (Bot
 	return a, nil
 }
 
+// SameSite reports whether raw is a web URL on the site or a subdomain of it.
+// It is the gate on every URL a customer hands us to act on (spec/22 §3): a
+// lookalike host and a path that merely names them are not their site.
+func SameSite(site, raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	return sameSite(site, u.Host)
+}
+
 // sameSite reports whether host is the site or a subdomain of it. The port is
 // part of the comparison so two test servers on loopback stay different sites.
 func sameSite(site, host string) bool {
