@@ -4,6 +4,9 @@ export type Breakdown = {
   // Beside the score, not inside it: answers that cited our own domain.
   // Missing on ratings stored before spec 15.
   Cited?: number; CitationRate?: number
+  // Named counts answers whose text names us; Recommended the ones that name
+  // us first. Missing on ratings stored before spec 21.
+  Named?: number; Recommended?: number; RecommendedRate?: number
   // Answers that read the web; the rest came from the model's memory.
   Searched?: number
 }
@@ -12,6 +15,7 @@ export type Result = {
   Engine: string; Query: string; Missing: boolean; Mentioned: boolean; Position: number
   // Mentioned is Named or Cited. Both absent on ratings stored before spec 15.
   Named?: boolean; Cited?: boolean; Searched?: boolean
+  Recommended?: boolean // named first; missing before spec 21
   Sentiment: string; Accuracy: string; Brands: string[] | null; Claims?: Claim[] | null
 }
 export type EngineScore = { Engine: string } & Breakdown
@@ -19,6 +23,7 @@ export type Answer = { engine: string; query: string; text: string; cited_urls: 
 export type Fix = {
   ID: number; Key: string; Category: string; Title: string; Detail: string
   Queries: string[] | null; Sources: string[] | null; Displaces: string; EstGain: number; Artifact: string
+  Effort?: 'S' | 'M' | 'L' // missing on ratings stored before spec 21
 }
 export type Diagnosis = { Query: string; Named: number; Attempted: number; Winners: string[] | null; Hosts: string[] | null; Pages?: string[] | null; Why: string }
 // A cited page a tracked run read (spec 16): what an engine saw there,

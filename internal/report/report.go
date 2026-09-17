@@ -35,6 +35,118 @@ func move(now, prev int) string {
 	}
 }
 
+// plural says "1 answer", "2 answers".
+func plural(n int, word string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, word)
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}
+
+// Verdict is the one line a customer reads first, on the Overview and at the
+// top of the weekly mail, built once so the two never disagree (spec/21 §2).
+// It leads with recommended (named first), then named, then what the
+// competitors got, then whether each engine knows the business, then the
+// score and its move. prev is nil on the first tracked run.
+func Verdict(now, prev *rating.Rating) string {
+	o := now.Overall
+	var b strings.Builder
+	fmt.Fprintf(&b, "Across %s on %s, ", plural(len(now.Queries), "buying question"), plural(len(now.PerEngine), "AI engine"))
+	if o.Recommended == 0 {
+		fmt.Fprintf(&b, "you are not yet recommended in any answer and named in %d of %d. ", o.Named, o.Attempted)
+	} else {
+		fmt.Fprintf(&b, "you are recommended in %s and named in %d of %d. ", plural(o.Recommended, "answer"), o.Named, o.Attempted)
+	}
+	fmt.Fprintf(&b, "Competitors are named in %d. ", rivalAnswers(now))
+	b.WriteString(recognition(now))
+	if prev == nil {
+		fmt.Fprintf(&b, "Score %d, your first tracked run.", o.Score)
+	} else {
+		fmt.Fprintf(&b, "Score %d, %s from last week.", o.Score, move(o.Score, prev.Overall.Score))
+	}
+	return b.String()
+}
+
+// rivalAnswers counts answers that name a brand other than ours. Brands is
+// the judge's ordered list and Position is our place in it, or len+1 when
+// we are absent, so the others are the list minus us.
+func rivalAnswers(r *rating.Rating) int {
+	n := 0
+	for _, res := range r.Results {
+		if res.Missing {
+			continue
+		}
+		others := len(res.Brands)
+		if res.Named && res.Position <= len(res.Brands) {
+			others--
+		}
+		if others > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// recognition says, per engine, whether it knows the business: never named
+// it, names it and gets facts wrong, or describes it correctly. Engines in
+// the run's order; a sentence per group, so five engines read as one line.
+func recognition(r *rating.Rating) string {
+	named, wrong := map[string]int{}, map[string]int{}
+	for _, res := range r.Results {
+		if res.Missing || !res.Named {
+			continue
+		}
+		named[res.Engine]++
+		if res.Accuracy == "wrong" {
+			wrong[res.Engine]++
+		}
+	}
+	var ok, bad, none []string
+	for _, e := range r.PerEngine {
+		switch {
+		case named[e.Engine] == 0:
+			none = append(none, label(e.Engine))
+		case wrong[e.Engine] > 0:
+			bad = append(bad, label(e.Engine))
+		default:
+			ok = append(ok, label(e.Engine))
+		}
+	}
+	var parts []string
+	if len(ok) > 0 {
+		parts = append(parts, list(ok)+" "+verb(len(ok), "describe")+" you correctly")
+	}
+	if len(bad) > 0 {
+		parts = append(parts, list(bad)+" "+verb(len(bad), "get")+" facts about you wrong")
+	}
+	if len(none) > 0 {
+		parts = append(parts, list(none)+" "+verb(len(none), "have")+" never heard of you")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "; ") + ". "
+}
+
+func list(names []string) string {
+	if len(names) <= 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+func verb(n int, plural string) string {
+	if n == 1 {
+		switch plural {
+		case "have":
+			return "has"
+		default:
+			return plural + "s"
+		}
+	}
+	return plural
+}
+
 // namedQueries is the set of prompts at least one engine named the brand on.
 func namedQueries(r *rating.Rating) map[string]bool {
 	out := map[string]bool{}

@@ -29,6 +29,80 @@ type Fix struct {
 	Displaces string   // competitor holding the slot
 	EstGain   int      // points, from recomputing the score with the fix applied
 	Artifact  string   // artifact kind that implements it, if any
+	Effort    string   // S|M|L, a lookup by key in Go, never a model's guess
+}
+
+// efforts is the size of each fix as a customer would plan it: S is a file
+// or a sentence, M is a page to write, L is a project or someone else's
+// site. Presence fixes are keyed by host and share one entry (spec/21 §3).
+var efforts = map[string]string{
+	"robots": "S", "jsonld": "S", "definition": "S",
+	"structure": "M", "faq": "M", "accuracy": "M", "entity_page": "M",
+	"comparison": "L", "server_rendered": "L", "presence": "L",
+}
+
+// effortOf returns the effort for a fix key and whether the key is known;
+// an unknown key is M so the customer sees something, and a test fails so
+// it does not ship that way.
+func effortOf(key string) (string, bool) {
+	k, _, _ := strings.Cut(key, ":")
+	e, ok := efforts[k]
+	if !ok {
+		return "M", false
+	}
+	return e, true
+}
+
+// rankFixes orders fixes the way the customer would act on them: those that
+// target a question on the customer's own list first, then those resting
+// on a page we read, then the smallest job, and only then the modelled
+// gain. With no list (a free rating) the first two tiers are flat and the
+// gain order stands. IDs are renumbered so the writer's copy lands by ID.
+func rankFixes(fixes []Fix, kept []string, diags []Diagnosis) []Fix {
+	isKept := map[string]bool{}
+	for _, q := range kept {
+		isKept[q] = true
+	}
+	read := map[string]bool{}
+	for _, d := range diags {
+		if len(d.Pages) > 0 {
+			read[d.Query] = true
+		}
+	}
+	tier := func(f Fix) (relevant, evidence int) {
+		for _, q := range f.Queries {
+			if isKept[q] {
+				relevant = 1
+			}
+			if read[q] {
+				evidence = 1
+			}
+		}
+		return
+	}
+	effortRank := map[string]int{"S": 0, "M": 1, "L": 2}
+	out := append([]Fix(nil), fixes...)
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, ei := tier(out[i])
+		rj, ej := tier(out[j])
+		if ri != rj {
+			return ri > rj
+		}
+		if ei != ej {
+			return ei > ej
+		}
+		if len(kept) > 0 && out[i].Effort != out[j].Effort {
+			return effortRank[out[i].Effort] < effortRank[out[j].Effort]
+		}
+		if out[i].EstGain != out[j].EstGain {
+			return out[i].EstGain > out[j].EstGain
+		}
+		return out[i].Key < out[j].Key
+	})
+	for i := range out {
+		out[i].ID = i + 1
+	}
+	return out
 }
 
 type Diagnosis struct {
@@ -85,6 +159,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 	var fixes []Fix
 	add := func(f Fix) {
 		f.ID = len(fixes) + 1
+		f.Effort, _ = effortOf(f.Key)
 		fixes = append(fixes, f)
 	}
 	queriesOf := func(idx []int) []string {
