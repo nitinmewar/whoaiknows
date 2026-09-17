@@ -75,6 +75,19 @@ export const pagePath = (raw: string) => {
   return pathname === '/' && !search ? 'home page' : (pathname + search).slice(0, 60)
 }
 
+// What each AI crawler got when we visited the site as it (spec/22 §5).
+// crawl.BotAudit in Go, lowercase json tags.
+export type BotResult = { bot: string; url: string; allowed: boolean; status: number; bytes: number; ms: number; err?: string }
+export type BotFinding = { key: string; evidence: string[]; artifact?: string }
+export type BotAudit = {
+  at: string
+  urls: string[]
+  sitemap?: string
+  results: BotResult[] // one row per URL per bot, plus one as 'control': our own crawler
+  findings: BotFinding[]
+  requests: number
+}
+
 export type Rating = {
   Domain: string
   Profile: { name: string; what: string; audience?: string; category: string; location: string; competitors: string[] | null } // Go json tags are lowercase here
@@ -92,6 +105,7 @@ export type Rating = {
   ShareOfVoice: SOVRow[] | null
   Rivals: Rival[] | null
   Pages?: PageNote[] | null // tracked runs made after spec 16
+  BotAudit?: BotAudit | null // claimed sites only; never on a free rating
   Signals: Signals
   Detail: SignalDetail
   BlockedAIBots: string[] | null
@@ -247,6 +261,11 @@ export const getFixesDone = () => call<{ fixes: FixDone[] }>('/api/site/fixes')
 export const markFixDone = (key: string) => post<{ fixes: FixDone[] }>('/api/site/fixes/done', { key })
 export const unmarkFix = (key: string) =>
   call<{ fixes: FixDone[] }>(`/api/site/fixes/done/${encodeURIComponent(key)}`, { method: 'DELETE' })
+// The last visit we made as each AI crawler, and a request for another one.
+// Once a day per site; a second ask inside the day is a 429.
+export const getAudit = () => call<{ bot_audit: BotAudit | null; bot_audit_at: string | null }>('/api/site/audit')
+export const runAudit = () => post<{ queued: boolean }>('/api/site/audit')
+
 export const getLatest = () => call<Latest>('/api/site/latest')
 export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/api/site/runs/${id}/full`)
 
