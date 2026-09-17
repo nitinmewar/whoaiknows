@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Alert, Box, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
 import Chart, { Legend, type Line } from '../components/Chart'
-import { Card, CardHead, MetricTabs, Stat, StatRow, Tag, tabular } from '../components/ui'
+import { Card, CardHead, MetricTabs, Stat, StatRow, Tag, ago, tabular } from '../components/ui'
 import { engineShort, getAdminOverview, type AdminOverview } from '../api'
 import { useTokens, type Tone } from '../theme'
 
@@ -13,11 +13,6 @@ import { useTokens, type Tone } from '../theme'
 
 const usd = (n: number) => `$${n.toFixed(n >= 100 ? 0 : 2)}`
 const when = (s: string | null) => (s ? new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
-const ago = (s: string | null) => {
-  if (!s) return ''
-  const m = Math.round((Date.now() - new Date(s).getTime()) / 60000)
-  return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`
-}
 const planTone: Record<string, Tone> = { active: 'green', past_due: 'orange', canceled: 'grey', none: 'grey' }
 const statusTone: Record<string, Tone> = { done: 'green', pending: 'blue', failed: 'red' }
 const engineName = (e: string) => (e === 'llm' ? 'Judge & writer' : engineShort[e] ?? e)

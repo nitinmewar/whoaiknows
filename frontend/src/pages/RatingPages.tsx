@@ -3,15 +3,16 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useApp, useSiteRating } from '../AppLayout'
-import { BrandRow, Card, Eyebrow, Tag, tabular } from '../components/ui'
+import { BrandRow, Card, CopyButton, Eyebrow, Tag, tabular } from '../components/ui'
 import { Gain } from '../components/ResultView'
+import BotMatrix from '../components/BotMatrix'
 import { EarnSection } from '../components/Earn'
 import { NoSite } from './Lists'
 import {
   ApiError, bucketLabel, buckets, categoryLabel, getFixesDone, markFixDone, pagePath, requestRewrite, safeURL,
   sourceTypeLabel, unmarkFix, type Fix, type FixDone, type Fixes, type PageNote, type Rating,
 } from '../api'
-import { useTokens, type Tone } from '../theme'
+import { mono, useTokens, type Tone } from '../theme'
 
 const sourceTone: Record<string, Tone> = {
   review_site: 'orange', listicle: 'orange', news: 'orange', forum: 'blue', competitor: 'violet', docs: 'green', directory: 'grey', other: 'grey',
@@ -242,6 +243,43 @@ function Done({ fix, done, onChange }: { fix: Fix; done?: FixDone; onChange: (r:
   )
 }
 
+// The bot audit's findings carry their artifact as content (spec/22 §5), not
+// as the kind of one of the run's artifacts, so the card shows it here instead
+// of sending the customer to the report's tabs. Three shapes: a corrected
+// robots.txt, the one sentence naming the edge setting, the dead URLs.
+const fromAudit = (key: string) => key === 'sitemap' || key.startsWith('bot_blocked:') || key.startsWith('broken:')
+
+function AuditArtifact({ fix: f }: { fix: Fix }) {
+  const t = useTokens()
+  const urls = f.Key.startsWith('broken:')
+  const lines = f.Artifact.split('\n').map((l) => l.trim()).filter(Boolean)
+  const sentence = !urls && lines.length === 1
+  return (
+    <Box sx={{ mt: 1.5 }}>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.75 }}>
+        <Eyebrow>{urls ? 'The pages' : sentence ? 'The setting' : 'Your robots.txt, corrected'}</Eyebrow>
+        <CopyButton text={f.Artifact} />
+      </Stack>
+      {sentence && <Typography variant="body2">{f.Artifact}</Typography>}
+      {urls && (
+        <Stack component="ul" sx={{ gap: 0.25, m: 0, pl: 2.5 }}>
+          {lines.map((u) => (
+            <Typography key={u} component="li" variant="body2" sx={{ fontFamily: mono, fontSize: 13, wordBreak: 'break-all' }}>{u}</Typography>
+          ))}
+        </Stack>
+      )}
+      {!sentence && !urls && (
+        <Box component="pre" sx={{
+          m: 0, p: 1.5, borderRadius: '8px', bgcolor: t.sunken, overflowX: 'auto',
+          fontFamily: mono, fontSize: 13, lineHeight: 1.55,
+        }}>
+          {f.Artifact}
+        </Box>
+      )}
+    </Box>
+  )
+}
+
 // The page a fix is about, when Go already knows which one it is: a draft's
 // key carries its path, and the signals the refresh bucket is made of are all
 // measured on the homepage (rating.Run reads the first page it crawled).
@@ -307,11 +345,11 @@ function FixCard({ fix: f, rank, full, domain, done, onChange }: {
           </Button>
         ) : (
           <>
-            {f.Artifact && (
+            {f.Artifact && (fromAudit(f.Key) ? <AuditArtifact fix={f} /> : (
               <Button component={RouterLink} to={`${full}#artifacts`} size="small" variant="text" sx={{ mt: 1.5, ml: -1 }}>
                 Open the ready-to-paste code
               </Button>
-            )}
+            ))}
             {target && <Rewrite fix={f} url={target} />}
           </>
         )}
@@ -341,11 +379,14 @@ export function FixesPage() {
           <FixCard key={f.Key || f.ID} fix={f} rank={fixes.indexOf(f) + 1} full={full} domain={me.site?.domain ?? ''}
             done={byKey.get(f.Key)} onChange={setSaved} />
         )
-        // A bucket with nothing in it is left out, except earn: its content is
-        // the list of pages to earn a mention on, not a fix card. Fixes from a
-        // rating stored before spec 22 carry no bucket and keep the flat list.
-        const groups = buckets.map((b) => [b, fixes.filter((f) => f.Bucket === b)] as const)
-          .filter(([b, list]) => list.length || b === 'earn')
+        // A bucket with nothing in it is left out, except technical and earn:
+        // the crawler matrix lives in one and the pages to earn a mention on in
+        // the other, and neither is a fix card. Fixes from a rating stored
+        // before spec 22 carry no bucket at all and keep the old flat list.
+        const all = buckets.map((b) => [b, fixes.filter((f) => f.Bucket === b)] as const)
+        const groups = all.some(([, list]) => list.length)
+          ? all.filter(([b, list]) => list.length || b === 'technical' || b === 'earn')
+          : []
         const loose = fixes.filter((f) => !f.Bucket || !buckets.includes(f.Bucket))
         return (
           <Stack sx={{ gap: 2, maxWidth: 880 }}>
@@ -357,7 +398,9 @@ export function FixesPage() {
             {groups.map(([b, list]) => (
               <Stack key={b} sx={{ gap: 2 }}>
                 <Typography variant="h4" component="h2">{bucketLabel[b]}</Typography>
+                {b === 'technical' && <BotMatrix fallback={r.BotAudit} />}
                 {list.map(card)}
+                {!list.length && b === 'technical' && <Typography color="text.secondary">Nothing to fix here.</Typography>}
                 {b === 'earn' && <EarnSection share={r.Overall.ExternalShare} anyCitations={!!r.Sources?.length} />}
               </Stack>
             ))}

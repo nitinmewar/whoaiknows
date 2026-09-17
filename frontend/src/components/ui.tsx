@@ -10,6 +10,14 @@ import { seriesColor, useTokens, type Tone } from '../theme'
 
 export const tabular = { fontVariantNumeric: 'tabular-nums' } as const
 
+// How long ago, in the coarsest unit that still reads: nothing here is worth a
+// second's precision.
+export const ago = (s: string | null | undefined) => {
+  if (!s) return ''
+  const m = Math.round((Date.now() - new Date(s).getTime()) / 60000)
+  return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`
+}
+
 // The one way anything paste-ready leaves the app: the clipboard, never a
 // download and never a push to the customer's site.
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
