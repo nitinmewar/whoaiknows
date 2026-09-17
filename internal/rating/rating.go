@@ -453,10 +453,16 @@ func crawlSite(ctx context.Context, c *crawl.Client, domain string, o Options) (
 		return c.Site(ctx, o.BaseURL, o.Pages)
 	}
 	site, err := c.Site(ctx, "https://"+domain, o.Pages)
-	if err != nil {
-		site, err = c.Site(ctx, "http://"+domain, o.Pages)
+	if err == nil {
+		return site, nil
 	}
-	return site, err
+	site, err2 := c.Site(ctx, "http://"+domain, o.Pages)
+	if err2 == nil {
+		return site, nil
+	}
+	// The customer reads this on the runs page; the Go errors go to the log.
+	log.Printf("rating %s: crawl failed twice: %v; %v", domain, err, err2)
+	return nil, fmt.Errorf("%s did not answer on https or http. Either the address is wrong, the site is down, or it blocks automated readers", domain)
 }
 
 func toScore(rs []Result, eng string) []score.Result {

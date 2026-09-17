@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -525,4 +527,32 @@ func pageNotesFor(user string) string {
 		notes = append(notes, fmt.Sprintf(`{"url":%q,"what":"a roundup with a price table","why":"Its table carries prices.","do":"Publish a dated table with delivery time."}`, pg.URL))
 	}
 	return `{"pages":[` + strings.Join(notes, ",") + `]}`
+}
+
+// A site that accepts the connection and never answers (a WAF dropping an
+// unknown crawler, or a dead server) must produce one plain sentence for the
+// customer and both attempts, verbatim, in the log.
+func TestCrawlSiteExplainsASiteThatDoesNotAnswer(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, _, _ := w.(http.Hijacker).Hijack()
+		c.Close()
+	}))
+	defer s.Close()
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	domain := strings.TrimPrefix(s.URL, "http://")
+	_, err := crawlSite(context.Background(), cr, domain, Options{Pages: 1})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	want := domain + " did not answer on https or http"
+	if !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), `Get "`) {
+		t.Fatalf("customer error = %q, want plain sentence containing %q", err, want)
+	}
+	if l := logs.String(); !strings.Contains(l, "https://"+domain) || !strings.Contains(l, "http://"+domain) {
+		t.Fatalf("log = %q, want both attempts", l)
+	}
 }
