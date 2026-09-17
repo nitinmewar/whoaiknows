@@ -1,32 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Box, Button, Link, Skeleton, Stack, Typography } from '@mui/material'
-import { Card, Tag, tabular } from './ui'
+import { Box, Button, Skeleton, Stack, Typography } from '@mui/material'
+import { Card, PageLink, Tag, tabular } from './ui'
 import {
   citedIn, engineShort, externalShareLine, getOpportunities, kindLabel, oppActions, oppStatusLabel,
-  pagePath, requestOutreach, safeURL, setOpportunityStatus, type Opportunity,
+  requestOutreach, setOpportunityStatus, type Opportunity,
 } from '../api'
 import type { Tone } from '../theme'
 
 const kindTone: Record<string, Tone> = {
   community: 'blue', video: 'violet', review: 'orange', listicle: 'orange', other: 'grey',
-}
-
-// The host is what a customer recognises, the path is where the work happens.
-// A cited URL comes out of an engine answer, so it is only ever linked when it
-// is a well-formed http(s) URL.
-function OppLink({ o }: { o: Opportunity }) {
-  const href = safeURL(o.URL)
-  const path = pagePath(o.URL)
-  const inner = (
-    <>
-      <Box component="span" sx={{ fontWeight: 600 }}>{o.Host}</Box>
-      {path !== 'home page' && <Box component="span" sx={{ color: 'text.secondary' }}>{path}</Box>}
-    </>
-  )
-  return href
-    ? <Link href={href} target="_blank" rel="noopener noreferrer nofollow" sx={{ minWidth: 0, wordBreak: 'break-all' }}>{inner}</Link>
-    : <Typography component="span" sx={{ minWidth: 0, wordBreak: 'break-all' }}>{inner}</Typography>
 }
 
 function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) => void }) {
@@ -50,7 +33,7 @@ function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) =
   return (
     <Card sx={{ display: 'grid', gap: 1, minWidth: 0 }}>
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
-        <OppLink o={o} />
+        <PageLink url={o.URL} host={o.Host} />
         <Tag tone={kindTone[o.Kind] ?? 'grey'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
         {status && <Tag tone={o.Status === 'won' ? 'green' : 'grey'}>{status}</Tag>}
       </Stack>
@@ -114,7 +97,7 @@ export function EarnTeaser({ list, total }: { list: Opportunity[]; total: number
       <Stack sx={{ gap: 1 }}>
         {list.map((o) => (
           <Card key={o.URL} sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
-            <OppLink o={o} />
+            <PageLink url={o.URL} host={o.Host} />
             <Tag tone={kindTone[o.Kind] ?? 'grey'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
             <Typography variant="body2" color="text.secondary" sx={{ ...tabular, ml: 'auto' }}>{citedIn(o.Answers)}</Typography>
           </Card>
