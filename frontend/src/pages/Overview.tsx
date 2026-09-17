@@ -11,7 +11,7 @@ import {
   BrandMark, BrandRow, Card, CardHead, FilterChip, IconButtonSquare, MetricCell, MetricTabs, OpenIcon,
   RankBadge, Tag, VerdictLine, tabular,
 } from '../components/ui'
-import { ApiError, band, buckets, categoryLabel, createRating, createSite, engineShort, getTrend, sourceTypeLabel, type Bucket, type Rating, type RatingRow, type TrendPoint } from '../api'
+import { ApiError, band, buckets, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
 import { seriesColor, useTokens, type Tone } from '../theme'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
@@ -21,13 +21,10 @@ const sourceTone: Record<string, Tone> = {
 }
 const categoryTone: Record<string, Tone> = { technical: 'grey', entity: 'grey', content: 'orange', presence: 'blue', accuracy: 'red' }
 
-// What a bucket holds, counted from the fix list. Earn says what the work is,
-// because "3 fixes" reads as work on our own site; the count is the reason
-// either way, never an estimate.
-const bucketCount = (b: Bucket, n: number) =>
-  b === 'earn'
-    ? `${n} ${n === 1 ? 'site cites' : 'sites cite'} competitors on your questions`
-    : `${n} ${n === 1 ? 'fix' : 'fixes'}`
+// What a bucket holds, counted from the fix list. Earn is counted from the
+// opportunities instead (earnLine): the fix list is capped at eight and the
+// Earn section shows every page.
+const fixCount = (n: number) => (n ? `${n} ${n === 1 ? 'fix' : 'fixes'}` : null)
 
 const when = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''
@@ -268,8 +265,11 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
   const fixes = allFixes.slice(0, allFixes.some((f) => f.Bucket) ? 1 : 3)
   const others = buckets
     .filter((b) => b !== allFixes[0]?.Bucket)
-    .map((b) => ({ b, n: allFixes.filter((f) => f.Bucket === b).length }))
-    .filter(({ n }) => n > 0)
+    .map((b) => ({
+      b,
+      line: b === 'earn' ? earnLine(r.Opportunities?.length ?? 0) : fixCount(allFixes.filter((f) => f.Bucket === b).length),
+    }))
+    .filter(({ line }) => line)
 
   return (
     <Stack sx={{ gap: 1 }}>
@@ -465,10 +465,10 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           )}
           {others.length ? (
             <Stack sx={{ gap: 0.5, mt: 1.5 }}>
-              {others.map(({ b, n }) => (
+              {others.map(({ b, line }) => (
                 <Typography key={b} variant="body2" color="text.secondary">
                   <Box component="span" sx={{ fontWeight: 600, color: 'text.primary' }}>{b}</Box>
-                  {': '}{bucketCount(b, n)}
+                  {': '}{line}
                 </Typography>
               ))}
             </Stack>
