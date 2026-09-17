@@ -43,6 +43,24 @@ func scanSite(row pgx.Row) (Site, error) {
 	return s, err
 }
 
+// SetBotAudit stores what the AI crawlers got on the site itself, so the
+// newest audit is one read wherever the site is (spec/22 §5). The date is the
+// server's, never the caller's: it is what the daily limit is measured from.
+func (d *DB) SetBotAudit(ctx context.Context, siteID int64, audit []byte) error {
+	_, err := d.Exec(ctx, `UPDATE sites SET bot_audit = $2, bot_audit_at = now() WHERE id = $1`, siteID, audit)
+	return err
+}
+
+// EnqueueAudit queues one bot audit for a site, unless one is already
+// waiting. It is a job, never a run: an audit measures the site, not a week.
+func (d *DB) EnqueueAudit(ctx context.Context, siteID int64) error {
+	_, err := d.Exec(ctx, `INSERT INTO jobs (kind, payload)
+		SELECT 'audit', jsonb_build_object('site_id', $1::bigint)
+		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'audit' AND done_at IS NULL
+			AND payload->>'site_id' = $1::text)`, siteID)
+	return err
+}
+
 // SetMarket stores the country and language tracked runs ask in. Empty means
 // the engine's own default, so clearing is storing empty, not null.
 func (d *DB) SetMarket(ctx context.Context, siteID int64, country, language string) error {

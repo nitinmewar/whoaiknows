@@ -170,7 +170,11 @@ func (x *auditor) fetch(raw, ua string) (BotResult, []byte) {
 		r.Err = "request cap reached"
 		return r, nil
 	}
-	if d := botPace - time.Since(x.last[u.Host]); d > 0 {
+	pace := botPace
+	if x.c.BotPace > 0 {
+		pace = x.c.BotPace
+	}
+	if d := pace - time.Since(x.last[u.Host]); d > 0 {
 		select {
 		case <-x.ctx.Done():
 			r.Err = x.ctx.Err().Error()
