@@ -4,6 +4,9 @@ export type Breakdown = {
   // Beside the score, not inside it: answers that cited our own domain.
   // Missing on ratings stored before spec 15.
   Cited?: number; CitationRate?: number
+  // The share of everything the engines cited that is not ours: the size of
+  // the opportunity list. Missing on ratings stored before spec 22.
+  ExternalShare?: number
   // Named counts answers whose text names us; Recommended the ones that name
   // us first. Missing on ratings stored before spec 21.
   Named?: number; Recommended?: number; RecommendedRate?: number

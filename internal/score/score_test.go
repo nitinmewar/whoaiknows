@@ -129,3 +129,32 @@ func TestSearchedIsCountedNotScored(t *testing.T) {
 		t.Fatalf("Searched must not move the score: %d vs %d", got.Score, b.Score)
 	}
 }
+
+// ExternalShare is how much of what the engines cite is somebody else's page.
+// Like Cited it is counted beside the score and never inside it (spec/22 §4.1).
+func TestExternalShareIsCountedBesideTheScoreNotInsideIt(t *testing.T) {
+	rs := []Result{
+		{Mentioned: true, Position: 1, Accuracy: "ok", Citations: 2, OwnCitations: 1},
+		{Mentioned: false, Citations: 2},
+		{Mentioned: false, Citations: 1},
+		{Missing: true, Citations: 9}, // a missing answer cited nothing we can count
+	}
+	b := Compute(rs, Signals{})
+	if b.ExternalShare != 0.8 {
+		t.Fatalf("4 of 5 cited pages are not ours: %v", b.ExternalShare)
+	}
+	// Same inputs with every citation host flipped give the same score.
+	for i := range rs {
+		rs[i].OwnCitations = rs[i].Citations - rs[i].OwnCitations
+	}
+	got := Compute(rs, Signals{})
+	if got.Score != b.Score {
+		t.Fatalf("ExternalShare must not move the score: %d vs %d", got.Score, b.Score)
+	}
+	if got.ExternalShare != 0.2 {
+		t.Fatalf("flipped share: %v", got.ExternalShare)
+	}
+	if Compute([]Result{{Mentioned: true, Position: 1, Accuracy: "ok"}}, Signals{}).ExternalShare != 0 {
+		t.Fatal("no citations, no share")
+	}
+}
