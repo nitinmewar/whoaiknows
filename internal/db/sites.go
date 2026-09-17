@@ -19,15 +19,24 @@ type Site struct {
 	// empty for US English. See spec/14.
 	Country  string
 	Language string
+	// What the crawlers saw last time we visited as each of them (spec/22 §5),
+	// and the customer's GA4 connection (§6.2). GA4Token is a refresh token
+	// encrypted at rest: it is never logged and never leaves the server.
+	BotAudit    []byte
+	BotAuditAt  *time.Time
+	GA4Property string
+	GA4Token    []byte
 }
 
 // siteCols and scanSite are shared by every site read, so a column added here
 // cannot reach one caller and not another.
-const siteCols = `s.id, s.user_id, s.domain, COALESCE(f.slug, ''), s.country, s.language`
+const siteCols = `s.id, s.user_id, s.domain, COALESCE(f.slug, ''), s.country, s.language,
+	s.bot_audit, s.bot_audit_at, s.ga4_property, s.ga4_token`
 
 func scanSite(row pgx.Row) (Site, error) {
 	var s Site
-	err := row.Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug, &s.Country, &s.Language)
+	err := row.Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug, &s.Country, &s.Language,
+		&s.BotAudit, &s.BotAuditAt, &s.GA4Property, &s.GA4Token)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
