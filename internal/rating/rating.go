@@ -303,6 +303,9 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		r.Pages = pageNotes(r, cands, got, o.KnownPages, m)
 		linkPages(r)
 	}
+	// Ranked once the diagnoses know which pages were read, and before the
+	// writer sees the candidates, so its copy lands on the ranked ids.
+	r.Fixes = rankFixes(r.Fixes, o.Fixed, r.Diagnoses)
 	prog.Stage = "analyze"
 	report()
 

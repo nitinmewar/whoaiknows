@@ -207,6 +207,21 @@ func TestRunWithFixedQueriesAndCompetitors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Fixes that target the customer's own questions come before the rest,
+	// and the ids are sequential after the ranking (spec/21 §3).
+	seenOther := false
+	for i, f := range r.Fixes {
+		rel := false
+		for _, q := range f.Queries {
+			for _, k := range fixed {
+				rel = rel || q == k
+			}
+		}
+		if f.ID != i+1 || rel && seenOther {
+			t.Fatalf("fixes not ranked by relevance: %+v", r.Fixes)
+		}
+		seenOther = seenOther || !rel
+	}
 	if len(r.Queries) != 3 || r.Queries[0] != fixed[0] || r.Queries[2] != fixed[2] {
 		t.Fatalf("tracked queries must be used verbatim: %v", r.Queries)
 	}
