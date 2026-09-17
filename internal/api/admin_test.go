@@ -82,11 +82,13 @@ func TestAdminOverviewAggregatesAcrossUsersAndEngines(t *testing.T) {
 		})
 		return raw
 	}
-	r1, _ := s.DB.CreateRun(ctx, site.ID)
+	r1, _ := s.DB.CreateRun(ctx, site.ID, "weekly")
 	s.DB.FinishRun(ctx, r1, result(40), 0.30, "")
-	r2, _ := s.DB.CreateRun(ctx, site.ID)
+	backdate(t, s, site.ID)
+	r2, _ := s.DB.CreateRun(ctx, site.ID, "weekly")
 	s.DB.FinishRun(ctx, r2, nil, 0, "crawl: boom")
-	r3, _ := s.DB.CreateRun(ctx, site.ID) // pending
+	backdate(t, s, site.ID)
+	r3, _ := s.DB.CreateRun(ctx, site.ID, "manual") // pending
 	_ = r3
 	// The worker would have finished every job but the pending run's.
 	s.DB.Exec(ctx, `UPDATE jobs SET done_at = now() WHERE kind = 'free_rating' OR payload->>'run_id' IN ($1, $2)`, fmt.Sprint(r1), fmt.Sprint(r2))

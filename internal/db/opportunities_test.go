@@ -122,7 +122,9 @@ func TestDBDoesNotImportTheRatingPackage(t *testing.T) {
 func newRun(t *testing.T, d *DB, siteID int64) int64 {
 	t.Helper()
 	ctx := context.Background()
-	id, err := d.CreateRun(ctx, siteID)
+	// One run a day per site: push the earlier ones back so this is a new day.
+	d.Exec(ctx, `UPDATE runs SET created_at = created_at - interval '1 day' WHERE site_id = $1`, siteID)
+	id, err := d.CreateRun(ctx, siteID, "weekly")
 	if err != nil {
 		t.Fatal(err)
 	}

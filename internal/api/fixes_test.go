@@ -12,10 +12,20 @@ import (
 	"geo/internal/score"
 )
 
+// backdate moves a site's runs one day into the past, so a test can build
+// several days of history without waiting for the one-run-a-day rule.
+func backdate(t *testing.T, s *Server, siteID int64) {
+	t.Helper()
+	if _, err := s.DB.Exec(context.Background(), `UPDATE runs SET created_at = created_at - interval '1 day' WHERE site_id = $1`, siteID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func runWith(t *testing.T, s *Server, siteID int64, r rating.Rating) {
 	t.Helper()
 	ctx := context.Background()
-	id, err := s.DB.CreateRun(ctx, siteID)
+	backdate(t, s, siteID)
+	id, err := s.DB.CreateRun(ctx, siteID, "weekly")
 	if err != nil {
 		t.Fatal(err)
 	}

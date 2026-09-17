@@ -183,7 +183,7 @@ export default function Overview() {
   if (err) return <Alert severity="error">{err}</Alert>
   if (!row) return <Skeleton variant="rounded" height={520} />
   if (row.status !== 'done' || !row.rating) return <Box sx={{ maxWidth: 960 }}><LiveRun row={row} /></Box>
-  return <Dashboard r={row.rating} full={full} weekly={row.kind === 'weekly'} ranAt={row.created_at} />
+  return <Dashboard r={row.rating} full={full} weekly={row.kind !== 'free'} ranAt={row.created_at} />
 }
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })

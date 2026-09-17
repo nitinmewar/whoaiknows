@@ -11,6 +11,7 @@ import (
 type Run struct {
 	ID         int64
 	SiteID     int64
+	Kind       string // weekly (the Monday scheduler) | manual (the dashboard)
 	Status     string // pending|done|failed
 	Result     []byte // the stored rating.Rating, nil until done
 	CostUSD    float64
@@ -19,17 +20,38 @@ type Run struct {
 	FinishedAt *time.Time
 }
 
-// CreateRun records a pending run and queues the job that performs it, in one
-// transaction. The partial unique index on pending runs turns a second call
-// while one is waiting into ErrDuplicate, so a site never has two in flight.
-func (d *DB) CreateRun(ctx context.Context, siteID int64) (int64, error) {
+// ErrRanToday is a second run for a site on the same UTC day: it would
+// sample the same answers again, so both the dashboard and the scheduler
+// are refused.
+var ErrRanToday = errors.New("already ran today")
+
+// CreateRun records a pending run of the given kind and queues the job that
+// performs it, in one transaction. The partial unique index on pending runs
+// turns a second call while one is waiting into ErrDuplicate, so a site
+// never has two in flight; a run created earlier today, whatever its
+// status, is ErrRanToday. The day check is a query, not a constraint,
+// because `at time zone` is not immutable; the pending index covers the
+// only realistic race, two clicks at once.
+func (d *DB) CreateRun(ctx context.Context, siteID int64, kind string) (int64, error) {
 	tx, err := d.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
+	var status string
+	err = tx.QueryRow(ctx, `SELECT status FROM runs WHERE site_id = $1
+		AND created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'
+		ORDER BY created_at DESC LIMIT 1`, siteID).Scan(&status)
+	switch {
+	case err == nil && status == "pending":
+		return 0, ErrDuplicate
+	case err == nil:
+		return 0, ErrRanToday
+	case !errors.Is(err, pgx.ErrNoRows):
+		return 0, err
+	}
 	var id int64
-	if err := tx.QueryRow(ctx, `INSERT INTO runs (site_id) VALUES ($1) RETURNING id`, siteID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO runs (site_id, kind) VALUES ($1, $2) RETURNING id`, siteID, kind).Scan(&id); err != nil {
 		if isDuplicate(err) {
 			return 0, ErrDuplicate
 		}
@@ -43,11 +65,12 @@ func (d *DB) CreateRun(ctx context.Context, siteID int64) (int64, error) {
 	return id, tx.Commit(ctx)
 }
 
-// RunsSince counts the runs a site created after since, whatever their
-// status: a failed run spent money too.
-func (d *DB) RunsSince(ctx context.Context, siteID int64, since time.Time) (int, error) {
+// ManualRunsSince counts the runs the customer started after since, whatever
+// their status: a failed run spent money too. Scheduled runs are the plan's
+// and do not count against the customer's three a week.
+func (d *DB) ManualRunsSince(ctx context.Context, siteID int64, since time.Time) (int, error) {
 	var n int
-	err := d.QueryRow(ctx, `SELECT count(*) FROM runs WHERE site_id = $1 AND created_at > $2`, siteID, since).Scan(&n)
+	err := d.QueryRow(ctx, `SELECT count(*) FROM runs WHERE site_id = $1 AND kind = 'manual' AND created_at > $2`, siteID, since).Scan(&n)
 	return n, err
 }
 
@@ -60,19 +83,21 @@ func (d *DB) SpendToday(ctx context.Context) (float64, error) {
 	return n, err
 }
 
-func (d *DB) Run(ctx context.Context, id int64) (Run, error) {
+// runCols is the one column list every run reader uses, so a new column
+// reaches all of them or none.
+const runCols = `id, site_id, kind, status, result, cost_usd::float8, COALESCE(error, ''), created_at, finished_at`
+
+func scanRun(row pgx.Row) (Run, error) {
 	var r Run
-	var errText *string
-	err := d.QueryRow(ctx,
-		`SELECT id, site_id, status, result, cost_usd::float8, error, created_at, finished_at FROM runs WHERE id = $1`, id).
-		Scan(&r.ID, &r.SiteID, &r.Status, &r.Result, &r.CostUSD, &errText, &r.CreatedAt, &r.FinishedAt)
+	err := row.Scan(&r.ID, &r.SiteID, &r.Kind, &r.Status, &r.Result, &r.CostUSD, &r.Error, &r.CreatedAt, &r.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
-	if errText != nil {
-		r.Error = *errText
-	}
 	return r, err
+}
+
+func (d *DB) Run(ctx context.Context, id int64) (Run, error) {
+	return scanRun(d.QueryRow(ctx, `SELECT `+runCols+` FROM runs WHERE id = $1`, id))
 }
 
 // FinishRun stores the outcome. An error text marks the run failed and is
@@ -93,17 +118,15 @@ func (d *DB) FinishRun(ctx context.Context, id int64, result []byte, cost float6
 
 // Runs lists a site's tracked runs, newest first.
 func (d *DB) Runs(ctx context.Context, siteID int64) ([]Run, error) {
-	rows, err := d.Query(ctx,
-		`SELECT id, site_id, status, result, cost_usd::float8, COALESCE(error, ''), created_at, finished_at
-		 FROM runs WHERE site_id = $1 ORDER BY created_at DESC, id DESC`, siteID)
+	rows, err := d.Query(ctx, `SELECT `+runCols+` FROM runs WHERE site_id = $1 ORDER BY created_at DESC, id DESC`, siteID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Run{}
 	for rows.Next() {
-		var r Run
-		if err := rows.Scan(&r.ID, &r.SiteID, &r.Status, &r.Result, &r.CostUSD, &r.Error, &r.CreatedAt, &r.FinishedAt); err != nil {
+		r, err := scanRun(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -140,30 +163,12 @@ func (d *DB) ActiveSites(ctx context.Context) ([]Site, error) {
 // LatestRun is the newest finished tracked run for a site, the one the
 // dashboard should be showing. ErrNotFound when the site has never had one.
 func (d *DB) LatestRun(ctx context.Context, siteID int64) (Run, error) {
-	var r Run
-	err := d.QueryRow(ctx, `SELECT id, site_id, status, result, cost_usd, created_at, finished_at
-		FROM runs WHERE site_id = $1 AND status = 'done' AND result IS NOT NULL
-		ORDER BY created_at DESC LIMIT 1`, siteID).
-		Scan(&r.ID, &r.SiteID, &r.Status, &r.Result, &r.CostUSD, &r.CreatedAt, &r.FinishedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return r, ErrNotFound
-	}
-	return r, err
+	return scanRun(d.QueryRow(ctx, `SELECT `+runCols+` FROM runs WHERE site_id = $1 AND status = 'done' AND result IS NOT NULL
+		ORDER BY created_at DESC LIMIT 1`, siteID))
 }
 
 // RunForSite loads one run, with ownership in the query rather than in the
 // caller, so a run id alone can never read another account's report.
 func (d *DB) RunForSite(ctx context.Context, siteID, runID int64) (Run, error) {
-	var r Run
-	var errText *string
-	err := d.QueryRow(ctx, `SELECT id, site_id, status, result, error, cost_usd, created_at, finished_at
-		FROM runs WHERE id = $1 AND site_id = $2`, runID, siteID).
-		Scan(&r.ID, &r.SiteID, &r.Status, &r.Result, &errText, &r.CostUSD, &r.CreatedAt, &r.FinishedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return r, ErrNotFound
-	}
-	if errText != nil {
-		r.Error = *errText
-	}
-	return r, err
+	return scanRun(d.QueryRow(ctx, `SELECT `+runCols+` FROM runs WHERE id = $1 AND site_id = $2`, runID, siteID))
 }

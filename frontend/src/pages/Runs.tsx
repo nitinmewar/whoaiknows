@@ -9,6 +9,8 @@ import type { Tone } from '../theme'
 
 const statusTone: Record<Run['status'], Tone> = { pending: 'blue', done: 'green', failed: 'red' }
 const statusLabel: Record<Run['status'], string> = { pending: 'Running', done: 'Done', failed: 'Failed' }
+const kindTone: Record<Run['kind'], Tone> = { free: 'grey', weekly: 'violet', manual: 'blue' }
+const kindLabel: Record<Run['kind'], string> = { free: 'Free rating', weekly: 'Scheduled', manual: 'Started by you' }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
@@ -45,7 +47,7 @@ export default function RunsPage() {
   if (err && !runs) return <Alert severity="error">{err}</Alert>
   if (!runs) return <Skeleton variant="rounded" height={320} />
 
-  const weekly = runs.filter((r) => r.kind === 'weekly').length
+  const tracked = runs.filter((r) => r.kind !== 'free').length
   const pending = runs.some((r) => r.status === 'pending')
   return (
     <Stack sx={{ gap: 2, maxWidth: 880 }}>
@@ -53,7 +55,7 @@ export default function RunsPage() {
         <Box>
           <Typography variant="h3" component="h1">Runs</Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '64ch' }}>
-            Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1. A tracked run happens every Monday on its own; this starts one now, up to two more a week.
+            Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1. A tracked run happens every Monday on its own. You can start up to three more a week from here, one a day.
           </Typography>
         </Box>
         {paid && (
@@ -69,7 +71,7 @@ export default function RunsPage() {
       </Stack>
       {err && <Alert severity="error">{err}</Alert>}
 
-      {!paid && weekly === 0 && (
+      {!paid && tracked === 0 && (
         <Alert severity="info" action={<Button component={RouterLink} to="/app/billing" size="small" variant="contained" sx={{ flex: 'none' }}>Start the plan</Button>}>
           Weekly runs start with a plan. Each one re-asks every engine every tracked query and adds a point to your trend.
         </Alert>
@@ -92,7 +94,7 @@ export default function RunsPage() {
               <TableRow key={`${r.kind}-${r.id}`}>
                 <TableCell sx={{ color: 'text.disabled', ...tabular }}>{runs.length - i}</TableCell>
                 <TableCell sx={tabular}>{when(r.created_at)}</TableCell>
-                <TableCell><Tag tone={r.kind === 'free' ? 'grey' : 'violet'}>{r.kind === 'free' ? 'Free rating' : 'Tracked'}</Tag></TableCell>
+                <TableCell><Tag tone={kindTone[r.kind]}>{kindLabel[r.kind]}</Tag></TableCell>
                 <TableCell>
                   <Stack sx={{ alignItems: 'flex-start', gap: 0.25 }}>
                     <Tag tone={statusTone[r.status]}>{statusLabel[r.status]}</Tag>
@@ -107,7 +109,7 @@ export default function RunsPage() {
                 <TableCell align="right">
                   {r.status === 'done' && (
                     <Stack direction="row" sx={{ gap: 0.5, justifyContent: 'flex-end' }}>
-                      {paid && r.kind === 'weekly' && (
+                      {paid && r.kind !== 'free' && (
                         <Button component="a" href={resultsCSVHref(r.id)} download size="small" variant="text" aria-label={`Download run ${r.id} as CSV`}>
                           CSV
                         </Button>
