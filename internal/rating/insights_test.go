@@ -450,21 +450,34 @@ func TestRivalSourcesComeFromTheAnswersThatSkipUs(t *testing.T) {
 	}
 }
 
-// Effort is a lookup by fix key in Go (spec/21 §3). A key without an entry
-// cannot ship: it would reach the customer as a guess.
-func TestEveryFixKeyHasAnEffort(t *testing.T) {
+// Effort and bucket are one lookup by fix key in Go (spec/21 §3, spec/22 §2).
+// A key missing from it cannot ship: it would reach the customer as a guess,
+// and with no bucket it would fall out of the Fixes page's four sections.
+func TestEveryFixKeyHasAnEffortAndABucket(t *testing.T) {
 	r, m := fixture()
 	for _, f := range fixCandidates(r, m) {
-		e, ok := effortOf(f.Key)
-		if !ok || f.Effort != e {
-			t.Fatalf("fix %q has no effort entry (got %q, ok=%v)", f.Key, f.Effort, ok)
+		k, ok := kindOf(f.Key)
+		if !ok || f.Effort != k.Effort || f.Bucket != k.Bucket {
+			t.Fatalf("fix %q has no table entry (got %q/%q, ok=%v)", f.Key, f.Effort, f.Bucket, ok)
 		}
 	}
-	if e, ok := effortOf("made-up"); ok || e != "M" {
-		t.Fatalf("unknown key must fall back to M and say so: %q %v", e, ok)
+	if k, ok := kindOf("made-up"); ok || k.Effort != "M" || k.Bucket != "" {
+		t.Fatalf("unknown key must fall back to M, no bucket, and say so: %+v %v", k, ok)
 	}
-	if e, _ := effortOf("presence:g2.com"); e != "L" {
-		t.Fatalf("presence is someone else's site: %q", e)
+	// Keys with a target match on the part before the colon, including the
+	// ones only later PRs produce: the table knows them now so they cannot
+	// ship bucketless.
+	for key, want := range map[string]fixKind{
+		"presence:g2.com":    {"L", "earn"},
+		"rewrite:/pricing":   {"M", "refresh"},
+		"bot_blocked:GPTBot": {"S", "technical"},
+		"broken:3":           {"S", "technical"},
+		"comparison":         {"L", "create"},
+		"entity_page":        {"M", "create"},
+	} {
+		if k, ok := kindOf(key); !ok || k != want {
+			t.Fatalf("%s: got %+v %v, want %+v", key, k, ok, want)
+		}
 	}
 }
 

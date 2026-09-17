@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 
 	"geo/internal/auth"
@@ -168,5 +169,64 @@ func TestFixesCarryTheirVerificationBack(t *testing.T) {
 	}
 	if r["presence:g2.com"]["verified_at"] != nil {
 		t.Fatalf("an unverifiable key never carries a date: %v", r["presence:g2.com"])
+	}
+}
+
+func bucketsOf(t *testing.T, out map[string]any, where string) []string {
+	t.Helper()
+	rt, _ := out["rating"].(map[string]any)
+	list, _ := rt["Fixes"].([]any)
+	if len(list) == 0 {
+		t.Fatalf("%s: no fixes in %v", where, out)
+	}
+	var got []string
+	for _, f := range list {
+		b, _ := f.(map[string]any)["Bucket"].(string)
+		if b == "" {
+			t.Fatalf("%s: a fix reached the app with no bucket: %v", where, f)
+		}
+		got = append(got, b)
+	}
+	return got
+}
+
+// The Fixes page groups fixes into the four buckets, so every fix the API
+// hands it carries one, under the Go field name: rating.Fix has no json tags
+// and frontend/src/api.ts mirrors that exactly (spec/22 §2).
+func TestFixesCarryTheirBucketToTheApp(t *testing.T) {
+	s, srv := testServer(t)
+	ctx := context.Background()
+	rt := rating.Rating{Domain: "buckets.co", Fixes: []rating.Fix{
+		{ID: 1, Key: "robots", Category: "technical", Bucket: "technical", Effort: "S"},
+		{ID: 2, Key: "faq", Category: "content", Bucket: "refresh", Effort: "M"},
+		{ID: 3, Key: "presence:g2.com", Category: "presence", Bucket: "earn", Effort: "L"},
+	}}
+	raw, _ := json.Marshal(rt)
+	want := []string{"technical", "refresh", "earn"}
+
+	// The public rating result.
+	slug, _, err := s.DB.CreateRating(ctx, "buckets.co", "owner@bk.co", "ip", s.Limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _ := s.DB.ClaimJob(ctx)
+	if err := s.DB.FinishRating(ctx, job.Payload.RatingID, raw, 0.4, ""); err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(t, srv)
+	_, out := c.get("/api/r/" + slug)
+	if got := bucketsOf(t, out, "public rating"); !slices.Equal(got, want) {
+		t.Fatalf("public rating buckets %v, want %v", got, want)
+	}
+
+	// The site's own latest run: what the Fixes page reads.
+	s.DB.CreateUser(ctx, "owner@bk.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@bk.co", "password": "rightpassword"}, true)
+	c.post("/api/site", map[string]string{"slug": slug}, true)
+	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@bk.co").ID)
+	runWith(t, s, site.ID, rt)
+	_, out = c.get("/api/site/latest")
+	if got := bucketsOf(t, out, "latest run"); !slices.Equal(got, want) {
+		t.Fatalf("latest run buckets %v, want %v", got, want)
 	}
 }
