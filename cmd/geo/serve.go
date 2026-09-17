@@ -425,14 +425,14 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 func sweepWon(ctx context.Context, d *db.DB, siteID, runID int64, r *rating.Rating) {
 	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	list, err := d.ListOpportunities(sctx, siteID, r.Opportunities)
+	rows, err := d.OpportunityRows(sctx, siteID)
 	if err != nil {
 		log.Printf("run %d: opportunities: %v", runID, err)
 		return
 	}
 	cited := rating.CitedWithUs(r)
 	var won []string
-	for _, o := range list {
+	for _, o := range api.MergeOpportunities(r.Opportunities, rows) {
 		if o.Status != "won" && cited[o.URL] {
 			won = append(won, o.URL)
 		}

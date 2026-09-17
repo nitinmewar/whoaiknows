@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"geo/internal/auth"
+	"geo/internal/db"
 	"geo/internal/rating"
 	"geo/internal/score"
 )
@@ -60,6 +62,37 @@ func TestPublicResultShowsThreeOpportunitiesAndTheLockedCount(t *testing.T) {
 	}
 	if rt["Overall"].(map[string]any)["ExternalShare"].(float64) != 0.8 {
 		t.Fatalf("the customer's own number travels with the rating: %v", rt["Overall"])
+	}
+}
+
+// The work a customer did on a page does not disappear in a week the engines
+// happen not to cite it, and a page this run counted that the table has never
+// seen reads new (spec/22 §4.2).
+func TestMergeKeepsTheWorkedPagesThisRunNoLongerCites(t *testing.T) {
+	run := []rating.Opportunity{{URL: "https://g2.com/x", Host: "g2.com", Kind: "review", Answers: 3}}
+	if fresh := MergeOpportunities(run, nil); len(fresh) != 1 || fresh[0].Status != "new" || fresh[0].Answers != 3 {
+		t.Fatalf("a page the table has never seen: %+v", fresh)
+	}
+	// This week's run cites neither stored page, and one the table has never seen.
+	won := int64(9)
+	list := MergeOpportunities(run, []db.OpportunityRow{
+		{URL: "https://reddit.com/r/crm/1", Status: "contacted", UpdatedAt: time.Now()},
+		{URL: "https://old.example/gone", Status: "skip"},
+		{URL: "https://g2.com/x", Status: "won", WonRunID: &won},
+	})
+	if len(list) != 3 || list[0].URL != "https://g2.com/x" || list[0].Answers != 3 {
+		t.Fatalf("this run's list comes first, ranked: %+v", list)
+	}
+	if list[0].Status != "won" || list[0].WonRunID == nil || *list[0].WonRunID != won {
+		t.Fatalf("the stored status rides on this run's row: %+v", list[0])
+	}
+	rest := map[string]Opportunity{list[1].URL: list[1], list[2].URL: list[2]}
+	kept := rest["https://reddit.com/r/crm/1"]
+	if kept.Status != "contacted" || kept.Answers != 0 || kept.Host != "reddit.com" || kept.Kind != "community" || kept.UpdatedAt.IsZero() {
+		t.Fatalf("a contacted page stays on the list at zero answers: %+v", kept)
+	}
+	if rest["https://old.example/gone"].Status != "skip" {
+		t.Fatalf("a skipped page stays skipped: %+v", rest)
 	}
 }
 
