@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
-import { Box, Paper, Stack, Typography } from '@mui/material'
+import { useState, type ReactNode } from 'react'
+import { Box, Button, Paper, Stack, Typography } from '@mui/material'
+import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded'
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
 import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRounded'
@@ -8,6 +9,22 @@ import NorthEastRoundedIcon from '@mui/icons-material/NorthEastRounded'
 import { seriesColor, useTokens, type Tone } from '../theme'
 
 export const tabular = { fontVariantNumeric: 'tabular-nums' } as const
+
+// The one way anything paste-ready leaves the app: the clipboard, never a
+// download and never a push to the customer's site.
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const [ok, setOk] = useState(false)
+  return (
+    <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={() => {
+      navigator.clipboard.writeText(text).then(() => {
+        setOk(true)
+        setTimeout(() => setOk(false), 1500)
+      })
+    }}>
+      {ok ? 'Copied' : label}
+    </Button>
+  )
+}
 
 export function Card({ children, sx, ...rest }: React.ComponentProps<typeof Paper>) {
   return <Paper {...rest} sx={{ p: 2, minWidth: 0, ...sx }}>{children}</Paper>
