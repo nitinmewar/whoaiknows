@@ -18,9 +18,9 @@ export const ago = (s: string | null | undefined) => {
   return m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`
 }
 
-// The only way anything is copied out of the product: we never publish to the
-// customer's site (spec/22 §0).
-export function CopyButton({ text }: { text: string }) {
+// The one way anything paste-ready leaves the app: the clipboard, never a
+// download and never a push to the customer's site.
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [ok, setOk] = useState(false)
   return (
     <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={() => {
@@ -29,7 +29,7 @@ export function CopyButton({ text }: { text: string }) {
         setTimeout(() => setOk(false), 1500)
       })
     }}>
-      {ok ? 'Copied' : 'Copy'}
+      {ok ? 'Copied' : label}
     </Button>
   )
 }

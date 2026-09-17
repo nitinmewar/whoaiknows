@@ -12,6 +12,9 @@ type Result struct {
 	Searched    bool   // the engine read the web for this answer; counted, not scored
 	Position    int    // 1-based, only when Mentioned
 	Accuracy    string // ok|partial|wrong, only when Mentioned
+	// Citations is how many sources this answer cited and OwnCitations how
+	// many of those are on our domain. Counted, not scored.
+	Citations, OwnCitations int
 }
 
 // Signals are the AI-readability checks from the crawl, weighted by the
@@ -82,6 +85,10 @@ type Breakdown struct {
 	RecommendedRate float64
 	Cited           int
 	CitationRate    float64
+	// ExternalShare is the share of everything the engines cited that is not
+	// ours. It is the size of the opportunity list, not an input to the score
+	// (spec/22 4.1).
+	ExternalShare float64
 	// Searched is how many attempted answers read the web. The rest came from
 	// the model's memory and say nothing about visibility today.
 	Searched   int
@@ -91,6 +98,7 @@ type Breakdown struct {
 func Compute(rs []Result, sig Signals) Breakdown {
 	var b Breakdown
 	var posSum, accSum float64
+	var urls, ownURLs int
 	for _, r := range rs {
 		if r.Missing {
 			continue
@@ -108,6 +116,7 @@ func Compute(rs []Result, sig Signals) Breakdown {
 		if r.Searched {
 			b.Searched++
 		}
+		urls, ownURLs = urls+r.Citations, ownURLs+r.OwnCitations
 		if !r.Mentioned {
 			continue
 		}
@@ -120,6 +129,9 @@ func Compute(rs []Result, sig Signals) Breakdown {
 		b.MentionRate = float64(b.Mentioned) / float64(b.Attempted)
 		b.CitationRate = float64(b.Cited) / float64(b.Attempted)
 		b.RecommendedRate = float64(b.Recommended) / float64(b.Attempted)
+	}
+	if urls > 0 {
+		b.ExternalShare = float64(urls-ownURLs) / float64(urls)
 	}
 	if b.Mentioned > 0 {
 		b.Position = posSum / float64(b.Mentioned)

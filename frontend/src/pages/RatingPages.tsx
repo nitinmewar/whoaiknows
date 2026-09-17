@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useApp, useSiteRating } from '../AppLayout'
 import { BrandRow, Card, CopyButton, Eyebrow, Tag, tabular } from '../components/ui'
 import { Gain } from '../components/ResultView'
 import BotMatrix from '../components/BotMatrix'
+import { EarnSection } from '../components/Earn'
 import { NoSite } from './Lists'
 import {
-  bucketLabel, buckets, categoryLabel, getFixesDone, markFixDone, pagePath, safeURL, sourceTypeLabel, unmarkFix,
-  type Fix, type FixDone, type PageNote, type Rating,
+  ApiError, bucketLabel, buckets, categoryLabel, getFixesDone, markFixDone, pagePath, requestRewrite, safeURL,
+  sourceTypeLabel, unmarkFix, type Fix, type FixDone, type Fixes, type PageNote, type Rating,
 } from '../api'
 import { mono, useTokens, type Tone } from '../theme'
 
@@ -199,14 +200,14 @@ function verification(key: string, done: FixDone): string {
 // Done is the only proof the product can offer that the work paid off: the
 // prompts a fix targets, how they stood when the customer marked it, and how
 // they stand in the newest run.
-function Done({ fix, done, onChange }: { fix: Fix; done?: FixDone; onChange: (fixes: FixDone[]) => void }) {
+function Done({ fix, done, onChange }: { fix: Fix; done?: FixDone; onChange: (r: Fixes) => void }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   async function toggle() {
     setBusy(true)
     setErr(null)
     try {
-      onChange((done ? await unmarkFix(fix.Key) : await markFixDone(fix.Key)).fixes)
+      onChange(done ? await unmarkFix(fix.Key) : await markFixDone(fix.Key))
     } catch {
       setErr('Could not save that. Try again.')
     } finally {
@@ -279,9 +280,46 @@ function AuditArtifact({ fix: f }: { fix: Fix }) {
   )
 }
 
-function FixCard({ fix: f, rank, full, done, onChange }: {
-  fix: Fix; rank: number; full: string; done?: FixDone; onChange: (fixes: FixDone[]) => void
+// The page a fix is about, when Go already knows which one it is: a draft's
+// key carries its path, and the signals the refresh bucket is made of are all
+// measured on the homepage (rating.Run reads the first page it crawled).
+const homepageFix = ['definition', 'structure', 'faq', 'accuracy']
+function fixTarget(key: string, domain: string): string {
+  if (!domain) return ''
+  if (key.startsWith('rewrite:')) return `https://${domain}${key.slice('rewrite:'.length)}`
+  return homepageFix.includes(key) ? `https://${domain}/` : ''
+}
+
+// One click costs one model call, so the button holds while the job is queued
+// and then opens the draft, which waits for the worker on its own.
+function Rewrite({ fix, url }: { fix: Fix; url: string }) {
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  async function start() {
+    setBusy(true)
+    setErr(null)
+    try {
+      navigate(`/app/drafts/${(await requestRewrite(url, fix.Key)).id}`)
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : 'Could not start that rewrite.')
+      setBusy(false)
+    }
+  }
+  return (
+    <Box sx={{ mt: 1.5 }}>
+      <Button size="small" variant="text" disabled={busy} onClick={start} sx={{ ml: -1 }}>
+        {busy ? 'Reading the page\u2026' : 'Rewrite this page'}
+      </Button>
+      {err && <Typography variant="body2" sx={{ color: 'error.main' }}>{err}</Typography>}
+    </Box>
+  )
+}
+
+function FixCard({ fix: f, rank, full, domain, done, onChange }: {
+  fix: Fix; rank: number; full: string; domain: string; done?: FixDone; onChange: (r: Fixes) => void
 }) {
+  const target = fixTarget(f.Key, domain)
   return (
     <Card sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '72px 1fr' }, gap: { xs: 1, sm: 2.5 } }}>
       <Stack sx={{ gap: 0.5, alignItems: { xs: 'center', sm: 'flex-start' }, flexDirection: { xs: 'row', sm: 'column' } }}>
@@ -301,11 +339,20 @@ function FixCard({ fix: f, rank, full, done, onChange }: {
             {(f.Queries ?? []).map((q) => <Tag key={q} tone="grey">{q}</Tag>)}
           </Stack>
         ) : null}
-        {f.Artifact && (fromAudit(f.Key) ? <AuditArtifact fix={f} /> : (
-          <Button component={RouterLink} to={`${full}#artifacts`} size="small" variant="text" sx={{ mt: 1.5, ml: -1 }}>
-            Open the ready-to-paste code
+        {f.Key.startsWith('rewrite:') ? (
+          <Button component={RouterLink} to={`/app/drafts/${f.Artifact}`} size="small" variant="text" sx={{ mt: 1.5, ml: -1 }}>
+            Open the draft
           </Button>
-        ))}
+        ) : (
+          <>
+            {f.Artifact && (fromAudit(f.Key) ? <AuditArtifact fix={f} /> : (
+              <Button component={RouterLink} to={`${full}#artifacts`} size="small" variant="text" sx={{ mt: 1.5, ml: -1 }}>
+                Open the ready-to-paste code
+              </Button>
+            ))}
+            {target && <Rewrite fix={f} url={target} />}
+          </>
+        )}
         {f.Key && <Done fix={f} done={done} onChange={onChange} />}
       </Box>
     </Card>
@@ -313,27 +360,33 @@ function FixCard({ fix: f, rank, full, done, onChange }: {
 }
 
 export function FixesPage() {
-  const [done, setDone] = useState<FixDone[]>([])
+  const { me } = useApp()
+  const [saved, setSaved] = useState<Fixes>({ fixes: [], candidates: [] })
   useEffect(() => {
     let cancelled = false
-    getFixesDone().then((r) => { if (!cancelled) setDone(r.fixes) }).catch(() => {})
+    getFixesDone().then((r) => { if (!cancelled) setSaved(r) }).catch(() => {})
     return () => { cancelled = true }
   }, [])
   return (
     <RatingGate>
       {(r, full) => {
-        const fixes = r.Fixes ?? []
-        const byKey = new Map(done.map((d) => [d.key, d]))
+        // The drafts' own fixes sit beside the run's: copy that is written
+        // and waiting to be published (spec/22 §3).
+        const fixes = [...(r.Fixes ?? []), ...(saved.candidates ?? [])]
+        const byKey = new Map(saved.fixes.map((d) => [d.key, d]))
         const total = fixes.reduce((a, f) => a + (f.EstGain || 0), 0)
         const card = (f: Fix) => (
-          <FixCard key={f.ID} fix={f} rank={fixes.indexOf(f) + 1} full={full} done={byKey.get(f.Key)} onChange={setDone} />
+          <FixCard key={f.Key || f.ID} fix={f} rank={fixes.indexOf(f) + 1} full={full} domain={me.site?.domain ?? ''}
+            done={byKey.get(f.Key)} onChange={setSaved} />
         )
-        // A bucket with nothing in it is left out, except technical: the
-        // crawler matrix lives there and a clean audit is worth seeing. Fixes
-        // from a rating stored before spec 22 carry no bucket at all and keep
-        // the old flat list.
+        // A bucket with nothing in it is left out, except technical and earn:
+        // the crawler matrix lives in one and the pages to earn a mention on in
+        // the other, and neither is a fix card. Fixes from a rating stored
+        // before spec 22 carry no bucket at all and keep the old flat list.
         const all = buckets.map((b) => [b, fixes.filter((f) => f.Bucket === b)] as const)
-        const groups = all.some(([, list]) => list.length) ? all.filter(([b, list]) => list.length || b === 'technical') : []
+        const groups = all.some(([, list]) => list.length)
+          ? all.filter(([b, list]) => list.length || b === 'technical' || b === 'earn')
+          : []
         const loose = fixes.filter((f) => !f.Bucket || !buckets.includes(f.Bucket))
         return (
           <Stack sx={{ gap: 2, maxWidth: 880 }}>
@@ -346,7 +399,9 @@ export function FixesPage() {
               <Stack key={b} sx={{ gap: 2 }}>
                 <Typography variant="h4" component="h2">{bucketLabel[b]}</Typography>
                 {b === 'technical' && <BotMatrix fallback={r.BotAudit} />}
-                {list.length ? list.map(card) : <Typography color="text.secondary">Nothing to fix here.</Typography>}
+                {list.map(card)}
+                {!list.length && b === 'technical' && <Typography color="text.secondary">Nothing to fix here.</Typography>}
+                {b === 'earn' && <EarnSection share={r.Overall.ExternalShare} anyCitations={!!r.Sources?.length} />}
               </Stack>
             ))}
             {loose.map(card)}

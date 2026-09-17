@@ -8,6 +8,7 @@ import { band, type Rating, type Result } from '../api'
 import { ease, mono } from '../theme'
 import { EngineName } from './EngineLogo'
 import { Card, MetricCell, Stat, StatRow, Tag, tabular } from './ui'
+import { EarnTeaser } from './Earn'
 import type { Tone } from '../theme'
 
 export const bandTone: Record<string, Tone> = { success: 'green', warning: 'orange', error: 'red' }
@@ -181,7 +182,9 @@ export function ResultStats({ r }: { r: Rating }) {
   )
 }
 
-export default function ResultView({ r, compact = false, fullHref }: { r: Rating; compact?: boolean; fullHref?: string }) {
+export default function ResultView({ r, compact = false, fullHref, opportunitiesTotal = 0 }: {
+  r: Rating; compact?: boolean; fullHref?: string; opportunitiesTotal?: number
+}) {
   return (
     <Stack sx={{ gap: compact ? 3 : 5 }}>
       <ScoreHeader r={r} compact={compact} />
@@ -230,6 +233,7 @@ export default function ResultView({ r, compact = false, fullHref }: { r: Rating
             Get full access
           </Button>
         )}
+        {!compact && <EarnTeaser list={r.Opportunities ?? []} total={opportunitiesTotal} />}
       </Box>
 
       {!compact && (

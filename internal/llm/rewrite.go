@@ -45,7 +45,11 @@ type RewriteOut struct {
 	FAQ        []FAQ      `json:"faq"`
 	Comparison Comparison `json:"comparison"`
 	Notes      []string   `json:"notes"`
-	CostUSD    float64    `json:"-"`
+	// PageText is the page as the writer was shown it, capped the same way.
+	// It is stored with the draft so the customer reads what the model read,
+	// not a fresh fetch of a page that has since changed.
+	PageText string  `json:"page_text"`
+	CostUSD  float64 `json:"-"`
 }
 
 // The bounds of spec/22 §3, all enforced here and not in the prompt.
@@ -182,6 +186,8 @@ func validateRewrite(o RewriteOut, b RewriteBrief) RewriteOut {
 		}
 	}
 	o.Notes = notes
+	// Never the model's: the brief's own copy of the page, already capped.
+	o.PageText = b.PageText
 	return o
 }
 
