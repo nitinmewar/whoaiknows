@@ -39,7 +39,7 @@ export default function ResultPage() {
   }
   return (
     <Stack spacing={6}>
-      <ResultView r={row.rating} fullHref={fullHref} />
+      <ResultView r={row.rating} fullHref={fullHref} opportunitiesTotal={row.opportunities_total ?? 0} />
       <Typography variant="body2" color="text.secondary">
         This page is public and safe to share. It shows only the domain and the score, never your email.
       </Typography>

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { useApp, useSiteRating } from '../AppLayout'
 import { BrandRow, Card, Eyebrow, Tag, tabular } from '../components/ui'
 import { Gain } from '../components/ResultView'
+import { EarnSection } from '../components/Earn'
 import { NoSite } from './Lists'
 import {
   ApiError, bucketLabel, buckets, categoryLabel, getFixesDone, markFixDone, pagePath, requestRewrite, safeURL,
@@ -340,9 +341,11 @@ export function FixesPage() {
           <FixCard key={f.Key || f.ID} fix={f} rank={fixes.indexOf(f) + 1} full={full} domain={me.site?.domain ?? ''}
             done={byKey.get(f.Key)} onChange={setSaved} />
         )
-        // A bucket with nothing in it is left out. Fixes from a rating stored
-        // before spec 22 carry no bucket and keep the old flat list.
-        const groups = buckets.map((b) => [b, fixes.filter((f) => f.Bucket === b)] as const).filter(([, list]) => list.length)
+        // A bucket with nothing in it is left out, except earn: its content is
+        // the list of pages to earn a mention on, not a fix card. Fixes from a
+        // rating stored before spec 22 carry no bucket and keep the flat list.
+        const groups = buckets.map((b) => [b, fixes.filter((f) => f.Bucket === b)] as const)
+          .filter(([b, list]) => list.length || b === 'earn')
         const loose = fixes.filter((f) => !f.Bucket || !buckets.includes(f.Bucket))
         return (
           <Stack sx={{ gap: 2, maxWidth: 880 }}>
@@ -355,6 +358,7 @@ export function FixesPage() {
               <Stack key={b} sx={{ gap: 2 }}>
                 <Typography variant="h4" component="h2">{bucketLabel[b]}</Typography>
                 {list.map(card)}
+                {b === 'earn' && <EarnSection share={r.Overall.ExternalShare} anyCitations={!!r.Sources?.length} />}
               </Stack>
             ))}
             {loose.map(card)}
