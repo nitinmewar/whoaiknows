@@ -4,18 +4,22 @@ import {
   Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography,
 } from '@mui/material'
 import { useApp } from '../AppLayout'
-import { Card, CopyButton, Eyebrow, Tag, tabular } from '../components/ui'
+import { Card, CopyButton, Eyebrow, PageLink, Tag, tabular } from '../components/ui'
 import { PageHead } from './RatingPages'
 import { NoSite } from './Lists'
-import { getDraft, getDrafts, pagePath, safeURL, type Draft, type RewriteBody } from '../api'
+import { getDraft, getDrafts, pageHost, pagePath, safeURL, type Draft, type OutreachBody, type RewriteBody } from '../api'
 import { comparisonMd, faqMd, passageMd, toMarkdown } from '../drafts'
 import { useTokens } from '../theme'
+
+const name = (d: Draft) => d.kind === 'outreach' ? pageHost(d.target) : pagePath(d.target)
+const draftKind = (d: Draft) => d.kind === 'outreach' ? 'Outreach' : 'Page rewrite'
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 // What a finished draft came back with, in the customer's units: blocks to
-// paste, not tokens or bytes.
-function blockCount(b: RewriteBody): string {
+// paste, or the length of the one message, never tokens or bytes.
+function summary(b: RewriteBody | OutreachBody): string {
+  if ('body' in b) return `${b.body.split(/\s+/).filter(Boolean).length} words to paste`
   const parts: string[] = []
   if (b.passages?.length) parts.push(`${b.passages.length} ${b.passages.length === 1 ? 'passage' : 'passages'}`)
   if (b.faq?.length) parts.push(`${b.faq.length} FAQ`)
@@ -43,7 +47,7 @@ export function DraftsPage() {
     <Stack sx={{ gap: 2, maxWidth: 880 }}>
       <PageHead
         title="Drafts"
-        lead="Pages we have rewritten into the blocks engines quote, newest first. Nothing is published for you: open a draft, copy the blocks, paste them into your CMS."
+        lead="Copy we have written for you, newest first: blocks for your own pages, and messages for the pages that already cite your rivals. Nothing is published or sent for you: open a draft, copy it, paste it in yourself."
         action={<Button component={RouterLink} to="/app/fixes" variant="outlined" size="small">Fixes</Button>}
       />
       {drafts.length ? (
@@ -52,7 +56,8 @@ export function DraftsPage() {
             <Table size="small">
               <TableHead>
                 <TableRow>
-                  <TableCell>Page</TableCell>
+                  <TableCell>Target</TableCell>
+                  <TableCell>Kind</TableCell>
                   <TableCell>Written</TableCell>
                   <TableCell>What came back</TableCell>
                   <TableCell />
@@ -61,12 +66,13 @@ export function DraftsPage() {
               <TableBody>
                 {drafts.map((d) => (
                   <TableRow key={d.id}>
-                    <TableCell sx={{ fontWeight: 600 }}>{pagePath(d.target)}</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>{name(d)}</TableCell>
+                    <TableCell sx={{ color: 'text.secondary' }}>{draftKind(d)}</TableCell>
                     <TableCell sx={tabular}>{when(d.created_at)}</TableCell>
                     <TableCell sx={{ whiteSpace: 'normal', color: 'text.secondary' }}>
                       {d.error
                         ? <Tag tone="red">{d.error}</Tag>
-                        : d.body ? blockCount(d.body) : <Tag tone="blue">Writing</Tag>}
+                        : d.body ? summary(d.body) : <Tag tone="blue">Writing</Tag>}
                     </TableCell>
                     <TableCell align="right">
                       <Button component={RouterLink} to={`/app/drafts/${d.id}`} size="small" variant="text">Open</Button>
@@ -145,16 +151,47 @@ function Blocks({ body, jsonld }: { body: RewriteBody; jsonld?: string }) {
         </Block>
       ) : null}
       {body.notes?.length ? (
-        <Card sx={{ minWidth: 0 }}>
-          <Typography variant="h4" component="h3" sx={{ fontSize: 16 }}>Left out, and why</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            Nothing here is on your page, so nothing here was written. State the fact somewhere quotable and ask for the rewrite again.
-          </Typography>
-          <Stack component="ul" sx={{ gap: 0.5, mt: 1, mb: 0, pl: 2.5 }}>
-            {body.notes.map((n, i) => <Typography key={i} component="li" variant="body2">{n}</Typography>)}
-          </Stack>
-        </Card>
+        <Notes notes={body.notes} sub="Nothing here is on your page, so nothing here was written. State the fact somewhere quotable and ask for the rewrite again." />
       ) : null}
+    </Stack>
+  )
+}
+
+// What could not be written, and why. Not copy to publish: it says what the
+// page or the run's own facts would have to state first.
+function Notes({ notes, sub }: { notes: string[]; sub: string }) {
+  return (
+    <Card sx={{ minWidth: 0 }}>
+      <Typography variant="h4" component="h3" sx={{ fontSize: 16 }}>Left out, and why</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{sub}</Typography>
+      <Stack component="ul" sx={{ gap: 0.5, mt: 1, mb: 0, pl: 2.5 }}>
+        {notes.map((n, i) => <Typography key={i} component="li" variant="body2">{n}</Typography>)}
+      </Stack>
+    </Card>
+  )
+}
+
+// One message for one page we do not own: what to paste, what was kept out of
+// it, and the line that never changes.
+function Outreach({ body }: { body?: OutreachBody }) {
+  const t = useTokens()
+  if (!body) return <Alert severity="info">We are writing the message. This takes about a minute.</Alert>
+  return (
+    <Stack sx={{ gap: 2, maxWidth: 720, minWidth: 0 }}>
+      <Block title="The message" copy={body.body} label="Copy message">
+        <Box sx={{
+          mt: 1, p: 1.5, bgcolor: t.sunken, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+          fontSize: 14, lineHeight: 1.6,
+        }}>
+          {body.body}
+        </Box>
+      </Block>
+      {body.notes?.length ? (
+        <Notes notes={body.notes} sub="The facts this run counted do not carry these, so they were kept out of the message rather than guessed at." />
+      ) : null}
+      <Typography variant="body2" color="text.secondary">
+        We never post this for you. Paste it yourself, and keep the disclosure.
+      </Typography>
     </Stack>
   )
 }
@@ -187,20 +224,26 @@ export function DraftPage() {
   return (
     <Stack sx={{ gap: 2, maxWidth: 1080 }}>
       <PageHead
-        title={pagePath(draft.target)}
-        lead={`Rewritten from this page's own words on ${when(draft.created_at)}. Nothing is published for you: copy a block and paste it in, then mark the fix done and we will check the page for it.`}
+        title={name(draft)}
+        lead={draft.kind === 'outreach'
+          ? `Written on ${when(draft.created_at)} to earn a mention on this page, from what your last run counted about it.`
+          : `Rewritten from this page's own words on ${when(draft.created_at)}. Nothing is published for you: copy a block and paste it in, then mark the fix done and we will check the page for it.`}
         action={
           <Stack direction="row" sx={{ gap: 1, flex: 'none', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <Button component={RouterLink} to="/app/drafts" variant="text" size="small">All drafts</Button>
-            {draft.body && <CopyButton text={toMarkdown(draft.body)} label="Copy all as Markdown" />}
+            {draft.kind === 'rewrite' && draft.body && <CopyButton text={toMarkdown(draft.body)} label="Copy all as Markdown" />}
           </Stack>
         }
       />
-      {href && (
+      {draft.kind === 'outreach' ? (
+        <PageLink url={draft.target} host={pageHost(draft.target)} />
+      ) : href && (
         <Link href={href} target="_blank" rel="noopener noreferrer" variant="body2" sx={{ wordBreak: 'break-all' }}>{draft.target}</Link>
       )}
       {draft.error ? (
         <Alert severity="warning">{draft.error}</Alert>
+      ) : draft.kind === 'outreach' ? (
+        <Outreach body={draft.body} />
       ) : !draft.body ? (
         <Alert severity="info">We are reading the page and writing the blocks. This takes about a minute.</Alert>
       ) : (

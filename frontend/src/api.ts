@@ -89,6 +89,11 @@ export const pagePath = (raw: string) => {
   const { pathname, search } = new URL(u)
   return pathname === '/' && !search ? 'home page' : (pathname + search).slice(0, 60)
 }
+// The host as Go writes it (rating.Host): lowercased, without the www.
+export const pageHost = (raw: string) => {
+  const u = safeURL(raw)
+  return u ? new URL(u).hostname.replace(/^www\./, '') : raw
+}
 
 // What each AI crawler got when we visited the site as it (spec/22 §5).
 // crawl.BotAudit in Go, lowercase json tags.
@@ -301,13 +306,17 @@ export type RewriteBody = {
   // shows what the model read and not a fresh fetch.
   page_text: string
 }
-export type Draft = {
-  id: number; kind: 'rewrite' | 'outreach'; target: string; fix_key: string
-  created_at: string; cost_usd: number; error: string | null; body?: RewriteBody
+// kind says which body the draft carries: a rewrite holds blocks for one of
+// the customer's own pages, an outreach draft one message for a page they do
+// not own, so the two are one union the app narrows on kind.
+type DraftOf<K, B> = {
+  id: number; kind: K; target: string; fix_key: string
+  created_at: string; cost_usd: number; error: string | null; body?: B
   // Built in Go from the stored FAQ, on the single draft only and absent
   // when the draft has no FAQ.
   faq_jsonld?: string
 }
+export type Draft = DraftOf<'rewrite', RewriteBody> | DraftOf<'outreach', OutreachBody>
 export const requestRewrite = (url: string, fix_key = '') =>
   post<{ id: number }>('/api/site/rewrite', { url, fix_key })
 export const getDrafts = () => call<{ drafts: Draft[] }>('/api/site/drafts')

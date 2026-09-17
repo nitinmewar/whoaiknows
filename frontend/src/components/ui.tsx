@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Box, Button, Paper, Stack, Typography } from '@mui/material'
+import { Box, Button, Link, Paper, Stack, Typography } from '@mui/material'
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded'
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
@@ -7,6 +7,7 @@ import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRound
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded'
 import NorthEastRoundedIcon from '@mui/icons-material/NorthEastRounded'
 import { seriesColor, useTokens, type Tone } from '../theme'
+import { pagePath, safeURL } from '../api'
 
 export const tabular = { fontVariantNumeric: 'tabular-nums' } as const
 
@@ -32,6 +33,23 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
       {ok ? 'Copied' : label}
     </Button>
   )
+}
+
+// The host is what a customer recognises, the path is where the work happens.
+// A cited URL comes out of an engine answer, so it is only ever linked when it
+// is a well-formed http(s) URL, and never followed.
+export function PageLink({ url, host }: { url: string; host: string }) {
+  const href = safeURL(url)
+  const path = pagePath(url)
+  const inner = (
+    <>
+      <Box component="span" sx={{ fontWeight: 600 }}>{host}</Box>
+      {path !== 'home page' && <Box component="span" sx={{ color: 'text.secondary' }}>{path}</Box>}
+    </>
+  )
+  return href
+    ? <Link href={href} target="_blank" rel="noopener noreferrer nofollow" sx={{ minWidth: 0, wordBreak: 'break-all' }}>{inner}</Link>
+    : <Typography component="span" sx={{ minWidth: 0, wordBreak: 'break-all' }}>{inner}</Typography>
 }
 
 export function Card({ children, sx, ...rest }: React.ComponentProps<typeof Paper>) {
