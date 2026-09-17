@@ -394,6 +394,12 @@ export const externalShareLine = (share: number | undefined, anyCitations: boole
   share == null || !anyCitations ? null
     : `${Math.round(share * 100)}% of the pages engines cite on your questions are not yours.`
 
+// How many external pages cite a rival and not us: counted from the measured
+// list itself (Rating.Opportunities), never from the fix cards, which are
+// capped at eight. No such page, no line.
+export const earnLine = (pages: number) =>
+  pages ? `${pages} ${pages === 1 ? 'page cites' : 'pages cite'} competitors on your questions` : null
+
 // What the customer may do next about a page. "won" offers nothing: Go counts
 // it from the runs and a click can never claim it (spec/22 4.2).
 export const oppActions = (status: OppStatus | undefined): { label: string; to: 'new' | 'contacted' | 'skip' }[] => {
