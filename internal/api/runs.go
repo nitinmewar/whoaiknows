@@ -18,7 +18,7 @@ const runsPerWeek = 3
 
 type runView struct {
 	ID         int64      `json:"id"`
-	Kind       string     `json:"kind"` // free|weekly
+	Kind       string     `json:"kind"` // free|weekly|manual
 	Slug       string     `json:"slug,omitempty"`
 	Status     string     `json:"status"`
 	CreatedAt  time.Time  `json:"created_at"`
@@ -60,7 +60,7 @@ func (s *Server) getRuns(w http.ResponseWriter, r *http.Request, u db.User) {
 	}
 	out := make([]runView, 0, len(runs)+1)
 	for _, x := range runs {
-		v := runView{ID: x.ID, Kind: "weekly", Status: x.Status, CreatedAt: x.CreatedAt, FinishedAt: x.FinishedAt, Error: x.Error}
+		v := runView{ID: x.ID, Kind: x.Kind, Status: x.Status, CreatedAt: x.CreatedAt, FinishedAt: x.FinishedAt, Error: x.Error}
 		if x.Status == "done" {
 			v.Score = scoreOf(x.Result)
 		}
@@ -91,19 +91,24 @@ func (s *Server) postRun(w http.ResponseWriter, r *http.Request, u db.User) {
 	if !ok {
 		return
 	}
-	// A run spends about a dollar. Three in any seven days, the scheduled
-	// Monday one among them, keeps every customer profitable on the plan.
-	if n, err := s.DB.RunsSince(ctx, site.ID, time.Now().Add(-7*24*time.Hour)); err != nil {
+	// A run spends about a dollar. The Monday run is the plan's; on top of
+	// it the customer gets three a week (spec/20, decision a), and the
+	// database refuses a second one on the same day.
+	if n, err := s.DB.ManualRunsSince(ctx, site.ID, time.Now().Add(-7*24*time.Hour)); err != nil {
 		log.Printf("runs since: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
 		return
 	} else if n >= runsPerWeek {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "You have used this week's runs. The next scheduled one is Monday."})
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Three runs a week from the dashboard. The next scheduled one is Monday."})
 		return
 	}
-	id, err := s.DB.CreateRun(ctx, site.ID)
+	id, err := s.DB.CreateRun(ctx, site.ID, "manual")
 	if errors.Is(err, db.ErrDuplicate) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "A run is already in progress."})
+		return
+	}
+	if errors.Is(err, db.ErrRanToday) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "One run a day. Start the next one tomorrow."})
 		return
 	}
 	if err != nil {
@@ -117,7 +122,7 @@ func (s *Server) postRun(w http.ResponseWriter, r *http.Request, u db.User) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"run": runView{ID: run.ID, Kind: "weekly", Status: run.Status, CreatedAt: run.CreatedAt}})
+	writeJSON(w, http.StatusCreated, map[string]any{"run": runView{ID: run.ID, Kind: run.Kind, Status: run.Status, CreatedAt: run.CreatedAt}})
 }
 
 type sharePoint struct {
@@ -180,7 +185,7 @@ func (s *Server) getShareTrend(w http.ResponseWriter, r *http.Request, u db.User
 			continue
 		}
 		if share, ok := shareOf(x.Result); ok {
-			points = append(points, sharePoint{ID: x.ID, Kind: "weekly", At: x.CreatedAt, Share: share})
+			points = append(points, sharePoint{ID: x.ID, Kind: x.Kind, At: x.CreatedAt, Share: share})
 		}
 	}
 	if site.Slug != "" {
@@ -258,7 +263,7 @@ func (s *Server) history(ctx context.Context, site db.Site) ([]finished, error) 
 	out := make([]finished, 0, len(runs)+1)
 	for _, x := range runs {
 		if x.Status == "done" && len(x.Result) > 0 {
-			out = append(out, finished{ID: x.ID, Kind: "weekly", At: x.CreatedAt, Result: x.Result})
+			out = append(out, finished{ID: x.ID, Kind: x.Kind, At: x.CreatedAt, Result: x.Result})
 		}
 	}
 	if site.Slug != "" {

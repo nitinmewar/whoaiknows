@@ -103,7 +103,7 @@ func TestManualRunNeedsAPlanAndRunsOneAtATime(t *testing.T) {
 	s.DB.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID)
 
 	st, out := c.post("/api/site/runs", nil, true)
-	if st != 201 || out["run"].(map[string]any)["status"] != "pending" {
+	if st != 201 || out["run"].(map[string]any)["status"] != "pending" || out["run"].(map[string]any)["kind"] != "manual" {
 		t.Fatalf("enqueue: %d %v", st, out)
 	}
 	if st, _ := c.post("/api/site/runs", nil, true); st != 409 {
@@ -111,23 +111,37 @@ func TestManualRunNeedsAPlanAndRunsOneAtATime(t *testing.T) {
 	}
 	_, out = c.get("/api/site/runs")
 	first := out["runs"].([]any)[0].(map[string]any)
-	if first["kind"] != "weekly" || first["status"] != "pending" {
+	if first["kind"] != "manual" || first["status"] != "pending" {
 		t.Fatalf("the pending run heads the list: %v", first)
 	}
 
-	// A run spends about a dollar, so a site gets three in any seven days,
-	// the scheduled one among them. The fourth is refused with a date.
+	// A second run on the same day would ask the same answers again, so it
+	// is refused however the first one ended (spec/20).
 	site, _ := s.DB.SiteByUser(ctx, u.ID)
 	s.DB.Exec(ctx, `UPDATE runs SET status = 'done' WHERE site_id = $1`, site.ID)
+	st, out = c.post("/api/site/runs", nil, true)
+	if st != 429 || !strings.Contains(out["error"].(string), "a day") {
+		t.Fatalf("a second run the same day is refused: %d %v", st, out)
+	}
+
+	// The Monday run is the plan's; the customer gets three a week on top.
+	// The fourth is refused with the date of the next scheduled one.
+	backdate(t, s, site.ID)
+	if _, err := s.DB.CreateRun(ctx, site.ID, "weekly"); err != nil {
+		t.Fatal(err)
+	}
+	s.DB.Exec(ctx, `UPDATE runs SET status = 'done' WHERE site_id = $1`, site.ID)
 	for i := 0; i < 2; i++ {
+		backdate(t, s, site.ID)
 		if st, out := c.post("/api/site/runs", nil, true); st != 201 {
-			t.Fatalf("run %d of the week: %d %v", i+2, st, out)
+			t.Fatalf("manual run %d of the week: %d %v", i+2, st, out)
 		}
 		s.DB.Exec(ctx, `UPDATE runs SET status = 'done' WHERE site_id = $1`, site.ID)
 	}
+	backdate(t, s, site.ID)
 	st, out = c.post("/api/site/runs", nil, true)
-	if st != 429 || !strings.Contains(out["error"].(string), "this week") {
-		t.Fatalf("the fourth run in a week is refused: %d %v", st, out)
+	if st != 429 || !strings.Contains(out["error"].(string), "a week") {
+		t.Fatalf("the fourth manual run in a week is refused: %d %v", st, out)
 	}
 	// Runs older than a week do not count.
 	s.DB.Exec(ctx, `UPDATE runs SET created_at = now() - interval '8 days' WHERE site_id = $1`, site.ID)
@@ -201,7 +215,7 @@ func TestLatestIsTheNewestRunNotTheFirstRating(t *testing.T) {
 		t.Fatalf("free rating: %d %v", st, out)
 	}
 
-	runID, err := s.DB.CreateRun(ctx, site.ID)
+	runID, err := s.DB.CreateRun(ctx, site.ID, "weekly")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +284,7 @@ func TestShareTrendIsPercentPerRunWithEntrants(t *testing.T) {
 		raw, _ := json.Marshal(rating.Rating{Domain: "acme.com", ShareOfVoice: rows})
 		return raw
 	}
-	first, err := s.DB.CreateRun(ctx, site.ID)
+	first, err := s.DB.CreateRun(ctx, site.ID, "weekly")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +292,8 @@ func TestShareTrendIsPercentPerRunWithEntrants(t *testing.T) {
 		rating.SOVRow{Brand: "Acme Widgets", Own: true, Total: 5},
 		rating.SOVRow{Brand: "Widgetron", Total: 15},
 	), 1, "")
-	second, _ := s.DB.CreateRun(ctx, site.ID)
+	backdate(t, s, site.ID)
+	second, _ := s.DB.CreateRun(ctx, site.ID, "weekly")
 	// A bigger week: counts rise but Acme's share of them falls.
 	s.DB.FinishRun(ctx, second, share(
 		rating.SOVRow{Brand: "Acme Widgets", Own: true, Total: 8},

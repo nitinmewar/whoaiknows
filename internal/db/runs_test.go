@@ -6,7 +6,17 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
+
+// backdate moves a site's runs one day into the past, so a test can build
+// several days of history without waiting for the one-run-a-day rule.
+func backdate(t *testing.T, d *DB, siteID int64) {
+	t.Helper()
+	if _, err := d.Exec(context.Background(), `UPDATE runs SET created_at = created_at - interval '1 day' WHERE site_id = $1`, siteID); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestRunLifecycle(t *testing.T) {
 	d := testDB(t)
@@ -21,11 +31,11 @@ func TestRunLifecycle(t *testing.T) {
 	}
 
 	// Creating a run records it as pending and queues the job that will do it.
-	id, err := d.CreateRun(ctx, site.ID)
+	id, err := d.CreateRun(ctx, site.ID, "weekly")
 	if err != nil || id == 0 {
 		t.Fatalf("create run: %d %v", id, err)
 	}
-	if _, err := d.CreateRun(ctx, site.ID); !errors.Is(err, ErrDuplicate) {
+	if _, err := d.CreateRun(ctx, site.ID, "manual"); !errors.Is(err, ErrDuplicate) {
 		t.Fatalf("a second run while one is pending must be refused, got %v", err)
 	}
 	job, err := d.ClaimJob(ctx)
@@ -38,19 +48,30 @@ func TestRunLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := d.Run(ctx, id)
-	if err != nil || r.Status != "done" || r.CostUSD != 1.25 || r.FinishedAt == nil || !strings.Contains(string(r.Result), "70") {
+	if err != nil || r.Status != "done" || r.Kind != "weekly" || r.CostUSD != 1.25 || r.FinishedAt == nil || !strings.Contains(string(r.Result), "70") {
 		t.Fatalf("finished run: %+v %v", r, err)
 	}
-	id2, err := d.CreateRun(ctx, site.ID)
+	// A second run the same day would sample the same answers, so it is
+	// refused however the first one ended. Tomorrow is fine.
+	if _, err := d.CreateRun(ctx, site.ID, "manual"); !errors.Is(err, ErrRanToday) {
+		t.Fatalf("a second run on the same day must be refused, got %v", err)
+	}
+	backdate(t, d, site.ID)
+	id2, err := d.CreateRun(ctx, site.ID, "manual")
 	if err != nil {
-		t.Fatalf("a new run after the last finished: %v", err)
+		t.Fatalf("a new run the next day: %v", err)
 	}
 	if err := d.FinishRun(ctx, id2, nil, 0.1, "cost cap reached"); err != nil {
 		t.Fatal(err)
 	}
 	runs, err := d.Runs(ctx, site.ID)
-	if err != nil || len(runs) != 2 || runs[0].ID != id2 || runs[0].Status != "failed" || runs[1].ID != id {
+	if err != nil || len(runs) != 2 || runs[0].ID != id2 || runs[0].Status != "failed" || runs[0].Kind != "manual" || runs[1].ID != id {
 		t.Fatalf("runs newest first with the failure recorded: %+v %v", runs, err)
+	}
+	// The weekly cap counts only what the customer started: the scheduled
+	// run is the plan's, not one of their three.
+	if n, err := d.ManualRunsSince(ctx, site.ID, time.Now().Add(-7*24*time.Hour)); err != nil || n != 1 {
+		t.Fatalf("manual runs this week: %d %v", n, err)
 	}
 	if r2, _ := d.Run(ctx, id2); r2.Error != "cost cap reached" {
 		t.Fatalf("failure reason kept: %+v", r2)
@@ -90,11 +111,12 @@ func TestSpendTodaySumsFinishedRunsAcrossSites(t *testing.T) {
 	if n, err := d.SpendToday(ctx); err != nil || n != 0 {
 		t.Fatalf("nothing spent yet: %v %v", n, err)
 	}
-	r1, _ := d.CreateRun(ctx, s1.ID)
+	r1, _ := d.CreateRun(ctx, s1.ID, "weekly")
 	d.FinishRun(ctx, r1, []byte(`{}`), 1.25, "")
-	r2, _ := d.CreateRun(ctx, s2.ID)
+	r2, _ := d.CreateRun(ctx, s2.ID, "weekly")
 	d.FinishRun(ctx, r2, nil, 0.40, "cost cap")
-	r3, _ := d.CreateRun(ctx, s1.ID) // pending: has not spent
+	backdate(t, d, s1.ID)                      // created yesterday, finished today: still today's spend
+	r3, _ := d.CreateRun(ctx, s1.ID, "manual") // pending: has not spent
 	_ = r3
 	n, err := d.SpendToday(ctx)
 	if err != nil || n < 1.649 || n > 1.651 {
@@ -116,7 +138,7 @@ func TestFinishStoresPerEngineStats(t *testing.T) {
 	ctx := context.Background()
 	u, _ := d.CreateUser(ctx, "a@b.co", "hash")
 	site, _ := d.CreateSite(ctx, u.ID, "acme.com")
-	id, _ := d.CreateRun(ctx, site.ID)
+	id, _ := d.CreateRun(ctx, site.ID, "weekly")
 	result := []byte(`{"Domain":"acme.com","Answers":[
 		{"engine":"chatgpt","cost_usd":0.02,"searched":true},
 		{"engine":"chatgpt","cost_usd":0.03,"searched":false},
@@ -150,7 +172,8 @@ func TestFinishStoresPerEngineStats(t *testing.T) {
 	// A run that failed before it had answers records only what it cost, and
 	// a stored rating whose Answers is JSON null (a Go nil slice) is not an
 	// error either.
-	id2, _ := d.CreateRun(ctx, site.ID)
+	backdate(t, d, site.ID)
+	id2, _ := d.CreateRun(ctx, site.ID, "weekly")
 	if err := d.FinishRun(ctx, id2, []byte(`{"Domain":"acme.com","Answers":null}`), 0, "crawl: boom"); err != nil {
 		t.Fatal(err)
 	}

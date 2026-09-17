@@ -182,9 +182,12 @@ export const getCompetitors = () => call<{ competitors: string[] }>('/api/site/c
 
 // Every run the site has had, newest first. The free rating it was claimed
 // from is one of them and carries its public slug.
+// free: the public rating. weekly: the Monday scheduler. manual: started from the dashboard.
+export type RunKind = 'free' | 'weekly' | 'manual'
+
 export type Run = {
   id: number
-  kind: 'free' | 'weekly'
+  kind: RunKind
   slug?: string
   status: 'pending' | 'done' | 'failed'
   created_at: string
@@ -198,14 +201,14 @@ export const startRun = () => post<{ run: Run }>('/api/site/runs')
 // Share of voice per brand per run, oldest first, as percentages so runs with
 // different numbers of prompts compare. `entered` is the brands that appear in
 // the newest run and did not in the one before it.
-export type SharePoint = { id: number; kind: 'free' | 'weekly'; at: string; share: Record<string, number> }
+export type SharePoint = { id: number; kind: RunKind; at: string; share: Record<string, number> }
 export const getShareTrend = () => call<{ runs: SharePoint[]; entered: string[] }>('/api/site/share')
 
 // One point per finished run, oldest first, the free rating included.
 // `models` is engine to model slug; absent on ratings stored before it was
 // recorded. Where it differs from the point before, the line broke.
 export type TrendPoint = {
-  id: number; kind: 'free' | 'weekly'; at: string; score: number
+  id: number; kind: RunKind; at: string; score: number
   engines: Record<string, number>; models?: Record<string, string>
 }
 export const getTrend = () => call<{ runs: TrendPoint[] }>('/api/site/trend')
@@ -226,7 +229,7 @@ export const setPassword = (password: string) => post('/api/auth/password', { pa
 
 // What the dashboard renders: the newest finished tracked run, or the free
 // rating the site was claimed from when there is none yet.
-export type Latest = RatingRow & { kind: 'free' | 'weekly'; id?: number }
+export type Latest = RatingRow & { kind: RunKind; id?: number }
 
 // A fix the customer marked done: how its prompts stood then, and now. The
 // baseline is measured on the server, so the proof is not the browser's word.
@@ -241,8 +244,8 @@ export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/a
 
 // The full report of whatever the dashboard is showing: a tracked run lives
 // in the app, the free rating on its public page.
-export const fullHref = (row: { kind: 'free' | 'weekly'; id?: number; slug?: string }) =>
-  row.kind === 'weekly' ? `/app/runs/${row.id}/report` : `/r/${row.slug}/full`
+export const fullHref = (row: { kind: RunKind; id?: number; slug?: string }) =>
+  row.kind === 'free' ? `/r/${row.slug}/full` : `/app/runs/${row.id}/report`
 
 // CSV downloads are plain links, not fetches: the session cookie authenticates
 // them and the browser saves the file. An API token works on them too.

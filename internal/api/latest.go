@@ -66,7 +66,7 @@ func (s *Server) getLatest(w http.ResponseWriter, r *http.Request, u db.User) {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, map[string]any{
-			"kind": "weekly", "id": run.ID, "domain": site.Domain, "status": "done",
+			"kind": run.Kind, "id": run.ID, "domain": site.Domain, "status": "done",
 			"created_at": run.CreatedAt, "rating": rt,
 		})
 		return
