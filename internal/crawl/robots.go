@@ -12,7 +12,8 @@ type rule struct {
 }
 
 type robots struct {
-	groups map[string][]rule // lowercase agent -> rules
+	groups   map[string][]rule // lowercase agent -> rules
+	sitemaps []string
 }
 
 // parseRobots is a minimal robots.txt parser: user-agent groups with
@@ -45,6 +46,11 @@ func parseRobots(s string) *robots {
 			for _, a := range agents {
 				r.groups[a] = append(r.groups[a], rule{k == "allow", v})
 			}
+		case "sitemap":
+			lastWasAgent = false
+			if len(r.sitemaps) < 5 {
+				r.sitemaps = append(r.sitemaps, v)
+			}
 		default:
 			lastWasAgent = false
 		}
@@ -62,7 +68,9 @@ func (r *robots) allowed(agent, path string) bool {
 		if ru.path == "" {
 			continue
 		}
-		if strings.HasPrefix(path, ru.path) && len(ru.path) > best {
+		// On an equal-length match the allow wins (RFC 9309), which is what
+		// lets an appended "Allow: /" group correct an existing disallow.
+		if strings.HasPrefix(path, ru.path) && (len(ru.path) > best || (len(ru.path) == best && ru.allow)) {
 			best, allow = len(ru.path), ru.allow
 		}
 	}
