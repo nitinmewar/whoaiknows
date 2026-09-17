@@ -581,3 +581,51 @@ func pageNotesFor(user string) string {
 	}
 	return `{"pages":[` + strings.Join(notes, ",") + `]}`
 }
+
+// Verification is a re-crawl that asks whether the signal behind a fix is
+// now true (spec/21 §4.1). Fixes derived from answers cannot be verified
+// from the site and say so.
+func TestVerifyReadsTheSignalsAgain(t *testing.T) {
+	jsonld := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		head := ""
+		if jsonld {
+			head = `<script type="application/ld+json">{"@type":"Organization","name":"Acme Widgets"}</script>`
+		}
+		fmt.Fprintf(w, `<html><head><title>Acme</title>%s</head><body><p>Acme Widgets is a Berlin widget maker for teams.</p></body></html>`, head)
+	}))
+	defer srv.Close()
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	keys := []string{"jsonld", "definition", "presence:g2.com", "robots"}
+
+	got, err := Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got["jsonld"]; v.Verified || v.Unverifiable || !strings.Contains(v.Note, "no Organization JSON-LD") {
+		t.Fatalf("jsonld before the fix: %+v", v)
+	}
+	if v := got["definition"]; !v.Verified {
+		t.Fatalf("the homepage opens with a definition: %+v", v)
+	}
+	if v := got["robots"]; !v.Verified {
+		t.Fatalf("no robots.txt blocks nobody: %+v", v)
+	}
+	if v := got["presence:g2.com"]; !v.Unverifiable || v.Verified {
+		t.Fatalf("presence lives on someone else's site: %+v", v)
+	}
+
+	jsonld = true
+	got, err = Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got["jsonld"]; !v.Verified || v.Note != "" {
+		t.Fatalf("jsonld after the fix: %+v", v)
+	}
+}

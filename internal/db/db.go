@@ -181,8 +181,9 @@ func (d *DB) SetProgress(ctx context.Context, id int64, progress []byte) error {
 type Payload struct {
 	RatingID int64  `json:"rating_id,omitempty"` // free_rating
 	Domain   string `json:"domain,omitempty"`
-	SiteID   int64  `json:"site_id,omitempty"` // weekly_run
+	SiteID   int64  `json:"site_id,omitempty"` // weekly_run, verify
 	RunID    int64  `json:"run_id,omitempty"`
+	FixKey   string `json:"fix_key,omitempty"` // verify
 }
 
 type Job struct {

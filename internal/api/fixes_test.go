@@ -58,6 +58,15 @@ func TestFixesDoneKeepTheirBaselineAndShowTheMove(t *testing.T) {
 	}
 	st, out := c.post("/api/site/fixes/done", map[string]string{"key": "faq"}, true)
 	fixes, _ := out["fixes"].([]any)
+	// Marking done queues one verification and reads the state back.
+	var verifyJobs int
+	s.DB.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE kind = 'verify'").Scan(&verifyJobs)
+	if verifyJobs != 1 {
+		t.Fatalf("verify jobs after marking: %d", verifyJobs)
+	}
+	if row := fixes[0].(map[string]any); row["verified_at"] != nil || row["verify_note"] != "" {
+		t.Fatalf("unverified at first: %v", row)
+	}
 	if st != 200 || len(fixes) != 1 {
 		t.Fatalf("mark done: %d %v", st, out)
 	}
