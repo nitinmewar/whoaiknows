@@ -81,6 +81,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/share", s.authed(s.getShareTrend))
 	mux.HandleFunc("GET /api/site/latest", s.authed(s.getLatest))
 	mux.HandleFunc("GET /api/site/fixes", s.authed(s.getFixes))
+	mux.HandleFunc("GET /api/site/opportunities", s.authed(s.getOpportunities))
+	mux.HandleFunc("PUT /api/site/opportunities", s.authed(s.putOpportunityStatus))
 	mux.HandleFunc("GET /api/site/audit", s.authed(s.getAudit))
 	mux.HandleFunc("POST /api/site/audit", s.authed(s.postAudit))
 	mux.HandleFunc("POST /api/site/fixes/done", s.authed(s.postFixDone))
@@ -234,6 +236,12 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rt.Answers, rt.CostUSD, rt.Profile.Aliases = nil, 0, nil
+		// The free rating shows the first few pages to earn a mention on and
+		// says how many it is holding back; the list is the plan's (spec/22 §0).
+		out["opportunities_total"] = len(rt.Opportunities)
+		if len(rt.Opportunities) > publicOpportunities {
+			rt.Opportunities = rt.Opportunities[:publicOpportunities]
+		}
 		out["rating"] = rt
 	}
 	w.Header().Set("Cache-Control", "no-store")

@@ -1,0 +1,169 @@
+package rating
+
+import (
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+
+	"geo/internal/match"
+)
+
+// Opportunity is an external page the engines cite when they recommend a rival
+// and not us: somewhere a mention could be earned (spec/22 §4.1). No domain
+// authority is claimed anywhere; the count of citing answers is the rank and
+// the reason the card gives.
+type Opportunity struct {
+	URL, Host, Kind string   // kind: community|video|review|listicle|other
+	Answers         int      // answers citing it
+	Queries         []string // the questions those answers were for
+	Competitors     []string // brands named in those answers, by count
+	Engines         []string
+}
+
+const (
+	// maxOpportunities is a list a customer can work through, not every page
+	// the web has.
+	maxOpportunities = 25
+	// maxOpportunityBrands is how many rivals the card names before "and others".
+	maxOpportunityBrands = 5
+)
+
+// oppHostKinds is the host half of the kind lookup; everything else falls to
+// the path, then the title of the page if a run read it, then "other".
+var oppHostKinds = map[string]string{
+	"reddit.com": "community", "quora.com": "community", "news.ycombinator.com": "community",
+	"youtube.com": "video", "youtu.be": "video", "vimeo.com": "video",
+	"g2.com": "review", "capterra.com": "review", "trustradius.com": "review",
+	"trustpilot.com": "review", "producthunt.com": "review", "gartner.com": "review",
+}
+
+// listicleRe is what a ranked list calls itself, in a path or a title.
+var listicleRe = regexp.MustCompile(`(?i)\b(best|top|alternatives?|vs|compare|comparison|reviews?)\b`)
+
+func oppKind(h, path, title string) string {
+	if k, ok := oppHostKinds[h]; ok {
+		return k
+	}
+	if h == "stackexchange.com" || strings.HasSuffix(h, ".stackexchange.com") {
+		return "community"
+	}
+	if listicleRe.MatchString(path) || listicleRe.MatchString(title) {
+		return "listicle"
+	}
+	return "other"
+}
+
+// opportunities lists the pages cited in answers that name a rival and not us,
+// on hosts that are not ours. Go only: no model sees this.
+func opportunities(r *Rating, m *match.Matcher) []Opportunity {
+	titles := map[string]string{}
+	for _, p := range r.Pages {
+		titles[p.URL] = p.Title
+	}
+	merged := map[string]int{}
+	for _, c := range r.Competitors {
+		merged[c.Name] = c.Mentions
+	}
+	type acc struct {
+		o                        Opportunity
+		queries, engines, brands *counter
+	}
+	by, order := map[string]*acc{}, []string{}
+	for i, a := range r.Answers {
+		if i >= len(r.Results) {
+			break
+		}
+		res := r.Results[i]
+		if res.Missing || res.Mentioned {
+			continue
+		}
+		var rivals []string
+		for _, b := range res.Brands {
+			if strings.TrimSpace(b) != "" && !m.Mentioned(b, nil) {
+				rivals = append(rivals, b)
+			}
+		}
+		if len(rivals) == 0 {
+			continue // a judge failure leaves no brands, so the answer counts for nobody
+		}
+		seen := map[string]bool{}
+		for _, u := range a.CitedURLs {
+			// Engine text is untrusted: only a plain, sane http(s) URL ever
+			// becomes a row a customer is asked to act on.
+			p, err := url.Parse(u)
+			if err != nil || len(u) > 300 || p.Scheme != "http" && p.Scheme != "https" || p.Hostname() == "" {
+				continue
+			}
+			h := strings.TrimPrefix(strings.ToLower(p.Hostname()), "www.")
+			if seen[u] || m.Mentioned("", []string{u}) {
+				continue // ours, or already counted for this one answer
+			}
+			seen[u] = true
+			x := by[u]
+			if x == nil {
+				x = &acc{o: Opportunity{URL: u, Host: h, Kind: oppKind(h, p.Path, titles[u])},
+					queries: newCounter(), engines: newCounter(), brands: newCounter()}
+				by[u], order = x, append(order, u)
+			}
+			x.o.Answers++
+			x.queries.add(res.Query)
+			x.engines.add(res.Engine)
+			for _, b := range rivals {
+				x.brands.add(canonicalBrand(b, merged))
+			}
+		}
+	}
+	out := make([]Opportunity, 0, len(order))
+	for _, u := range order {
+		x := by[u]
+		x.o.Queries = x.queries.top(len(x.queries.order))
+		x.o.Engines = x.engines.top(len(x.engines.order))
+		x.o.Competitors = x.brands.top(maxOpportunityBrands)
+		out = append(out, x.o)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Answers != b.Answers {
+			return a.Answers > b.Answers
+		}
+		if len(a.Queries) != len(b.Queries) {
+			return len(a.Queries) > len(b.Queries)
+		}
+		return a.URL < b.URL
+	})
+	if len(out) > maxOpportunities {
+		out = out[:maxOpportunities]
+	}
+	return out
+}
+
+// CitedWithUs is the set of pages this run's answers cite in an answer that
+// mentions us. An opportunity in that set has been earned, which is how "won"
+// is decided: counted, never clicked (spec/22 §4.2).
+func CitedWithUs(r *Rating) map[string]bool {
+	out := map[string]bool{}
+	for i, a := range r.Answers {
+		if i >= len(r.Results) || r.Results[i].Missing || !r.Results[i].Mentioned {
+			continue
+		}
+		for _, u := range a.CitedURLs {
+			out[u] = true
+		}
+	}
+	return out
+}
+
+// Host and Kind describe a URL on its own, for the stored opportunity rows a
+// run no longer cites (spec/22 §4.2). Host is the same fold every count in this
+// package uses; Kind is the host and path lookup without a page title, which
+// can only sharpen the answer and never contradict it.
+func Host(raw string) string { return host(raw) }
+
+func Kind(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "other"
+	}
+	return oppKind(host(raw), u.Path, "")
+}
