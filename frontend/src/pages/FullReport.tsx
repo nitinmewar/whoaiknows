@@ -7,14 +7,13 @@ import {
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
-import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import {
   ApiError, band, categoryLabel, engineShort, getFullRating, getRunReport, signalRows, sourceTypeLabel,
   type Answer, type Artifact, type Rating, type RatingRow, type Result,
 } from '../api'
 import { EngineStrip, Gain, QueryGrid, ScoreRing, bandTone } from '../components/ResultView'
 import { EngineName } from '../components/EngineLogo'
-import { Card, Stat, StatRow, Tag, tabular } from '../components/ui'
+import { Card, CopyButton, Stat, StatRow, Tag, tabular } from '../components/ui'
 import { mono, useTokens } from '../theme'
 
 const sections = [
@@ -38,20 +37,6 @@ function Section({ id, title, lead, children }: { id: string; title: string; lea
       {lead && <Typography color="text.secondary" sx={{ mb: 2, maxWidth: '70ch' }}>{lead}</Typography>}
       {children}
     </Box>
-  )
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [ok, setOk] = useState(false)
-  return (
-    <Button size="small" variant="outlined" startIcon={<ContentCopyRoundedIcon />} onClick={() => {
-      navigator.clipboard.writeText(text).then(() => {
-        setOk(true)
-        setTimeout(() => setOk(false), 1500)
-      })
-    }}>
-      {ok ? 'Copied' : 'Copy'}
-    </Button>
   )
 }
 
