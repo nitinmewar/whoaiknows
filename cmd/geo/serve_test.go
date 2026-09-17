@@ -1,0 +1,137 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
+	"geo/internal/crawl"
+	"geo/internal/db"
+	"geo/internal/llm"
+	"geo/internal/rating"
+)
+
+func testDB(t *testing.T) *db.DB {
+	t.Helper()
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		dsn = "postgres://geo:geo@localhost:5433/geo_test"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Skipf("postgres not available: %v", err)
+	}
+	// free_ratings is referenced by sites, so a plain TRUNCATE fails.
+	if _, err := d.Exec(ctx, "TRUNCATE free_ratings, jobs, users, magic_links, billing_events, sites CASCADE"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	return d
+}
+
+// draftSite is an account with one tracked site and nothing else.
+func draftSite(t *testing.T, d *db.DB) db.Site {
+	t.Helper()
+	ctx := context.Background()
+	u, err := d.CreateUser(ctx, "owner@b.co", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := d.CreateSite(ctx, u.ID, "acme.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return site
+}
+
+// A rewrite the model could not write is the draft's answer, not the queue's
+// to retry: the page polls that row until something lands on it, and one
+// click must never become a second bill. A page we could not read keeps its
+// own sentence and costs nothing.
+func TestAFailedDraftIsFinishedOnceAndNeverRetried(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	site := draftSite(t, d)
+
+	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/shell" {
+			fmt.Fprint(w, `<html><head><title>Pricing</title></head><body><div id="root"></div><script>x()</script></body></html>`)
+			return
+		}
+		fmt.Fprint(w, `<html><head><title>Pricing</title></head><body><h1>Pricing</h1>
+			<p>Acme Widgets charges twelve dollars a month and ships widgets to teams.</p></body></html>`)
+	}))
+	defer pages.Close()
+	// A model that answers, but never with JSON: llm.jsonTaskOn retries once
+	// on its own, and that is the whole budget for one click.
+	var calls int
+	or := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"sorry, not json"}}],"usage":{"cost":0.02}}`)
+	}))
+	defer or.Close()
+	lc := llm.New("k", "judge")
+	lc.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := rating.Deps{Crawler: cr, LLM: lc}
+
+	draftID, err := d.CreateRewrite(ctx, site.ID, pages.URL+"/pricing", "faq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := d.ClaimJob(ctx)
+	if err != nil || job == nil || job.Kind != "rewrite" {
+		t.Fatalf("claim: %v %+v", err, job)
+	}
+	runJob(ctx, d, deps, job, nil, "")
+
+	draft, err := d.DraftByID(ctx, site.ID, draftID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if draft.Error == "" || len(draft.Body) != 0 {
+		t.Fatalf("a failed draft says so and has no body: %q %s", draft.Error, draft.Body)
+	}
+	var attempts int
+	var done bool
+	if err := d.QueryRow(ctx, "SELECT attempts, done_at IS NOT NULL FROM jobs WHERE id = $1", job.ID).
+		Scan(&attempts, &done); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 1 || !done {
+		t.Fatalf("one claim and no retry, got attempts=%d done=%v", attempts, done)
+	}
+	if next, err := d.ClaimJob(ctx); err != nil || next != nil {
+		t.Fatalf("nothing is left to run, got %+v %v", next, err)
+	}
+	if calls != 2 {
+		t.Fatalf("the model was asked %d times; the client retries once and the queue never does", calls)
+	}
+
+	// A JavaScript shell is not a failure: the draft keeps the sentence the
+	// worker wrote for it and no model is asked.
+	calls = 0
+	shellID, err := d.CreateRewrite(ctx, site.ID, pages.URL+"/shell", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err = d.ClaimJob(ctx)
+	if err != nil || job == nil {
+		t.Fatalf("claim: %v %+v", err, job)
+	}
+	runJob(ctx, d, deps, job, nil, "")
+	shell, err := d.DraftByID(ctx, site.ID, shellID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shell.Error != "we could not read this page" || calls != 0 {
+		t.Fatalf("javascript shell: %q after %d model calls", shell.Error, calls)
+	}
+}
