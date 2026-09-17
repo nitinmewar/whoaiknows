@@ -180,6 +180,21 @@ function ReadPage({ page: pg, you }: { page: PageNote; you: string }) {
   )
 }
 
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+
+// These keys come from the engines' answers, not the site, so no re-crawl can
+// ever confirm them (the set is pinned by TestVerifyReadsTheSignalsAgain).
+const unverifiable = (key: string) => key === 'comparison' || key === 'accuracy' || key.startsWith('presence:')
+
+// verification is what the re-crawl found: a date it went live, what is still
+// missing, or that this fix is not one the site can answer for (spec/21 §4.1).
+// Empty until the worker has looked.
+function verification(key: string, done: FixDone): string {
+  if (done.verified_at) return `Verified live on ${shortDate(done.verified_at)}.`
+  if (unverifiable(key)) return "We can't verify this from your site; the Monday runs will show it."
+  return done.verify_note ? `Not found yet: ${done.verify_note}.` : ''
+}
+
 // Done is the only proof the product can offer that the work paid off: the
 // prompts a fix targets, how they stood when the customer marked it, and how
 // they stand in the newest run.
@@ -200,14 +215,18 @@ function Done({ fix, done, onChange }: { fix: Fix; done?: FixDone; onChange: (fi
   const base = done?.baseline
   const now = done?.now
   const moved = base && now && (now.named !== base.named || now.score !== base.score)
+  const checked = done ? verification(fix.Key, done) : ''
   return (
     <Stack sx={{ gap: 0.75, mt: 1.5 }}>
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
         <Button size="small" variant={done ? 'text' : 'outlined'} onClick={toggle} disabled={busy}>
           {done ? 'Not done after all' : 'I have done this'}
         </Button>
-        {done && <Tag tone={moved ? 'green' : 'grey'}>Done {new Date(done.marked_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</Tag>}
+        {done && <Tag tone={moved ? 'green' : 'grey'}>Done {shortDate(done.marked_at)}</Tag>}
       </Stack>
+      {checked && (
+        <Typography variant="body2" sx={{ color: done?.verified_at ? 'success.main' : 'text.secondary' }}>{checked}</Typography>
+      )}
       {done && base && now && (
         <Typography variant="body2" color="text.secondary" sx={tabular}>
           {base.queries?.length

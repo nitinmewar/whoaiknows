@@ -601,7 +601,7 @@ func TestVerifyReadsTheSignalsAgain(t *testing.T) {
 	defer srv.Close()
 	cr := crawl.NewClient()
 	cr.AllowPrivate = true
-	keys := []string{"jsonld", "definition", "presence:g2.com", "robots"}
+	keys := []string{"jsonld", "definition", "presence:g2.com", "robots", "comparison", "accuracy"}
 
 	got, err := Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL)
 	if err != nil {
@@ -616,8 +616,12 @@ func TestVerifyReadsTheSignalsAgain(t *testing.T) {
 	if v := got["robots"]; !v.Verified {
 		t.Fatalf("no robots.txt blocks nobody: %+v", v)
 	}
-	if v := got["presence:g2.com"]; !v.Unverifiable || v.Verified {
-		t.Fatalf("presence lives on someone else's site: %+v", v)
+	// These three are the set the fix card names as unverifiable; the card
+	// hardcodes them, so a key that changes sides here must change there too.
+	for _, k := range []string{"presence:g2.com", "comparison", "accuracy"} {
+		if v := got[k]; !v.Unverifiable || v.Verified {
+			t.Fatalf("%s is not something the site can answer for: %+v", k, v)
+		}
 	}
 
 	jsonld = true
