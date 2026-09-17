@@ -159,3 +159,65 @@ func TestRewriteProofIsFoundUnderTheOldPathKeyToo(t *testing.T) {
 		}
 	}
 }
+
+// A job that outlives several heartbeats still holds its lock when it ends:
+// the worker refreshes locked_at while the handler works. Without that, a
+// rolling deploy landing twelve minutes into a tracked run lets the new
+// container claim the run the old one is still paying engines for.
+func TestALongJobKeepsItsLockFresh(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	site := draftSite(t, d)
+	heartbeat = 40 * time.Millisecond
+	t.Cleanup(func() { heartbeat = time.Minute })
+
+	var jobID int64
+	var during *time.Time
+	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			return
+		}
+		// The handler outlives several beats, then reads the lock it is under.
+		time.Sleep(5 * heartbeat)
+		if err := d.QueryRow(ctx, "SELECT locked_at FROM jobs WHERE id = $1", jobID).Scan(&during); err != nil {
+			t.Error(err)
+		}
+		// A JavaScript shell: the draft answers without asking a model.
+		fmt.Fprint(w, `<html><head><title>Pricing</title></head><body><div id="root"></div><script>x()</script></body></html>`)
+	}))
+	defer pages.Close()
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := rating.Deps{Crawler: cr, LLM: llm.New("k", "judge")}
+
+	if _, err := d.CreateRewrite(ctx, site.ID, pages.URL+"/pricing", ""); err != nil {
+		t.Fatal(err)
+	}
+	job, err := d.ClaimJob(ctx)
+	if err != nil || job == nil {
+		t.Fatalf("claim: %v %+v", err, job)
+	}
+	jobID = job.ID
+	var atClaim time.Time
+	if err := d.QueryRow(ctx, "SELECT locked_at FROM jobs WHERE id = $1", jobID).Scan(&atClaim); err != nil {
+		t.Fatal(err)
+	}
+	runJob(ctx, d, deps, job, nil, "")
+
+	if during == nil || !during.After(atClaim) {
+		t.Fatalf("the lock went unrefreshed for the whole job: claimed %v, mid-job %v", atClaim, during)
+	}
+}
+
+// The window a lock is honoured for is counted from the last heartbeat, so it
+// has to fit several beats with room to miss one. Job deadlines may grow past
+// db.LockTTL — a tracked run already does — but this margin may not shrink,
+// or a second worker re-claims a job that is still running.
+func TestTheLockWindowOutlivesSeveralHeartbeats(t *testing.T) {
+	if heartbeat != time.Minute {
+		t.Fatalf("the shipped heartbeat is one minute, got %v", heartbeat)
+	}
+	if 3*heartbeat >= db.LockTTL {
+		t.Fatalf("heartbeat %v must beat at least three times inside the %v lock window", heartbeat, db.LockTTL)
+	}
+}

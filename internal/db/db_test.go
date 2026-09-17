@@ -161,3 +161,57 @@ func TestMigrationsApplyInOrder(t *testing.T) {
 		t.Fatal("a second pending run must be rejected")
 	}
 }
+
+// A lock is honoured while the worker refreshes it and abandoned when nobody
+// does. Jobs outlive LockTTL on purpose (a tracked run takes far longer), so
+// what keeps a rolling deploy's second worker off a live job is the
+// heartbeat, not the window.
+func TestAHeartbeatHoldsTheLockAndSilenceReleasesIt(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	if _, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 9}); err != nil {
+		t.Fatal(err)
+	}
+	j, err := d.ClaimJob(ctx)
+	if err != nil || j == nil {
+		t.Fatalf("claim: %+v %v", j, err)
+	}
+	if j2, _ := d.ClaimJob(ctx); j2 != nil {
+		t.Fatal("a fresh lock was claimed twice")
+	}
+
+	stale := func() {
+		t.Helper()
+		if _, err := d.Exec(ctx, "UPDATE jobs SET locked_at = now() - make_interval(secs => $1) WHERE id = $2",
+			(LockTTL + time.Minute).Seconds(), j.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Nobody refreshed it: the worker is presumed dead and the job is retried.
+	stale()
+	if j2, err := d.ClaimJob(ctx); err != nil || j2 == nil || j2.ID != j.ID {
+		t.Fatalf("an abandoned lock is re-claimable, got %+v %v", j2, err)
+	}
+	// Same age, but the worker is alive and says so.
+	stale()
+	if err := d.TouchJob(ctx, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if j3, err := d.ClaimJob(ctx); err != nil || j3 != nil {
+		t.Fatalf("a job that heartbeats is still running, got %+v %v", j3, err)
+	}
+	// A finished job's lock is not something to refresh.
+	if err := d.FinishJob(ctx, j.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.TouchJob(ctx, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	var locked *time.Time
+	if err := d.QueryRow(ctx, "SELECT locked_at FROM jobs WHERE id = $1", j.ID).Scan(&locked); err != nil {
+		t.Fatal(err)
+	}
+	if locked != nil {
+		t.Fatalf("a done job stays unlocked, got %v", locked)
+	}
+}
