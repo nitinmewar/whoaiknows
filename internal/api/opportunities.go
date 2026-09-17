@@ -5,23 +5,68 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"sort"
 	"time"
 
 	"geo/internal/db"
+	"geo/internal/rating"
 )
 
 // publicOpportunities is how many of the list a free rating shows before the
 // plan (spec/22 §0).
 const publicOpportunities = 3
 
+// Opportunity is one row of the list a customer works through: what this run
+// counted, plus the status that survives runs (spec/22 §4.2). A row the run no
+// longer cites keeps its place and reads zero answers.
+type Opportunity struct {
+	rating.Opportunity
+	Status    string // new|contacted|won|skip
+	WonRunID  *int64 // the run whose answers first cited it beside us
+	UpdatedAt time.Time
+}
+
+// MergeOpportunities merges what a run counted with the stored statuses, so a
+// page marked contacted, skipped or won stays on the list in a week the engines
+// did not cite it. This run's pages come first, in its own rank order; a row it
+// no longer cites is described from its URL alone.
+func MergeOpportunities(run []rating.Opportunity, rows []db.OpportunityRow) []Opportunity {
+	stored := make(map[string]db.OpportunityRow, len(rows))
+	for _, r := range rows {
+		stored[r.URL] = r
+	}
+	out := make([]Opportunity, 0, len(run)+len(stored))
+	for _, x := range run {
+		o := Opportunity{Opportunity: x, Status: "new"}
+		if s, ok := stored[x.URL]; ok {
+			o.Status, o.WonRunID, o.UpdatedAt = s.Status, s.WonRunID, s.UpdatedAt
+			delete(stored, x.URL)
+		}
+		out = append(out, o)
+	}
+	rest := make([]Opportunity, 0, len(stored))
+	for _, s := range stored {
+		rest = append(rest, Opportunity{
+			Opportunity: rating.Opportunity{URL: s.URL, Host: rating.Host(s.URL), Kind: rating.Kind(s.URL)},
+			Status:      s.Status, WonRunID: s.WonRunID, UpdatedAt: s.UpdatedAt,
+		})
+	}
+	sort.Slice(rest, func(i, j int) bool { return rest[i].URL < rest[j].URL })
+	return append(out, rest...)
+}
+
 // opportunitiesOf is this run's list merged with the stored statuses, so a page
 // worked on stays visible in a week the engines did not cite it.
-func (s *Server) opportunitiesOf(ctx context.Context, site db.Site) ([]db.Opportunity, error) {
+func (s *Server) opportunitiesOf(ctx context.Context, site db.Site) ([]Opportunity, error) {
 	rt, _, err := s.latestRating(ctx, site)
 	if err != nil {
 		return nil, err
 	}
-	return s.DB.ListOpportunities(ctx, site.ID, rt.Opportunities)
+	rows, err := s.DB.OpportunityRows(ctx, site.ID)
+	if err != nil {
+		return nil, err
+	}
+	return MergeOpportunities(rt.Opportunities, rows), nil
 }
 
 // writeOpportunities is the answer both handlers end with: the merged list.

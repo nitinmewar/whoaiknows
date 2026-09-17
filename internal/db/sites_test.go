@@ -3,7 +3,9 @@ package db
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 )
 
 // seedRating inserts a finished free rating owned by email.
@@ -191,5 +193,47 @@ func TestSiteMarketRoundTripsEverywhereASiteIsRead(t *testing.T) {
 		if len(got.BotAudit) == 0 || got.BotAuditAt == nil || got.GA4Property != "properties/42" || len(got.GA4Token) != 2 {
 			t.Fatalf("%s drops the spec/22 columns: %+v", name, got)
 		}
+	}
+}
+
+// The bot audit is a fact about the site, not a week's measurement: it is
+// stored on sites, queued as its own job kind, and writes no run (spec/22 §5).
+func TestBotAuditIsStoredOnTheSiteAndQueuedAsAJob(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, _ := d.CreateUser(ctx, "audit@b.co", "h")
+	site, err := d.CreateSite(ctx, u.ID, "acme.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.SiteByID(ctx, site.ID); got.BotAudit != nil || got.BotAuditAt != nil {
+		t.Fatalf("a site starts with no audit: %+v", got)
+	}
+	if err := d.SetBotAudit(ctx, site.ID, []byte(`{"findings":[{"key":"bot_blocked:GPTBot"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.SiteByID(ctx, site.ID)
+	if err != nil || !strings.Contains(string(got.BotAudit), "bot_blocked:GPTBot") || got.BotAuditAt == nil {
+		t.Fatalf("the audit and its date are stored together: %+v %v", got, err)
+	}
+	if time.Since(*got.BotAuditAt) > time.Minute {
+		t.Fatalf("bot_audit_at is when we looked: %v", got.BotAuditAt)
+	}
+
+	// Queued once while one is waiting, and never as a run.
+	for i := 0; i < 2; i++ {
+		if err := d.EnqueueAudit(ctx, site.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var jobs, runs int
+	d.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE kind = 'audit' AND done_at IS NULL").Scan(&jobs)
+	d.QueryRow(ctx, "SELECT count(*) FROM runs WHERE site_id = $1", site.ID).Scan(&runs)
+	if jobs != 1 || runs != 0 {
+		t.Fatalf("jobs=%d runs=%d, want one pending audit job and no run", jobs, runs)
+	}
+	job, err := d.ClaimJob(ctx)
+	if err != nil || job == nil || job.Kind != "audit" || job.Payload.SiteID != site.ID {
+		t.Fatalf("claimed %+v, %v", job, err)
 	}
 }
