@@ -85,6 +85,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/site/audit", s.authed(s.postAudit))
 	mux.HandleFunc("POST /api/site/fixes/done", s.authed(s.postFixDone))
 	mux.HandleFunc("DELETE /api/site/fixes/done/{key}", s.authed(s.deleteFixDone))
+	// Drafts: copy written for one of the customer's own pages (spec/22 §3).
+	mux.HandleFunc("POST /api/site/rewrite", s.authed(s.postRewrite))
+	mux.HandleFunc("GET /api/site/drafts", s.authed(s.getDrafts))
+	mux.HandleFunc("GET /api/site/drafts/{id}", s.authed(s.getDraft))
 	mux.HandleFunc("GET /api/site/runs/{id}/full", s.active(s.getRunReport))
 	// Export: the same data the pages show, as a file. Paid, like the pages.
 	mux.HandleFunc("GET /api/site/runs/{id}/results.csv", s.active(s.getResultsCSV))
