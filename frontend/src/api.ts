@@ -61,6 +61,18 @@ export type Rival = {
 
 export type Source = { Host: string; Count: number; Own: boolean; Type: string; URLs: string[] | null; Action: string }
 
+// An external page the engines cite when they recommend a rival and not us:
+// somewhere a mention can be earned (spec/22 4.1). Go field names, no json
+// tags on rating.Opportunity; the status fields are promoted from
+// db.Opportunity and are absent on the public rating, which shows no controls.
+export type OppKind = 'community' | 'video' | 'review' | 'listicle' | 'other'
+export type OppStatus = 'new' | 'contacted' | 'won' | 'skip'
+export type Opportunity = {
+  URL: string; Host: string; Kind: OppKind
+  Answers: number; Queries: string[] | null; Competitors: string[] | null; Engines: string[] | null
+  Status?: OppStatus; WonRunID?: number | null; UpdatedAt?: string
+}
+
 // Engine answers are untrusted, so a cited link is only ever rendered when it
 // is a well-formed http(s) URL.
 export function safeURL(raw: string): string | null {
@@ -87,6 +99,7 @@ export type Rating = {
   PerEngine: EngineScore[]
   Competitors: { Name: string; Mentions: number }[] | null
   Sources: Source[] | null
+  Opportunities?: Opportunity[] | null // runs made after spec 22
   Headline: string
   Diagnoses: Diagnosis[] | null
   Fixes: Fix[] | null
@@ -118,6 +131,9 @@ export type Progress = {
 }
 export type RatingRow = {
   slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress
+  // How many pages to earn a mention on the run found; the public page shows
+  // the first three of them.
+  opportunities_total?: number
 }
 
 export class ApiError extends Error {
@@ -250,6 +266,15 @@ export const getFixesDone = () => call<{ fixes: FixDone[] }>('/api/site/fixes')
 export const markFixDone = (key: string) => post<{ fixes: FixDone[] }>('/api/site/fixes/done', { key })
 export const unmarkFix = (key: string) =>
   call<{ fixes: FixDone[] }>(`/api/site/fixes/done/${encodeURIComponent(key)}`, { method: 'DELETE' })
+// The merged list: what this run counted plus the status that survives runs.
+// A PUT sends the whole answer back, so the list is never patched in place.
+type OppList = { opportunities: Opportunity[] }
+export const getOpportunities = () => call<OppList>('/api/site/opportunities')
+export const setOpportunityStatus = (url: string, status: 'new' | 'contacted' | 'skip') =>
+  put<OppList>('/api/site/opportunities', { url, status })
+// Asks for a draft of the approach to one page; the draft opens at /app/drafts/{id}.
+export const requestOutreach = (url: string) => post<{ id: number }>('/api/site/outreach', { url })
+
 export const getLatest = () => call<Latest>('/api/site/latest')
 export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/api/site/runs/${id}/full`)
 
@@ -289,6 +314,34 @@ export const buckets: Bucket[] = ['technical', 'refresh', 'create', 'earn']
 export const bucketLabel: Record<Bucket, string> = {
   technical: 'Fix something technical', refresh: 'Refresh a page', create: 'Create a page', earn: 'Earn a mention',
 }
+
+export const kindLabel: Record<string, string> = {
+  community: 'Community', video: 'Video', review: 'Review site', listicle: 'Listicle', other: 'Other',
+}
+
+// The count is the reason a page is on the list, so it is the only thing the
+// row says about why (spec/22 4.1); nothing here is estimated.
+export const citedIn = (answers: number, queries?: number) =>
+  `cited in ${answers} ${answers === 1 ? 'answer' : 'answers'}` +
+  (queries ? ` across ${queries} ${queries === 1 ? 'question' : 'questions'}` : '')
+
+// Overall.ExternalShare counted in Go; the page only rounds it. A run that
+// cited nothing has no share to state, and says nothing.
+export const externalShareLine = (share: number | undefined, anyCitations: boolean) =>
+  share == null || !anyCitations ? null
+    : `${Math.round(share * 100)}% of the pages engines cite on your questions are not yours.`
+
+// What the customer may do next about a page. "won" offers nothing: Go counts
+// it from the runs and a click can never claim it (spec/22 4.2).
+export const oppActions = (status: OppStatus | undefined): { label: string; to: 'new' | 'contacted' | 'skip' }[] => {
+  switch (status) {
+    case 'won': return []
+    case 'skip': return [{ label: 'Un-skip', to: 'new' }]
+    case 'contacted': return [{ label: 'Skip', to: 'skip' }]
+    default: return [{ label: 'Mark contacted', to: 'contacted' }, { label: 'Skip', to: 'skip' }]
+  }
+}
+export const oppStatusLabel: Record<string, string> = { contacted: 'Contacted', skip: 'Skipped', won: 'Now cites you' }
 
 export const categoryLabel: Record<string, string> = {
   technical: 'Technical signal', entity: 'Entity clarity', content: 'Missing content', presence: 'Third-party presence', accuracy: 'Accuracy',
