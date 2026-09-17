@@ -90,6 +90,19 @@ export const pagePath = (raw: string) => {
   return pathname === '/' && !search ? 'home page' : (pathname + search).slice(0, 60)
 }
 
+// What each AI crawler got when we visited the site as it (spec/22 §5).
+// crawl.BotAudit in Go, lowercase json tags.
+export type BotResult = { bot: string; url: string; allowed: boolean; status: number; bytes: number; ms: number; err?: string }
+export type BotFinding = { key: string; evidence: string[]; artifact?: string }
+export type BotAudit = {
+  at: string
+  urls: string[]
+  sitemap?: string
+  results: BotResult[] // one row per URL per bot, plus one as 'control': our own crawler
+  findings: BotFinding[]
+  requests: number
+}
+
 export type Rating = {
   Domain: string
   Profile: { name: string; what: string; audience?: string; category: string; location: string; competitors: string[] | null } // Go json tags are lowercase here
@@ -108,6 +121,7 @@ export type Rating = {
   ShareOfVoice: SOVRow[] | null
   Rivals: Rival[] | null
   Pages?: PageNote[] | null // tracked runs made after spec 16
+  BotAudit?: BotAudit | null // claimed sites only; never on a free rating
   Signals: Signals
   Detail: SignalDetail
   BlockedAIBots: string[] | null
@@ -262,10 +276,43 @@ export type FixDone = {
   // live, else what is still missing; both absent until the worker has looked.
   verified_at?: string | null; verify_note?: string
 }
-export const getFixesDone = () => call<{ fixes: FixDone[] }>('/api/site/fixes')
-export const markFixDone = (key: string) => post<{ fixes: FixDone[] }>('/api/site/fixes/done', { key })
+// candidates are the fixes the drafts created (spec/22 §3), beside the ones
+// the run found; they leave the list when the customer marks them done.
+export type Fixes = { fixes: FixDone[]; candidates: Fix[] }
+export const getFixesDone = () => call<Fixes>('/api/site/fixes')
+export const markFixDone = (key: string) => post<Fixes>('/api/site/fixes/done', { key })
 export const unmarkFix = (key: string) =>
-  call<{ fixes: FixDone[] }>(`/api/site/fixes/done/${encodeURIComponent(key)}`, { method: 'DELETE' })
+  call<Fixes>(`/api/site/fixes/done/${encodeURIComponent(key)}`, { method: 'DELETE' })
+
+// The last visit we made as each AI crawler, and a request for another one.
+// Once a day per site; a second ask inside the day is a 429.
+export const getAudit = () => call<{ bot_audit: BotAudit | null; bot_audit_at: string | null }>('/api/site/audit')
+export const runAudit = () => post<{ queued: boolean }>('/api/site/audit')
+
+// A draft is copy written for one of the customer's own pages (spec/22 §3).
+// These keys are lowercase: the handler builds the row, it is not a Go struct.
+// body is absent until the job finishes, and stays absent when it failed.
+export type RewriteBody = {
+  passages: { question: string; heading: string; text: string }[] | null
+  faq: { q: string; a: string }[] | null
+  comparison: { columns: string[] | null; rows: string[][] | null }
+  notes: string[] | null
+  // The page as the writer was shown it, stored with the draft so the app
+  // shows what the model read and not a fresh fetch.
+  page_text: string
+}
+export type Draft = {
+  id: number; kind: 'rewrite' | 'outreach'; target: string; fix_key: string
+  created_at: string; cost_usd: number; error: string | null; body?: RewriteBody
+  // Built in Go from the stored FAQ, on the single draft only and absent
+  // when the draft has no FAQ.
+  faq_jsonld?: string
+}
+export const requestRewrite = (url: string, fix_key = '') =>
+  post<{ id: number }>('/api/site/rewrite', { url, fix_key })
+export const getDrafts = () => call<{ drafts: Draft[] }>('/api/site/drafts')
+export const getDraft = (id: number) => call<{ draft: Draft }>(`/api/site/drafts/${id}`)
+
 // The merged list: what this run counted plus the status that survives runs.
 // A PUT sends the whole answer back, so the list is never patched in place.
 type OppList = { opportunities: Opportunity[] }
@@ -274,7 +321,6 @@ export const setOpportunityStatus = (url: string, status: 'new' | 'contacted' | 
   put<OppList>('/api/site/opportunities', { url, status })
 // Asks for a draft of the approach to one page; the draft opens at /app/drafts/{id}.
 export const requestOutreach = (url: string) => post<{ id: number }>('/api/site/outreach', { url })
-
 export const getLatest = () => call<Latest>('/api/site/latest')
 export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/api/site/runs/${id}/full`)
 

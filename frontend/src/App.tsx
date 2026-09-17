@@ -16,6 +16,7 @@ import { QueriesPage } from './pages/Lists'
 import CompetitorsPage from './pages/Competitors'
 import { FixesPage, SourcesPage } from './pages/RatingPages'
 import RunsPage from './pages/Runs'
+import { DraftPage, DraftsPage } from './pages/Drafts'
 import BillingPage from './pages/Billing'
 import AdminPage from './pages/Admin'
 import PerceptionPage from './pages/Perception'
@@ -177,6 +178,8 @@ export default function App() {
             <Route path="sources" element={<SourcesPage />} />
             <Route path="perception" element={<PerceptionPage />} />
             <Route path="fixes" element={<FixesPage />} />
+            <Route path="drafts" element={<DraftsPage />} />
+            <Route path="drafts/:id" element={<DraftPage />} />
             <Route path="runs" element={<RunsPage />} />
             <Route path="runs/:id/report" element={<RunReportPage />} />
             <Route path="billing" element={<BillingPage />} />

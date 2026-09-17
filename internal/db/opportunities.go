@@ -3,17 +3,15 @@ package db
 import (
 	"context"
 	"errors"
-	"sort"
 	"time"
-
-	"geo/internal/rating"
 )
 
-// Opportunity is one row of the list a customer works through: what this run
-// counted, plus the status that survives runs (spec/22 §4.2). A row the run no
-// longer cites keeps its place and reads zero answers.
-type Opportunity struct {
-	rating.Opportunity
+// OpportunityRow is the stored half of an opportunity: the status a page keeps
+// between runs, and the run that proved a win (spec/22 §4.2). What a run
+// counted about the page lives in the rating; merging the two is not storage's
+// business.
+type OpportunityRow struct {
+	URL       string
 	Status    string // new|contacted|won|skip
 	WonRunID  *int64 // the run whose answers first cited it beside us
 	UpdatedAt time.Time
@@ -50,40 +48,21 @@ func (d *DB) MarkOpportunitiesWon(ctx context.Context, siteID, runID int64, urls
 	return err
 }
 
-// ListOpportunities merges what this run counted with the stored statuses, so a
-// page marked contacted, skipped or won stays on the list in a week the engines
-// did not cite it. This run's pages come first, in its own rank order.
-func (d *DB) ListOpportunities(ctx context.Context, siteID int64, run []rating.Opportunity) ([]Opportunity, error) {
+// OpportunityRows is every status this site has stored, whatever this week's
+// run cited.
+func (d *DB) OpportunityRows(ctx context.Context, siteID int64) ([]OpportunityRow, error) {
 	rows, err := d.Query(ctx, `SELECT url, status, won_run_id, updated_at FROM opportunities WHERE site_id = $1`, siteID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	stored := map[string]Opportunity{}
+	var out []OpportunityRow
 	for rows.Next() {
-		var o Opportunity
+		var o OpportunityRow
 		if err := rows.Scan(&o.URL, &o.Status, &o.WonRunID, &o.UpdatedAt); err != nil {
 			return nil, err
 		}
-		o.Host, o.Kind = rating.Host(o.URL), rating.Kind(o.URL)
-		stored[o.URL] = o
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	out := make([]Opportunity, 0, len(run)+len(stored))
-	for _, x := range run {
-		o := Opportunity{Opportunity: x, Status: "new"}
-		if s, ok := stored[x.URL]; ok {
-			o.Status, o.WonRunID, o.UpdatedAt = s.Status, s.WonRunID, s.UpdatedAt
-			delete(stored, x.URL)
-		}
 		out = append(out, o)
 	}
-	rest := make([]Opportunity, 0, len(stored))
-	for _, o := range stored {
-		rest = append(rest, o)
-	}
-	sort.Slice(rest, func(i, j int) bool { return rest[i].URL < rest[j].URL })
-	return append(out, rest...), nil
+	return out, rows.Err()
 }

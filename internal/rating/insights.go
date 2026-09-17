@@ -194,6 +194,9 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		return qs
 	}
 
+	for _, f := range auditFixes(r.BotAudit) {
+		add(f)
+	}
 	if len(r.BlockedAIBots) > 0 {
 		add(Fix{Key: "robots", Category: "technical", Title: "Unblock " + strings.Join(r.BlockedAIBots, ", ") + " in robots.txt",
 			Detail:  "Your robots.txt disallows these AI crawlers, so those engines cannot read your site at all. Remove the Disallow rules for them.",
@@ -357,11 +360,19 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			})})
 	}
 
-	sort.SliceStable(fixes, func(i, j int) bool { return fixes[i].EstGain > fixes[j].EstGain })
-	// A fix that cannot move the score is noise, unless it is all there is.
+	// Audit findings sort first: a crawler that cannot fetch the site at all
+	// is measured, and outranks any modelled gain (spec/22 §5).
+	sort.SliceStable(fixes, func(i, j int) bool {
+		if a, b := fromAudit(fixes[i].Key), fromAudit(fixes[j].Key); a != b {
+			return a
+		}
+		return fixes[i].EstGain > fixes[j].EstGain
+	})
+	// A fix that cannot move the score is noise, unless it is all there is or
+	// it came from the audit, which is evidence rather than a model.
 	kept := fixes[:0]
 	for _, f := range fixes {
-		if f.EstGain > 0 || len(kept) < 3 && len(fixes) <= 3 {
+		if f.EstGain > 0 || fromAudit(f.Key) || len(kept) < 3 && len(fixes) <= 3 {
 			kept = append(kept, f)
 		}
 	}

@@ -65,10 +65,16 @@ func Verify(ctx context.Context, c *crawl.Client, domain, name string, keys []st
 		origin = "https://" + domain
 	}
 	out := map[string]VerifyResult{}
+	audit := auditOnce(ctx, c, origin)
 	for _, k := range keys {
 		kind, target, _ := strings.Cut(k, ":")
 		if kind == "rewrite" {
 			out[k] = rewritten(ctx, c, origin+target, proof[k])
+			continue
+		}
+		if auditKinds[kind] {
+			a, err := audit()
+			out[k] = audited(a, err, k)
 			continue
 		}
 		check, ok := verifiedBy[kind]
@@ -82,6 +88,41 @@ func Verify(ctx context.Context, c *crawl.Client, domain, name string, keys []st
 		}
 	}
 	return out, nil
+}
+
+// auditOnce returns a function that visits the site as every AI crawler the
+// first time it is called and replays that result afterwards: a list of audit
+// keys is one audit of the site, never one per key (spec/22 §5).
+func auditOnce(ctx context.Context, c *crawl.Client, origin string) func() (*crawl.BotAudit, error) {
+	var a crawl.BotAudit
+	var err error
+	done := false
+	return func() (*crawl.BotAudit, error) {
+		if !done {
+			done = true
+			a, err = c.BotAudit(ctx, origin, nil)
+			// An audit cut short by the deadline reports fewer findings than
+			// the site has, which would verify a fix that is still broken.
+			if err == nil && ctx.Err() != nil {
+				err = ctx.Err()
+			}
+		}
+		return &a, err
+	}
+}
+
+// audited passes a key that the fresh audit no longer reports. While it is
+// still there, the note is what we saw this time, not what we saw last time.
+func audited(a *crawl.BotAudit, err error, key string) VerifyResult {
+	if err != nil {
+		return VerifyResult{Note: "we could not visit your site as the AI crawlers just now"}
+	}
+	for _, f := range a.Findings {
+		if f.Key == key {
+			return VerifyResult{Note: evidence(f)}
+		}
+	}
+	return VerifyResult{Verified: true}
 }
 
 // rewritten fetches the page the draft was written for and passes when any of
