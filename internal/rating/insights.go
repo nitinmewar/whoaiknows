@@ -30,25 +30,44 @@ type Fix struct {
 	EstGain   int      // points, from recomputing the score with the fix applied
 	Artifact  string   // artifact kind that implements it, if any
 	Effort    string   // S|M|L, a lookup by key in Go, never a model's guess
+	Bucket    string   // earn|create|refresh|technical, the same lookup
 }
 
-// efforts is the size of each fix as a customer would plan it: S is a file
-// or a sentence, M is a page to write, L is a project or someone else's
-// site. Presence fixes are keyed by host and share one entry (spec/21 §3).
-var efforts = map[string]string{
-	"robots": "S", "jsonld": "S", "definition": "S",
-	"structure": "M", "faq": "M", "accuracy": "M", "entity_page": "M",
-	"comparison": "L", "server_rendered": "L", "presence": "L",
+// fixKind is what Go knows about a fix key before any model sees it: how big
+// the job is (S a file or a sentence, M a page to write, L a project or
+// someone else's site) and which of the four things a customer can do about
+// it the fix is (spec/21 §3, spec/22 §2).
+type fixKind struct{ Effort, Bucket string }
+
+// fixKinds is keyed by the part of a fix key before the colon, so the keys
+// carrying a target (presence:g2.com, bot_blocked:GPTBot) share one entry.
+// Keys no run produces yet are here so the PRs that add them cannot ship
+// without a size and a bucket.
+var fixKinds = map[string]fixKind{
+	"robots":          {"S", "technical"},
+	"jsonld":          {"S", "technical"},
+	"bot_blocked":     {"S", "technical"},
+	"broken":          {"S", "technical"},
+	"sitemap":         {"S", "technical"},
+	"server_rendered": {"L", "technical"},
+	"definition":      {"S", "refresh"},
+	"structure":       {"M", "refresh"},
+	"faq":             {"M", "refresh"},
+	"accuracy":        {"M", "refresh"},
+	"rewrite":         {"M", "refresh"},
+	"entity_page":     {"M", "create"},
+	"comparison":      {"L", "create"},
+	"presence":        {"L", "earn"},
 }
 
-// effortOf returns the effort for a fix key and whether the key is known;
-// an unknown key is M so the customer sees something, and a test fails so
-// it does not ship that way.
-func effortOf(key string) (string, bool) {
+// kindOf returns the table entry for a fix key and whether the key is known;
+// an unknown key is sized M so the customer sees something, carries no
+// bucket, and fails a test so it does not ship that way.
+func kindOf(key string) (fixKind, bool) {
 	k, _, _ := strings.Cut(key, ":")
-	e, ok := efforts[k]
+	e, ok := fixKinds[k]
 	if !ok {
-		return "M", false
+		return fixKind{Effort: "M"}, false
 	}
 	return e, true
 }
@@ -159,7 +178,8 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 	var fixes []Fix
 	add := func(f Fix) {
 		f.ID = len(fixes) + 1
-		f.Effort, _ = effortOf(f.Key)
+		k, _ := kindOf(f.Key)
+		f.Effort, f.Bucket = k.Effort, k.Bucket
 		fixes = append(fixes, f)
 	}
 	queriesOf := func(idx []int) []string {
