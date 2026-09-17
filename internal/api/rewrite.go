@@ -103,8 +103,14 @@ func (s *Server) getDraft(w http.ResponseWriter, r *http.Request, u db.User) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
 		return
 	}
+	row := draftJSON(d)
+	// Built here and never in the browser: the markup a customer pastes comes
+	// from the same builder the run's own artifacts use.
+	if ld := rating.DraftFAQJSONLD(d.Body); ld != "" {
+		row["faq_jsonld"] = ld
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"draft": draftJSON(d)})
+	writeJSON(w, http.StatusOK, map[string]any{"draft": row})
 }
 
 // draftJSON is the draft as the app reads it. The body is our own worker's
