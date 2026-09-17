@@ -96,6 +96,10 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 		runTracked(ctx, d, deps, job, mailer, baseURL)
 		return
 	}
+	if job.Kind == "verify" {
+		d.FinishJob(ctx, job.ID, verifyFixes(ctx, d, deps, job.Payload.SiteID, []string{job.Payload.FixKey}))
+		return
+	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	progress := progressWriter(ctx, d, job.Payload.RatingID, job.Attempts)
@@ -185,6 +189,36 @@ func runMaxUSD() float64 {
 	return 15
 }
 
+// verifyFixes re-crawls a site and records, per fix, whether the change is
+// live. The brand name comes from the latest run, which is the one the fix
+// came from. Cents and seconds, so a failure is just retried by the queue.
+func verifyFixes(ctx context.Context, d *db.DB, deps rating.Deps, siteID int64, keys []string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	vctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	site, err := d.SiteByID(vctx, siteID)
+	if err != nil {
+		return err
+	}
+	name := site.Domain
+	if hist := previousRatings(vctx, d, site, 0, 1); len(hist) > 0 {
+		name = hist[0].Profile.Name
+	}
+	got, err := rating.Verify(vctx, deps.Crawler, site.Domain, name, keys, "")
+	if err != nil {
+		return fmt.Errorf("verify %s: %w", site.Domain, err)
+	}
+	for k, v := range got {
+		if err := d.SetFixVerified(vctx, siteID, k, v.Verified, v.Note); err != nil {
+			return err
+		}
+		log.Printf("verify %s %s: live=%v %s", site.Domain, k, v.Verified, v.Note)
+	}
+	return nil
+}
+
 // runTracked is a tracked run: the free-rating pipeline on the site's own
 // queries and competitors, under a cost cap, with the plan re-checked before
 // a cent is spent. The run row was created when the job was queued.
@@ -216,6 +250,13 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		d.FinishRun(ctx, runID, nil, 0, "plan not active")
 		d.FinishJob(ctx, job.ID, nil)
 		return
+	}
+	// Fixes marked done and not yet seen live are checked again before
+	// every run, so a change published mid-week is verified by Monday.
+	if pending, err := d.UnverifiedFixes(jctx, siteID); err == nil {
+		if err := verifyFixes(jctx, d, deps, siteID, pending); err != nil {
+			log.Printf("run %d site %d: %v", runID, siteID, err)
+		}
 	}
 	// The day's spend is checked before a cent goes out. Over the cap the
 	// run is done, not retried: next Monday's enqueue tries again, and a

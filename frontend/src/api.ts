@@ -4,6 +4,9 @@ export type Breakdown = {
   // Beside the score, not inside it: answers that cited our own domain.
   // Missing on ratings stored before spec 15.
   Cited?: number; CitationRate?: number
+  // Named counts answers whose text names us; Recommended the ones that name
+  // us first. Missing on ratings stored before spec 21.
+  Named?: number; Recommended?: number; RecommendedRate?: number
   // Answers that read the web; the rest came from the model's memory.
   Searched?: number
 }
@@ -12,6 +15,7 @@ export type Result = {
   Engine: string; Query: string; Missing: boolean; Mentioned: boolean; Position: number
   // Mentioned is Named or Cited. Both absent on ratings stored before spec 15.
   Named?: boolean; Cited?: boolean; Searched?: boolean
+  Recommended?: boolean // named first; missing before spec 21
   Sentiment: string; Accuracy: string; Brands: string[] | null; Claims?: Claim[] | null
 }
 export type EngineScore = { Engine: string } & Breakdown
@@ -233,7 +237,12 @@ export type Latest = RatingRow & { kind: 'free' | 'weekly'; id?: number }
 // A fix the customer marked done: how its prompts stood then, and now. The
 // baseline is measured on the server, so the proof is not the browser's word.
 export type FixState = { queries?: string[]; named: number; score: number; mentioned: number; attempted: number; at: string }
-export type FixDone = { key: string; marked_at: string; baseline: FixState; now?: FixState }
+export type FixDone = {
+  key: string; marked_at: string; baseline: FixState; now?: FixState
+  // Verification by re-crawl (spec 21): the first date the change was seen
+  // live, else what is still missing; both absent until the worker has looked.
+  verified_at?: string | null; verify_note?: string
+}
 export const getFixesDone = () => call<{ fixes: FixDone[] }>('/api/site/fixes')
 export const markFixDone = (key: string) => post<{ fixes: FixDone[] }>('/api/site/fixes/done', { key })
 export const unmarkFix = (key: string) =>

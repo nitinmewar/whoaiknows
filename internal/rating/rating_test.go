@@ -71,6 +71,8 @@ func router(t *testing.T) *httptest.Server {
 			for i := 0; i < n; i++ {
 				if strings.Contains(body.Messages[1].Content, "Nobody else") {
 					js = append(js, `{"brands":["Widgetron"],"sentiment":"neutral","accuracy":"ok"}`)
+				} else if strings.Contains(body.Messages[1].Content, "Acme Widgets first") {
+					js = append(js, `{"brands":["Acme Widgets","Widgetron"],"sentiment":"positive","accuracy":"ok"}`)
 				} else {
 					js = append(js, `{"brands":["Widgetron","Acme Widgets","Gizmo"],"sentiment":"positive","accuracy":"partial"}`)
 				}
@@ -459,6 +461,44 @@ func (memory) Ask(_ context.Context, q string, _ engine.Market) (engine.Answer, 
 	return engine.Answer{Engine: "memory", Query: q, Text: "Acme Widgets, as I recall.", RanAt: time.Now()}, nil
 }
 
+// leader names us ahead of a rival.
+type leader struct{}
+
+func (leader) Name() string { return "leader" }
+func (leader) Ask(_ context.Context, q string, _ engine.Market) (engine.Answer, error) {
+	return engine.Answer{Engine: "leader", Query: q, Text: "Acme Widgets first, then Widgetron.", RanAt: time.Now(), Searched: true}, nil
+}
+
+// Recommended is named first (spec/21 §2): named behind a rival is not,
+// and cited under a rival's recommendation is not.
+func TestRunTellsRecommendedFromNamed(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{leader{}, memory{}, citing{host: "acmewidgets.com"}}}
+
+	r, err := Run(context.Background(), deps, "acmewidgets.com", Options{
+		BaseURL: s.URL, Queries: 2, Pages: 5, Fixed: []string{"one", "two"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]bool{"leader": {true, true}, "memory": {true, false}, "citer": {false, false}} // named, recommended
+	for _, res := range r.Results {
+		if w := want[res.Engine]; res.Named != w[0] || res.Recommended != w[1] {
+			t.Fatalf("%s: named=%v recommended=%v, want %v", res.Engine, res.Named, res.Recommended, w)
+		}
+	}
+	if r.Overall.Named != 4 || r.Overall.Recommended != 2 || r.Overall.Mentioned != 6 {
+		t.Fatalf("breakdown: %+v", r.Overall)
+	}
+}
+
 func TestRunCountsWhichAnswersSearchedTheWeb(t *testing.T) {
 	s := site()
 	defer s.Close()
@@ -540,4 +580,52 @@ func pageNotesFor(user string) string {
 		notes = append(notes, fmt.Sprintf(`{"url":%q,"what":"a roundup with a price table","why":"Its table carries prices.","do":"Publish a dated table with delivery time."}`, pg.URL))
 	}
 	return `{"pages":[` + strings.Join(notes, ",") + `]}`
+}
+
+// Verification is a re-crawl that asks whether the signal behind a fix is
+// now true (spec/21 §4.1). Fixes derived from answers cannot be verified
+// from the site and say so.
+func TestVerifyReadsTheSignalsAgain(t *testing.T) {
+	jsonld := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		head := ""
+		if jsonld {
+			head = `<script type="application/ld+json">{"@type":"Organization","name":"Acme Widgets"}</script>`
+		}
+		fmt.Fprintf(w, `<html><head><title>Acme</title>%s</head><body><p>Acme Widgets is a Berlin widget maker for teams.</p></body></html>`, head)
+	}))
+	defer srv.Close()
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	keys := []string{"jsonld", "definition", "presence:g2.com", "robots"}
+
+	got, err := Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got["jsonld"]; v.Verified || v.Unverifiable || !strings.Contains(v.Note, "no Organization JSON-LD") {
+		t.Fatalf("jsonld before the fix: %+v", v)
+	}
+	if v := got["definition"]; !v.Verified {
+		t.Fatalf("the homepage opens with a definition: %+v", v)
+	}
+	if v := got["robots"]; !v.Verified {
+		t.Fatalf("no robots.txt blocks nobody: %+v", v)
+	}
+	if v := got["presence:g2.com"]; !v.Unverifiable || v.Verified {
+		t.Fatalf("presence lives on someone else's site: %+v", v)
+	}
+
+	jsonld = true
+	got, err = Verify(context.Background(), cr, "acme.com", "Acme Widgets", keys, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := got["jsonld"]; !v.Verified || v.Note != "" {
+		t.Fatalf("jsonld after the fix: %+v", v)
+	}
 }
