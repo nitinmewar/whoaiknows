@@ -78,6 +78,7 @@ func TestRewriteDraftIsMadeListedAndBecomesAFix(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ownerWithSite(t, s, c)
+	activate(t, s, "owner@b.co") // a rewrite is a model call, so it is the plan's
 	ctx := context.Background()
 	site := siteOf(t, s, "owner@b.co")
 	runWith(t, s, site.ID, rating.Rating{
@@ -222,6 +223,7 @@ func TestRewritesAreCappedPerWeek(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ownerWithSite(t, s, c)
+	activate(t, s, "owner@b.co")
 	for i := range db.MaxRewritesPerWeek {
 		if st, out := c.post("/api/site/rewrite", map[string]string{"url": "https://acme.com/pricing"}, true); st != 201 {
 			t.Fatalf("rewrite %d: %d %v", i, st, out)
