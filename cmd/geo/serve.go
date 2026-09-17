@@ -403,6 +403,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		return
 	}
 	log.Printf("run %d %s: score %d in %s, $%.3f", runID, site.Domain, r.Overall.Score, r.Duration.Round(time.Second), r.CostUSD)
+	sweepWon(ctx, d, site.ID, runID, r)
 	d.FinishJob(ctx, job.ID, nil)
 
 	// The report is the one message a customer gets from us, and runs are
@@ -414,6 +415,30 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	subject, body := report.Weekly(r, hist, baseURL+"/app")
 	if err := mailer.Send(ctx, user.Email, subject, body); err != nil {
 		log.Printf("run %d: report mail: %v", runID, err)
+	}
+}
+
+// sweepWon is the run-end sweep (spec/22 §4.2): every page on the opportunity
+// list, this run's or an earlier week's, that this run's answers cited while
+// naming us becomes won, with the run that proved it. Won is counted, never
+// clicked. A failure is logged; the next run sweeps again.
+func sweepWon(ctx context.Context, d *db.DB, siteID, runID int64, r *rating.Rating) {
+	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	list, err := d.ListOpportunities(sctx, siteID, r.Opportunities)
+	if err != nil {
+		log.Printf("run %d: opportunities: %v", runID, err)
+		return
+	}
+	cited := rating.CitedWithUs(r)
+	var won []string
+	for _, o := range list {
+		if o.Status != "won" && cited[o.URL] {
+			won = append(won, o.URL)
+		}
+	}
+	if err := d.MarkOpportunitiesWon(sctx, siteID, runID, won); err != nil {
+		log.Printf("run %d: won opportunities: %v", runID, err)
 	}
 }
 
