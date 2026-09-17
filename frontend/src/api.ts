@@ -20,6 +20,7 @@ export type Fix = {
   ID: number; Key: string; Category: string; Title: string; Detail: string
   Queries: string[] | null; Sources: string[] | null; Displaces: string; EstGain: number; Artifact: string
   Effort?: 'S' | 'M' | 'L' // missing on ratings stored before spec 21
+  Bucket?: Bucket // missing on ratings stored before spec 22
 }
 export type Diagnosis = { Query: string; Named: number; Attempted: number; Winners: string[] | null; Hosts: string[] | null; Pages?: string[] | null; Why: string }
 // A cited page a tracked run read (spec 16): what an engine saw there,
@@ -268,6 +269,14 @@ export const engineLabel: Record<string, string> = {
   grok: 'Grok',
 }
 export const engineShort: Record<string, string> = { ...engineLabel, aio: 'AI Overviews' }
+
+// The four things a customer can do about a fix, cheapest to own first
+// (spec/22 §2). Go sets Fix.Bucket; the app only groups and names them.
+export type Bucket = 'technical' | 'refresh' | 'create' | 'earn'
+export const buckets: Bucket[] = ['technical', 'refresh', 'create', 'earn']
+export const bucketLabel: Record<Bucket, string> = {
+  technical: 'Fix something technical', refresh: 'Refresh a page', create: 'Create a page', earn: 'Earn a mention',
+}
 
 export const categoryLabel: Record<string, string> = {
   technical: 'Technical signal', entity: 'Entity clarity', content: 'Missing content', presence: 'Third-party presence', accuracy: 'Accuracy',
