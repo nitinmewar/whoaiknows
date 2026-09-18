@@ -25,14 +25,17 @@ const markup: Record<string, string> = Object.fromEntries(
 // engine out of a row at a glance. This is the one exception to "colour is
 // reserved for data": an engine is an identity, not a measurement.
 //
-// Light values are the brand hue darkened until it clears 4.5:1 on the page
-// grey; dark values clear 4.5:1 on the dark ground. Computed, not eyeballed.
+// Light values are the brand hue darkened until it clears 4.5:1 on the paper
+// (#F7F3EC); dark values clear 4.5:1 on the dark ground (#110F0B). Computed in
+// OKLCH at the brand's own hue and chroma, not eyeballed — and recomputed when
+// the page colour changes, which is what the cream retheme needed: four of the
+// six sat between 4.48 and 4.58 on the new paper.
 const ink: Record<string, [string, string]> = {
-  chatgpt: ['#0c7f63', '#10a37f'],
-  gemini: ['#286ed1', '#3186ff'],
+  chatgpt: ['#087d62', '#10a37f'],
+  gemini: ['#256bce', '#3186ff'],
   perplexity: ['#167987', '#22b8cd'],
-  aio: ['#366dc8', '#4285f4'],
-  claude: ['#a55a42', '#d97757'],
+  aio: ['#356bc6', '#4285f4'],
+  claude: ['#a35941', '#d97757'],
   grok: ['#111113', '#f4f4f5'],
 }
 

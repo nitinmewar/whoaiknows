@@ -86,7 +86,7 @@ function PlanBanner({ me }: { me: Me }) {
 }
 
 const itemSx = {
-  display: 'flex', alignItems: 'center', gap: 1, height: 32, px: 1, borderRadius: '8px',
+  display: 'flex', alignItems: 'center', gap: 1, height: 32, px: 1, borderRadius: '6px',
   border: 1, borderColor: 'transparent', color: 'text.secondary', fontSize: 14, whiteSpace: 'nowrap',
   '& svg': { fontSize: 16 },
 }
@@ -103,7 +103,10 @@ function Sidebar({ me }: { me: Me }) {
     <Box component="nav" sx={{
       display: 'flex', flexDirection: { xs: 'row', md: 'column' }, gap: { xs: 0.5, md: 0.25 },
       alignItems: { xs: 'center', md: 'stretch' },
-      overflowX: { xs: 'auto', md: 'visible' }, whiteSpace: 'nowrap',
+      // The phone nav is a scroller, but a grid item keeps `min-width: auto`
+      // and refuses to shrink below its content, so the row pushed the whole
+      // document wider than the viewport instead of scrolling inside it.
+      overflowX: { xs: 'auto', md: 'visible' }, whiteSpace: 'nowrap', minWidth: 0,
       borderBottom: { xs: 1, md: 0 }, borderColor: 'divider',
       pb: { xs: 1, md: 0 }, pr: { md: 1 },
       position: { md: 'sticky' }, top: { md: 12 }, alignSelf: { md: 'flex-start' },

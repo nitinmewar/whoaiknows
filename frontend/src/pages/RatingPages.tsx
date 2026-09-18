@@ -270,7 +270,7 @@ function AuditArtifact({ fix: f }: { fix: Fix }) {
       )}
       {!sentence && !urls && (
         <Box component="pre" sx={{
-          m: 0, p: 1.5, borderRadius: '8px', bgcolor: t.sunken, overflowX: 'auto',
+          m: 0, p: 1.5, borderRadius: '6px', bgcolor: t.sunken, overflowX: 'auto',
           fontFamily: mono, fontSize: 13, lineHeight: 1.55,
         }}>
           {f.Artifact}

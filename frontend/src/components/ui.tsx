@@ -6,10 +6,13 @@ import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
 import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRounded'
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded'
 import NorthEastRoundedIcon from '@mui/icons-material/NorthEastRounded'
-import { seriesColor, useTokens, type Tone } from '../theme'
+import { mono, seriesColor, useTokens, type Tone } from '../theme'
 import { pagePath, safeURL } from '../api'
 
-export const tabular = { fontVariantNumeric: 'tabular-nums' } as const
+// General Sans has no `tnum` feature, so `tabular-nums` alone does nothing on
+// it and every column of numbers came out ragged. Numbers that line up with
+// other numbers are set in the mono face, which is monospaced by design.
+export const tabular = { fontFamily: mono, fontVariantNumeric: 'tabular-nums' } as const
 
 // How long ago, in the coarsest unit that still reads: nothing here is worth a
 // second's precision.
@@ -93,7 +96,7 @@ export function Tag({ tone = 'grey', children }: { tone?: Tone; children: ReactN
   const [bg, fg] = t.tag[tone]
   return (
     <Box component="span" sx={{
-      display: 'inline-flex', alignItems: 'center', height: 22, px: 1, borderRadius: '999px',
+      display: 'inline-flex', alignItems: 'center', height: 22, px: 1, borderRadius: '2px',
       bgcolor: bg, color: fg, fontSize: 12, fontWeight: 500, lineHeight: 1, whiteSpace: 'nowrap',
     }}>
       {children}
@@ -195,7 +198,7 @@ export function BrandMark({ name, size = 20, index }: { name: string; size?: num
   const letters = initials(name)
   return (
     <Box aria-hidden sx={{
-      width: size, height: size, flex: 'none', borderRadius: size > 24 ? '8px' : '6px',
+      width: size, height: size, flex: 'none', borderRadius: '6px',
       display: 'grid', placeItems: 'center',
       bgcolor: seriesColor(dark, slot), color: '#fff',
       fontSize: size * 0.46, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1,
@@ -239,7 +242,7 @@ export function FilterChip({ icon, children, selected, onClick }: {
       type={onClick ? 'button' : undefined}
       onClick={onClick}
       sx={{
-        display: 'inline-flex', alignItems: 'center', gap: 0.75, height: 32, px: 1.25, borderRadius: '999px',
+        display: 'inline-flex', alignItems: 'center', gap: 0.75, height: 32, px: 1.25, borderRadius: '6px',
         border: 1, borderColor: selected ? t.borderStrong : 'divider',
         bgcolor: selected ? t.sunken : 'background.paper',
         color: 'text.primary', font: 'inherit', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap',
@@ -253,8 +256,8 @@ export function FilterChip({ icon, children, selected, onClick }: {
   )
 }
 
-// A segmented control, not MUI Tabs: the selected tab is a white pill on a
-// sunken track, which is what keeps the chart card quiet.
+// A segmented control, not MUI Tabs: the selected option is the field colour
+// on a wash track, which is what keeps the chart panel quiet.
 export function MetricTabs<T extends string>({ value, onChange, options, size = 'md' }: {
   value: T
   onChange: (v: T) => void
@@ -263,7 +266,7 @@ export function MetricTabs<T extends string>({ value, onChange, options, size = 
 }) {
   const t = useTokens()
   return (
-    <Box sx={{ display: 'inline-flex', bgcolor: t.sunken, borderRadius: '999px', p: '3px', gap: '2px', maxWidth: '100%', overflowX: 'auto' }}>
+    <Box sx={{ display: 'inline-flex', bgcolor: t.sunken, borderRadius: '6px', p: '3px', gap: '2px', maxWidth: '100%', overflowX: 'auto' }}>
       {options.map((o) => {
         const on = o.value === value
         return (
@@ -277,7 +280,7 @@ export function MetricTabs<T extends string>({ value, onChange, options, size = 
             onClick={() => onChange(o.value)}
             sx={{
               display: 'inline-flex', alignItems: 'center', gap: 0.75,
-              height: size === 'sm' ? 24 : 28, px: o.label ? 1.5 : 1, borderRadius: '999px',
+              height: size === 'sm' ? 24 : 28, px: o.label ? 1.5 : 1, borderRadius: '4px',
               border: 1, borderColor: on ? 'divider' : 'transparent',
               bgcolor: on ? 'background.paper' : 'transparent',
               color: on ? 'text.primary' : 'text.secondary',
@@ -308,7 +311,7 @@ export function IconButtonSquare({ children, onClick, label, href }: {
       aria-label={label}
       title={label}
       sx={{
-        width: 28, height: 28, flex: 'none', display: 'inline-grid', placeItems: 'center', borderRadius: '8px',
+        width: 28, height: 28, flex: 'none', display: 'inline-grid', placeItems: 'center', borderRadius: '6px',
         border: 1, borderColor: 'divider', bgcolor: 'background.paper', color: 'text.secondary', cursor: 'pointer',
         '&:hover': { color: 'text.primary', borderColor: t.borderStrong },
         '& svg': { fontSize: 15 },

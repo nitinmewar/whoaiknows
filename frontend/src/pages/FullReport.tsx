@@ -146,7 +146,7 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
       }}>
         {sections.map(([id, label]) => (
           <Link key={id} href={`#${id}`} underline="none" color="text.secondary" variant="body2" sx={{
-            fontWeight: 500, px: 1.25, py: 0.75, borderRadius: '999px',
+            fontWeight: 500, px: 1.25, py: 0.75, borderRadius: '2px',
             '&:hover': { color: 'text.primary', bgcolor: t.sunken },
           }}>{label}</Link>
         ))}
@@ -258,7 +258,7 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
 
       <Section id="accuracy" title="What engines get wrong" lead="Statements about you that contradict your own site. Each one is a fact to state more plainly.">
         {r.Claims?.length ? (
-          <Stack divider={<Divider />} sx={{ border: 1, borderColor: 'divider', borderRadius: '12px', bgcolor: 'background.paper' }}>
+          <Stack divider={<Divider />} sx={{ border: 1, borderColor: 'divider', borderRadius: '6px', bgcolor: 'background.paper' }}>
             {r.Claims.map((c, i) => (
               <Box key={i} sx={{ p: 2, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '120px 1fr 1fr' }, gap: { xs: 0.5, md: 3 } }}>
                 <Typography variant="body2" color="text.secondary">{engineShort[c.Engine] ?? c.Engine}</Typography>
