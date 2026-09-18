@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type R
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { ApiError, createRating } from '../api'
 import { useSession } from '../session'
+import '@fontsource/ibm-plex-mono/latin-400.css'
+import './fonts.css'
 import './landing.css'
 
 // The v7 landing, ported from atelier-workspace/whoaiknows/v7/site/index.html.

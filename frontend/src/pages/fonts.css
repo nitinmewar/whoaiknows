@@ -1,0 +1,24 @@
+/* The landing's two faces, self-hosted. The app's CSP is `font-src 'self';
+   style-src 'self'`, so a CDN stylesheet or font file is blocked and the page
+   falls back to system type (production bug, Sep 2026). Both faces are served
+   same-origin instead; the CSP is unchanged.
+
+   General Sans: Fontshare's official webfont woff2, unmodified — the ITF Free
+   Font License permits self-hosting (§01) and forbids subsetting (§02, §05),
+   so these are the full 384-glyph faces as shipped. LICENSE-general-sans.txt.
+   IBM Plex Mono (SIL OFL) comes from @fontsource/ibm-plex-mono, imported in
+   Landing.tsx, matching how main.tsx loads the app's Geist faces. */
+@font-face {
+  font-family: "General Sans";
+  src: url("../assets/fonts/general-sans-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "General Sans";
+  src: url("../assets/fonts/general-sans-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
