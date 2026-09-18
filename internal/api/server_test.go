@@ -67,6 +67,11 @@ func newClient(t *testing.T, srv *httptest.Server) *client {
 	if res.Header.Get("Content-Security-Policy") == "" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal("security headers missing")
 	}
+	// The analytics SDK POSTs to this host, and a CSP nobody asserts is how the
+	// blocked font CDN reached production.
+	if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "connect-src 'self' https://api.openpanel.dev;") {
+		t.Fatalf("connect-src must allow the analytics host: %q", csp)
+	}
 	u, _ := url.Parse(srv.URL)
 	return &client{t: t, url: srv.URL, tok: res.Cookies()[0].Value, http: hc, jar: jar.Cookies(u)}
 }

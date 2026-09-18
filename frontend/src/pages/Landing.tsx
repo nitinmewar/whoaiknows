@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { ApiError, createRating } from '../api'
+import { op } from '../analytics'
 import { useSession } from '../session'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './fonts.css'
@@ -425,6 +426,12 @@ export default function Landing() {
   async function rate(domain: string, email: string): Promise<Err | null> {
     try {
       const { slug, existing } = await createRating(domain, email)
+      // The one number the landing is for: a visitor who arrived and left with
+      // a rating running. Neither the website nor the address they typed goes
+      // with it — the two flags are about the submission, not the person:
+      // whether it produced a new rating or resurfaced one already run, and
+      // whether it came from a signed-in customer or a first-time visitor.
+      op.track('rating_started', { existing, signed_in: !!session })
       // A signed-in customer rating with their own address watches it in the
       // app, where the finished rating attaches itself. Anyone else gets the
       // public page.
