@@ -40,6 +40,11 @@ function PublicShell() {
     fetchMe().then((m) => { if (!cancelled) setSession(m) }).catch(() => {})
     return () => { cancelled = true }
   }, [])
+  // The landing carries its own header, footer and container, and is the page's
+  // only <main>; every other public route gets the app's chrome, unchanged.
+  const own = useLocation().pathname === '/'
+  if (own) return <SessionCtx.Provider value={session}><Outlet /></SessionCtx.Provider>
+
   return (
     <SessionCtx.Provider value={session}>
       <Container maxWidth={false} sx={{ maxWidth: MAX }}>
@@ -48,9 +53,9 @@ function PublicShell() {
           <Stack direction="row" sx={{ gap: 3, display: { xs: 'none', md: 'flex' } }}>
             <Link component={RouterLink} to="/#how" color="text.secondary" variant="body1">How it works</Link>
             <Link component={RouterLink} to="/#score" color="text.secondary" variant="body1">The score</Link>
-            <Link component={RouterLink} to="/#faq" color="text.secondary" variant="body1">FAQ</Link>
+            <Link component={RouterLink} to="/#questions" color="text.secondary" variant="body1">FAQ</Link>
             <Link component={RouterLink} to="/#pricing" color="text.secondary" variant="body1">Pricing</Link>
-            <Link component={RouterLink} to="/#sample" color="text.secondary" variant="body1">Sample report</Link>
+            <Link component={RouterLink} to="/#answers" color="text.secondary" variant="body1">Sample report</Link>
           </Stack>
           <Stack direction="row" sx={{ gap: 1 }}>
             {session ? (
@@ -73,7 +78,7 @@ function PublicShell() {
 }
 
 const footerCols = [
-  { label: 'Product', links: [['Free rating', '/'], ['How it works', '/#how'], ['The score', '/#score'], ['Pricing', '/#pricing'], ['Sample report', '/#sample'], ['FAQ', '/#faq']] },
+  { label: 'Product', links: [['Free rating', '/'], ['How it works', '/#how'], ['The score', '/#score'], ['Pricing', '/#pricing'], ['Sample report', '/#answers'], ['FAQ', '/#questions']] },
   { label: 'Account', links: [['Log in', '/login'], ['Create an account', '/signup'], ['Dashboard', '/app']] },
 ]
 
