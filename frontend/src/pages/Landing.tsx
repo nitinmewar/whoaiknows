@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { ApiError, createRating } from '../api'
 import { useSession } from '../session'
 import './landing.css'
 
 // The v7 landing, ported from atelier-workspace/whoaiknows/v7/site/index.html.
-// The markup structure and every class name are the design's; the two inline
-// scripts are the React below. The design's own header and footer are not here:
-// the public shell in App.tsx renders both already, and one of each is right.
+// The markup structure and every class name are the design's; the page's inline
+// scripts are the React below. The design brings its own header and footer, so
+// PublicShell in App.tsx renders neither on this route — and the landing is the
+// page's only <main>, exactly as the static page is.
 
 // The symbol sheet: brand marks (svgl / simple-icons) and the result marks the
 // answer rows point at. Raw markup — it is aria-hidden and static, and a
@@ -377,7 +378,7 @@ function Stairs() {
                 <p className="pv-title">{c.title}</p>
                 {c.body}
               </div></div>
-              <figcaption className="tr-says"><span className="ui-lbl">What you gain</span><span className="tr-gain"><span className="tr-pts">+{c.pts}</span><span className="tr-gain-t">{c.gain}</span></span><span className="tr-for">{c.aim}</span></figcaption>
+              <figcaption className="tr-says"><span className="ui-lbl">What you gain</span><span className="tr-gain"><span className="tr-pts">{`+${c.pts}`}</span><span className="tr-gain-t">{c.gain}</span></span><span className="tr-for">{c.aim}</span></figcaption>
             </figure>
           </li>
         ))}
@@ -396,6 +397,20 @@ export default function Landing() {
   // 10 · closing: the result card takes the visitor's own website as they type it
   const [host, setHost] = useState('')
   const [ready, setReady] = useState(false)
+  // header: the line button fills with ink once no rate action is on screen
+  const root = useRef<HTMLDivElement>(null)
+  const [solid, setSolid] = useState(false)
+  useEffect(() => {
+    const el = root.current
+    if (!el || !('IntersectionObserver' in window)) return
+    const seen = new Set<Element>()
+    const io = new IntersectionObserver((es) => {
+      es.forEach((e) => (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)))
+      setSolid(seen.size === 0)
+    })
+    el.querySelectorAll('[data-rate], [data-primary]').forEach((n) => io.observe(n))
+    return () => io.disconnect()
+  }, [])
 
   const typed = (v: string) => {
     const t = v.trim()
@@ -420,13 +435,30 @@ export default function Landing() {
 
   const shown = host || 'yoursite.com'
 
+  const cta = `btn btn-line${solid ? ' is-solid' : ''}`
+
   return (
-    // <article>, not <div>: the public shell already wraps the outlet in a
-    // <main>, so a second <main> here would be an invalid nested landmark, and a
-    // <div> straight under <main> reads to a section-walking tool as one
-    // 11,000px section holding the whole page.
-    <article className="wk-landing">
+    <div className="wk-landing" ref={root}>
       <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false" dangerouslySetInnerHTML={{ __html: SPRITE }} />
+
+      <header className="site box">
+        <a className="wordmark" href="#top">Who AI Knows</a>
+        <nav aria-label="Main">
+          <ul>
+            <li><a href="#how">How a rating works</a></li>
+            <li><a href="#plan">What the plan adds</a></li>
+            <li><a href="#pricing">Pricing</a></li>
+          </ul>
+        </nav>
+        {/* the shell's rule, kept: a signed-in customer is offered their dashboard,
+            anyone else the page's own action. Signed out, Log in is where the
+            design puts it — the footer's second list. */}
+        {session
+          ? <RouterLink className={cta} to="/app" data-nav-cta="">Dashboard</RouterLink>
+          : <a className={cta} href="#rate" data-nav-cta="">Rate my site</a>}
+      </header>
+
+      <main>
 
       <section id="top" className="fold box" aria-labelledby="fold-h">
         <h1 id="fold-h"><span>When a buyer asks AI who to choose,</span> <span className="meaning">is your business in the answer?</span></h1>
@@ -676,7 +708,7 @@ export default function Landing() {
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to 3, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">All five</span></li>
             </ul>
-            <a className="btn btn-ink" href="/signup?plan=starter">Start at $79</a>
+            <RouterLink className="btn btn-ink" to="/signup?plan=starter">Start at $79</RouterLink>
           </div>
           <div className="price">
             <h3 className="price-lbl"><span className="lbl">Full plan</span></h3>
@@ -687,7 +719,7 @@ export default function Landing() {
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to 5, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">All five</span></li>
             </ul>
-            <a className="btn btn-line" href="/signup?plan=full">Start at $129</a>
+            <RouterLink className="btn btn-line" to="/signup?plan=full">Start at $129</RouterLink>
           </div>
         </div>
       </section>
@@ -728,6 +760,29 @@ export default function Landing() {
           </figure>
         </div>
       </section>
-    </article>
+      </main>
+
+      <footer className="foot box">
+        <div className="foot-grid">
+          <div className="foot-brand">
+            <a className="wordmark" href="#top">Who AI Knows</a>
+          </div>
+          <nav className="foot-links" aria-label="Footer">
+            <ul><li><a href="#how">How a rating works</a></li><li><a href="#plan">What the plan adds</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#questions">Questions</a></li></ul>
+            <ul><li><a href="#rate">Rate my site</a></li><li><RouterLink to="/login">Log in</RouterLink></li><li><RouterLink to="/signup">Start a plan</RouterLink></li></ul>
+            {/* mailto and the two handles are the design's, unchanged. /privacy and
+                /terms have no route yet — see the port note. */}
+            <ul><li><a href="mailto:hello@whoaiknows.com">hello@whoaiknows.com</a></li><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul>
+          </nav>
+        </div>
+        <div className="legal">
+          <p>© 2026 Who AI Knows</p>
+          <ul className="social">
+            <li><a href="https://x.com/whoaiknows" rel="noopener" aria-label="Who AI Knows on X"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14.234 10.162L22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299l-.929-1.329L3.076 1.56h3.182l5.965 8.532l.929 1.329l7.754 11.09h-3.182z" /></svg></a></li>
+            <li><a href="https://www.linkedin.com/company/whoaiknows" rel="noopener" aria-label="Who AI Knows on LinkedIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037c-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85c3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.06 2.06 0 0 1-2.063-2.065a2.064 2.064 0 1 1 2.063 2.065m1.782 13.019H3.555V9h3.564zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0z" /></svg></a></li>
+          </ul>
+        </div>
+      </footer>
+    </div>
   )
 }

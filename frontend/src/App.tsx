@@ -40,6 +40,11 @@ function PublicShell() {
     fetchMe().then((m) => { if (!cancelled) setSession(m) }).catch(() => {})
     return () => { cancelled = true }
   }, [])
+  // The landing carries its own header, footer and container, and is the page's
+  // only <main>; every other public route gets the app's chrome, unchanged.
+  const own = useLocation().pathname === '/'
+  if (own) return <SessionCtx.Provider value={session}><Outlet /></SessionCtx.Provider>
+
   return (
     <SessionCtx.Provider value={session}>
       <Container maxWidth={false} sx={{ maxWidth: MAX }}>

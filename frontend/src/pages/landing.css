@@ -860,14 +860,14 @@
   .wk-landing .btn:active,.wk-landing .st-btn:active{transform:none}
   .wk-landing .stairs.is-all .tr-seg:last-child .tr-n{transform:none}
   .wk-landing .tr-fill,.wk-landing .tr-n,.wk-landing .st-btn,.wk-landing .faq-chev,.wk-landing .hw-btn,.wk-landing .hw-pane,.wk-landing .hw-pane.is-on{transition:none}}
-/* The public shell puts the outlet in a 1120px MUI Container with its own
-   padding. The landing is a full-bleed page with its own .box container, so it
-   neutralises exactly the one container that holds it — nothing else matches. */
-.MuiContainer-root:has(> .wk-landing){max-width:none;padding:0}
-/* paper under the shell header and footer while the landing is the page, so the
-   landing does not sit on a seam of the app's own page grey (--ds-color-background,
-   which lives on .wk-landing and so cannot be read from here). */
+/* Three rules reach outside .wk-landing. Each is inert unless the landing is
+   the page, because each is written against the landing being in the document. */
+/* the source set these on html and body, which cannot be scoped to an element:
+   the paper (--ds-color-background, which lives on .wk-landing and so cannot be
+   read from here) and the smooth scroll the section anchors are written for. */
 body:has(.wk-landing){background:#f7f3ec}
+html:has(.wk-landing){scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html:has(.wk-landing){scroll-behavior:auto}}
 /* the one rule the static page did not need: the API's own error, where the design
    leaves room for a line under the form — its reassurance line. */
 .wk-landing .terms.is-err{color:var(--error)}
