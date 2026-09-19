@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && node scripts/no-fixture.mjs",
+    "build": "tsc -b && rm -rf ../internal/api/dist/assets && vite build && node scripts/no-fixture.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "check:contrast": "node scripts/contrast.mjs",
