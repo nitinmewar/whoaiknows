@@ -40,12 +40,17 @@ export function RatingGate({ children }: { children: (r: Rating, full: string) =
 
 export function PageHead({ title, lead, action }: { title: string; lead: string; action?: ReactNode }) {
   return (
-    <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 2 }}>
+    // On a phone the action drops under the lead rather than being crushed
+    // into a two-line button at the container's edge.
+    <Stack
+      direction={{ xs: 'column', sm: 'row' }}
+      sx={{ alignItems: { xs: 'flex-start', sm: 'flex-start' }, justifyContent: 'space-between', gap: { xs: 1.5, sm: 2 }, mb: 2 }}
+    >
       <Box sx={{ minWidth: 0 }}>
         <Typography variant="h3" component="h1">{title}</Typography>
         <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '64ch' }}>{lead}</Typography>
       </Box>
-      {action}
+      {action && <Box sx={{ flex: 'none' }}>{action}</Box>}
     </Stack>
   )
 }
