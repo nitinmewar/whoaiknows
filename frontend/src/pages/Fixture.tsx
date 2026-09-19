@@ -1,5 +1,11 @@
 import { Dashboard } from './Overview'
-import { FixesPage } from './RatingPages'
+import { FixesPage, SourcesPage } from './RatingPages'
+import CompetitorsPage from './Competitors'
+import PerceptionPage from './Perception'
+import RunsPage from './Runs'
+import BillingPage from './Billing'
+import { QueriesPage } from './Lists'
+import { ProfilePage, SettingsPage } from './Account'
 import { sample } from '../sample'
 import type { Fixes, Me, Rating, TrendPoint } from '../api'
 
@@ -120,6 +126,21 @@ export function fixtureAnswer(url: string): Response | null {
     return Response.json(state === 'done' ? doneFixes : { fixes: [], candidates: [] })
   }
   if (url.includes('/api/site/audit')) return Response.json({ bot_audit: null, bot_audit_at: null })
+  if (url.includes('/api/site/queries')) {
+    return Response.json({
+      queries: rating.Queries.map((text, i) => ({ id: i + 1, text, source: i ? 'auto' : 'user' })),
+      retired: [],
+    })
+  }
+  if (url.includes('/api/site/competitors')) return Response.json({ competitors: ['River City Bicycles', 'Western Bikeworks'] })
+  if (url.includes('/api/site/runs')) {
+    return Response.json({
+      runs: trend.map((t) => ({
+        id: t.id, kind: t.kind, status: 'done', created_at: t.at, finished_at: t.at,
+        score: t.score, cost_usd: 0.42, error: '',
+      })),
+    })
+  }
   if (url.includes('/api/site/opportunities')) return Response.json({ items: [], total: 0 })
   if (url.includes('/api/')) {
     return Response.json({ error: 'not in the fixture' }, { status: 404 })
@@ -129,10 +150,28 @@ export function fixtureAnswer(url: string): Response | null {
 
 // One route, `?page=` choosing the screen: a nested dev route is a second
 // thing to keep in step with the real router for no gain.
+//
+// Every page here renders off the rating the stub already serves, so adding
+// one costs a line. That matters because the base layer and PageHead are
+// shared by all twelve routes, and a page nobody has rendered is a page
+// nobody has checked.
+const pages: Record<string, () => React.JSX.Element> = {
+  fixes: FixesPage,
+  sources: SourcesPage,
+  competitors: CompetitorsPage,
+  perception: PerceptionPage,
+  queries: QueriesPage,
+  runs: RunsPage,
+  billing: BillingPage,
+  profile: ProfilePage,
+  settings: SettingsPage,
+}
+
 export default function FixturePage() {
   const q = new URLSearchParams(location.search)
   const state = q.get('state')
-  if (q.get('page') === 'fixes') return <FixesPage />
+  const Page = pages[q.get('page') ?? '']
+  if (Page) return <Page />
   return (
     <Dashboard
       r={state === 'no-losses' ? noLosses : rating}
