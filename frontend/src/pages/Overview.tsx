@@ -11,7 +11,7 @@ import {
   BrandMark, BrandRow, Card, CardHead, FilterChip, IconButtonSquare, MetricCell, MetricTabs, OpenIcon,
   RankBadge, Tag, VerdictLine, tabular,
 } from '../components/ui'
-import { ApiError, band, buckets, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
+import { ApiError, band, buckets, buyerLine, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
 import { seriesColor, useTokens, type Tone } from '../theme'
 import { citedQueries, losses, wins } from '../overview'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
@@ -242,6 +242,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
   const hasTrend = trend.length >= 2
   const b = band(r.Overall.Score)
   const engines = r.PerEngine.filter((e) => e.Attempted > 0)
+  const guess = buyerLine(r.Profile)
 
   const sov = [...(r.ShareOfVoice ?? [])].sort((a, c) => c.Total - a.Total)
   const sovTotal = sov.reduce((a, x) => a + x.Total, 0) || 1
@@ -315,6 +316,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
         {r.Headline || `Named in ${r.Overall.Mentioned} of ${r.Overall.Attempted} answers across ${engines.length} engines.`}
       </VerdictLine>
       <Counts r={r} />
+      {guess && <Typography variant="body2" color="text.secondary" sx={{ mt: -0.5 }}>{guess}</Typography>}
       {top && (
         <Typography variant="body2" sx={{ mt: -0.5 }}>
           <Box component="span" sx={{ fontWeight: 600 }}>Do first:</Box>{' '}

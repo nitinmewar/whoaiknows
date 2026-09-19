@@ -53,7 +53,7 @@ func router(t *testing.T) *httptest.Server {
 			} else {
 				content = "For " + q + ", Widgetron and Acme Widgets are both good. Gizmo too."
 			}
-		case strings.Contains(body.Messages[0].Content, "extract business facts"):
+		case strings.Contains(body.Messages[0].Content, "who pays this business"):
 			content = `{"name":"Acme Widgets","aliases":["Acme"],"what":"Makes widgets for teams","category":"widgets","location":"Berlin","competitors":["Widgetron"]}`
 		case strings.Contains(body.Messages[0].Content, "real people"):
 			content = `{"queries":["best widgets in berlin","widgets for small teams","widgetron alternatives"]}`

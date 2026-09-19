@@ -785,3 +785,168 @@ func TestPagesValidates(t *testing.T) {
 		t.Fatalf("nothing to write, nothing spent: %v %v %v", out, cost, err)
 	}
 }
+
+// userMsg is the user half of a request, decoded from the body: the block
+// that carries the site text and the profile.
+func userMsg(body map[string]any) string {
+	for _, m := range body["messages"].([]any) {
+		if mm, ok := m.(map[string]any); ok && mm["role"] == "user" {
+			s, _ := mm["content"].(string)
+			return s
+		}
+	}
+	return ""
+}
+
+// The profile reads the site the way a buyer does, not the way the crawler
+// found it: the homepage title, description and hero first, then what the
+// site charges for, then who it says it is, and only then the catalog
+// (spec/24 §1).
+func TestProfileOrdersItsInputByProminence(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"name":"Fanout","offer":"o","buyer":"b","buyer_stated":"stated"}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	site := &crawl.Site{Domain: "fanout.sh", Pages: []crawl.Page{
+		{URL: "https://fanout.sh/", Title: "TITLE_HOME", Description: "DESC_HOME", Text: "HERO_TEXT " + strings.Repeat("filler ", 300)},
+		{URL: "https://fanout.sh/courses/ml-math", Title: "ML math", Text: "COURSE_TEXT"},
+		{URL: "https://fanout.sh/pricing", Title: "Pricing", Text: "PRICING_TEXT"},
+		{URL: "https://fanout.sh/about", Title: "About", Text: "ABOUT_TEXT"},
+	}}
+	if _, err := c.Profile(context.Background(), site); err != nil {
+		t.Fatal(err)
+	}
+	in := userMsg(calls[0])
+	at := -1
+	for _, want := range []string{"TITLE_HOME", "DESC_HOME", "HERO_TEXT", "PRICING_TEXT", "ABOUT_TEXT", "COURSE_TEXT"} {
+		i := strings.Index(in, want)
+		if i < 0 {
+			t.Fatalf("%q is not in the profile input:\n%s", want, in)
+		}
+		if i < at {
+			t.Fatalf("%q comes before what should precede it:\n%s", want, in)
+		}
+		at = i
+	}
+	if !strings.Contains(msgs(calls[0]), "prominence") {
+		t.Fatal("the model must be told the order is by prominence")
+	}
+}
+
+// Who pays and for what change is inferred, capped, and mapped onto the
+// fields every other prompt already reads (spec/24 §1).
+func TestProfileInfersTheBuyerAndCapsIt(t *testing.T) {
+	long := strings.Repeat("x", 400)
+	site := &crawl.Site{Domain: "acme.com", Pages: []crawl.Page{{URL: "/", Title: "Acme", Text: "widgets"}}}
+	ask := func(reply string) Profile {
+		t.Helper()
+		var calls []map[string]any
+		srv := fakeRouter(t, &calls, func(map[string]any, int) string { return reply })
+		defer srv.Close()
+		c := New("test-key", "judge-model")
+		c.BaseURL = srv.URL
+		p, err := c.Profile(context.Background(), site)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	p := ask(fmt.Sprintf(`{"name":"Acme","what":"old what","audience":"old audience","offer":%q,"buyer":%q,"moment":%q,"core":["a","b","c","d"],"peripheral":[%q,"p2"],"buyer_stated":"maybe"}`, long, long, long, long))
+	if len(p.Offer) != 300 || len(p.Buyer) != 150 || len(p.Moment) != 200 {
+		t.Fatalf("caps: offer %d buyer %d moment %d", len(p.Offer), len(p.Buyer), len(p.Moment))
+	}
+	if len(p.Core) != 3 || len(p.Peripheral) != 2 || len(p.Peripheral[0]) != 60 {
+		t.Fatalf("lists capped: core %v peripheral %v", p.Core, p.Peripheral)
+	}
+	if p.BuyerStated != "inferred" {
+		t.Fatalf("a label outside the enumeration is a guess: %q", p.BuyerStated)
+	}
+	if p.What != p.Offer || p.Audience != p.Buyer {
+		t.Fatalf("the buyer must reach every other prompt: %+v", p)
+	}
+
+	// Nothing inferred leaves the old fields as the model gave them.
+	old := ask(`{"name":"Acme","what":"old what","audience":"old audience","buyer_stated":"stated"}`)
+	if old.What != "old what" || old.Audience != "old audience" || old.BuyerStated != "stated" {
+		t.Fatalf("%+v", old)
+	}
+}
+
+// The generator anchors on the buyer's moment, and never writes about a
+// topic the site only mentions in passing (spec/24 §2).
+func TestQueriesAnchorOnTheBuyerAndTheMoment(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"queries":["q1","q2","q3","q4","q5","q6","q7","q8","q9","q10","q11","q12","q13"]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	p := Profile{
+		Domain: "fanout.sh", Name: "Fanout", What: "hands-on labs", Audience: "ML engineers",
+		Offer:  "hands-on labs that teach inference engineering",
+		Buyer:  "an ML engineer shipping their first inference service",
+		Moment: "from reading papers to serving a model in production",
+		Core:   []string{"inference engineering", "ML systems"}, Peripheral: []string{"open robotics", "daily papers"},
+		Category: "AI training", Location: "global",
+	}
+	if _, err := c.Queries(context.Background(), p, 10, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	u := userMsg(calls[0])
+	for _, want := range []string{p.Offer, p.Buyer, p.Moment, "inference engineering", "ML systems"} {
+		if !strings.Contains(u, want) {
+			t.Fatalf("the prompt must name %q:\n%s", want, u)
+		}
+	}
+	cut := strings.Index(u, "no query is about")
+	if cut < 0 {
+		t.Fatalf("peripheral topics need a line saying no query is about them:\n%s", u)
+	}
+	for _, per := range p.Peripheral {
+		if strings.Count(u, per) != 1 || strings.Index(u, per) < cut {
+			t.Fatalf("%q may appear only in the list of topics to avoid:\n%s", per, u)
+		}
+	}
+	sys, _ := calls[0]["messages"].([]any)
+	if s, _ := sys[0].(map[string]any)["content"].(string); !strings.Contains(s, "names products or services") {
+		t.Fatalf("a query whose answer names nobody measures nothing:\n%s", s)
+	}
+}
+
+// A profile stored before this spec has none of the new fields, and must
+// produce exactly the request it produced before it.
+func TestQueriesFallBackToTheOldProfileFields(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"queries":["q1","q2","q3","q4","q5","q6","q7","q8","q9","q10","q11","q12","q13"]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	p := Profile{Domain: "goresume.com", Name: "GoResume", What: "An online resume builder",
+		Audience: "job seekers writing their own resume", Category: "resume builder", Location: "global", Competitors: []string{"Zety"}}
+	if _, err := c.Queries(context.Background(), p, 10, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := "Business: GoResume\nWhat: An online resume builder\nAudience: job seekers writing their own resume\nCategory: resume builder\nLocation: global\nCompetitors: Zety"
+	if got := userMsg(calls[0]); got != want {
+		t.Fatalf("old profile, old request:\ngot  %q\nwant %q", got, want)
+	}
+}
+
+// Ratings stored before this spec decode with the new fields absent; every
+// reader treats them as optional.
+func TestStoredProfileWithoutTheBuyerFieldsDecodes(t *testing.T) {
+	var p Profile
+	if err := json.Unmarshal([]byte(`{"name":"Acme","what":"widgets","audience":"small teams","category":"hardware"}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Offer != "" || p.Buyer != "" || p.Moment != "" || p.BuyerStated != "" || p.Core != nil || p.Peripheral != nil {
+		t.Fatalf("%+v", p)
+	}
+}

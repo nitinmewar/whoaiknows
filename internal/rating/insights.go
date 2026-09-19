@@ -50,6 +50,7 @@ var fixKinds = map[string]fixKind{
 	"broken":          {"S", "technical"},
 	"sitemap":         {"S", "technical"},
 	"server_rendered": {"L", "technical"},
+	"buyer":           {"S", "refresh"},
 	"definition":      {"S", "refresh"},
 	"structure":       {"M", "refresh"},
 	"faq":             {"M", "refresh"},
@@ -222,6 +223,12 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			Detail:  fmt.Sprintf("Engines lift the first plain statement of what a company is. Open with %q and the rest of the sentence, before any marketing copy.", r.Profile.Name+" is"),
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.Definition = true })})
 	}
+	// A site that never says who it is for leaves engines guessing the same
+	// way we had to. Nothing in the score measures it (spec/24 §3).
+	if r.Profile.BuyerStated == "inferred" && r.Profile.Buyer != "" {
+		add(Fix{Key: "buyer", Category: "content", Title: "Say who this is for, in one sentence, on the homepage",
+			Detail: "Nothing on your site says who it is for, so engines infer it from your topics. We read your buyer as " + r.Profile.Buyer + ". Say it in one sentence above the fold, in the buyer's own words."})
+	}
 	// llms.txt carries no weight (spec/03), so it is never a fix; the artifact stays as an optional extra.
 
 	// Presence: hosts cited in answers that do not name us, one fix per host.
@@ -368,11 +375,12 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		}
 		return fixes[i].EstGain > fixes[j].EstGain
 	})
-	// A fix that cannot move the score is noise, unless it is all there is or
-	// it came from the audit, which is evidence rather than a model.
+	// A fix that cannot move the score is noise, unless it is all there is, it
+	// came from the audit, or it is the buyer line: both are measured findings
+	// that no score input counts.
 	kept := fixes[:0]
 	for _, f := range fixes {
-		if f.EstGain > 0 || fromAudit(f.Key) || len(kept) < 3 && len(fixes) <= 3 {
+		if f.EstGain > 0 || fromAudit(f.Key) || f.Key == "buyer" || len(kept) < 3 && len(fixes) <= 3 {
 			kept = append(kept, f)
 		}
 	}

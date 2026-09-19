@@ -4,7 +4,7 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { motion, useMotionValue, useTransform, animate, useReducedMotion } from 'motion/react'
 import { Link as RouterLink } from 'react-router-dom'
-import { band, type Rating, type Result } from '../api'
+import { band, buyerLine, type Rating, type Result } from '../api'
 import { ease, mono } from '../theme'
 import { EngineName } from './EngineLogo'
 import { Card, MetricCell, Stat, StatRow, Tag, tabular } from './ui'
@@ -46,6 +46,7 @@ export function ScoreRing({ value, size = 128 }: { value: number; size?: number 
 
 export function ScoreHeader({ r, compact = false }: { r: Rating; compact?: boolean }) {
   const b = band(r.Overall.Score)
+  const guess = buyerLine(r.Profile)
   return (
     <Stack direction="row" sx={{ alignItems: 'center', gap: compact ? 2.5 : 3.5 }}>
       <ScoreRing value={r.Overall.Score} size={compact ? 88 : 128} />
@@ -66,6 +67,7 @@ export function ScoreHeader({ r, compact = false }: { r: Rating; compact?: boole
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           Named in {r.Overall.Mentioned} of {r.Overall.Attempted} AI answers.
         </Typography>
+        {guess && <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: '62ch' }}>{guess}</Typography>}
       </Box>
     </Stack>
   )

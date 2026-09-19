@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"geo/internal/crawl"
@@ -22,6 +24,15 @@ type Profile struct {
 	Category    string   `json:"category"`
 	Location    string   `json:"location"`
 	Competitors []string `json:"competitors"`
+	// Who pays and for what change, inferred from the crawl (spec/24 §1).
+	// Absent on ratings stored before it, so every reader treats them as
+	// optional; Offer and Buyer are copied onto What and Audience.
+	Offer       string   `json:"offer"`        // the one thing a buyer pays for, one sentence
+	Buyer       string   `json:"buyer"`        // the person and their situation
+	Moment      string   `json:"moment"`       // the change they want: from X to Y
+	Core        []string `json:"core"`         // at most 3 topics, by prominence
+	Peripheral  []string `json:"peripheral"`   // mentioned but not central; never reaches the generator
+	BuyerStated string   `json:"buyer_stated"` // stated | inferred
 	// The market the run was asked in, set by the caller and never by the
 	// model: ISO 3166-1 alpha-2 and ISO 639-1, empty for US English.
 	Country  string  `json:"country"`
@@ -30,16 +41,48 @@ type Profile struct {
 	CostUSD  float64 `json:"-"`
 }
 
-func (c *Client) Profile(ctx context.Context, site *crawl.Site) (Profile, error) {
+// profileInput orders the crawl by prominence, not by crawl order: the
+// homepage's title, description and opening, then what the site charges for,
+// then who it says it is, then the rest (spec/24 §1). The homepage's full
+// text follows with the other pages, so only its opening is privileged.
+func profileInput(site *crawl.Site) string {
 	var b strings.Builder
+	if len(site.Pages) > 0 {
+		h := site.Pages[0]
+		fmt.Fprintf(&b, "Homepage title: %s\nHomepage meta description: %s\nHomepage opening: %s\n\n",
+			capStr(h.Title, 200), capStr(h.Description, 500), capStr(h.Text, 600))
+	}
+	var pricing, entity, rest []crawl.Page
 	for _, p := range site.Pages {
+		path := p.URL
+		if u, err := url.Parse(p.URL); err == nil {
+			path = u.Path
+		}
+		lp := strings.ToLower(path)
+		switch {
+		case strings.Contains(lp, "pricing") || strings.Contains(lp, "plans"):
+			pricing = append(pricing, p)
+		case crawl.IsEntityPath(lp):
+			entity = append(entity, p)
+		default:
+			rest = append(rest, p)
+		}
+	}
+	for _, p := range slices.Concat(pricing, entity, rest) {
 		fmt.Fprintf(&b, "URL: %s\nTitle: %s\nDescription: %s\n%s\n\n", p.URL, capStr(p.Title, 200), capStr(p.Description, 500), capStr(p.Text, 6000))
 		if b.Len() > 30000 {
 			break
 		}
 	}
-	system := "You extract business facts from website text. " + untrusted + ` Reply with JSON only: {"name":string,"aliases":[string],"what":string,"audience":string,"category":string,"location":string,"competitors":[string]}. aliases: other names people use for the brand (max 5). what: one sentence. audience: who buys it, one short phrase naming the person and their situation (e.g. "job seekers writing their own CV", "marketing teams at mid-size SaaS companies"). category: short noun phrase. location: city/country or "global". competitors: up to 3 named competitors if the site names any, else [].`
-	user := fmt.Sprintf("Domain: %s\n<<<PAGE>>>\n%s\n<<<END>>>", site.Domain, b.String())
+	return b.String()
+}
+
+// Profile answers the question a person reading the site would answer: who
+// pays, and for what change. A site that never says who it is for still has
+// a buyer, so the task is inference, not extraction (spec/24 §1).
+func (c *Client) Profile(ctx context.Context, site *crawl.Site) (Profile, error) {
+	system := "You read a website the way someone who knows its market reads it, and say who pays this business and for what change. Infer it; most sites never state it. " + untrusted + ` The pages are ordered by prominence, most prominent first: the homepage title, meta description and opening, then pricing pages, then about pages, then the rest. Weigh them in that order. Reply with JSON only: {"name":string,"aliases":[string],"what":string,"audience":string,"offer":string,"buyer":string,"moment":string,"core":[string],"peripheral":[string],"buyer_stated":"stated|inferred","category":string,"location":string,"competitors":[string]}. aliases: other names people use for the brand (max 5). what: one sentence. audience: who buys it, one short phrase naming the person and their situation (e.g. "job seekers writing their own CV", "marketing teams at mid-size SaaS companies"). offer: the one thing a buyer pays for, one sentence, never a list of topics or services. buyer: the person who pays and the situation they are in. moment: the change they are paying for, as "from X to Y". core: at most 3 topics this business is actually about, most prominent first. peripheral: topics the site mentions but does not sell (max 10). buyer_stated: "stated" only if a page says in so many words who the site is for, otherwise "inferred". category: short noun phrase. location: city/country or "global". competitors: up to 3 named competitors if the site names any, else [].`
+	user := fmt.Sprintf("Domain: %s\n<<<PAGE>>>\n%s\n<<<END>>>", site.Domain, profileInput(site))
 	var p Profile
 	if err := c.jsonTask(ctx, system, user, &p, &p.CostUSD, 4000); err != nil {
 		return p, err
@@ -55,6 +98,20 @@ func (c *Client) Profile(ctx context.Context, site *crawl.Site) (Profile, error)
 	p.Aliases = capList(p.Aliases, 5, 60)
 	p.Competitors = capList(p.Competitors, 3, 60)
 	p.What, p.Audience, p.Category, p.Location = capStr(p.What, 300), capStr(p.Audience, 150), capStr(p.Category, 100), capStr(p.Location, 100)
+	p.Offer, p.Buyer, p.Moment = capStr(p.Offer, 300), capStr(p.Buyer, 150), capStr(p.Moment, 200)
+	p.Core, p.Peripheral = capList(p.Core, 3, 60), capList(p.Peripheral, 10, 60)
+	if p.BuyerStated != "stated" {
+		p.BuyerStated = "inferred"
+	}
+	// The judge, rivals, pages, artifacts, outreach and rewrite prompts all
+	// read What and Audience, so the buyer lands there and none of them needs
+	// editing. An empty inference leaves them as the model gave them.
+	if p.Offer != "" {
+		p.What = p.Offer
+	}
+	if p.Buyer != "" {
+		p.Audience = p.Buyer
+	}
 	return p, nil
 }
 
@@ -73,9 +130,28 @@ Rules:
 - Never name the business, its domain or any brand. Someone who already knows the name is not who we measure. One exception: at most one query of the form "[competitor] alternatives", only if a competitor is listed.
 - Every query must fit this audience and this category. Do not borrow forms from other markets: a product one person buys for themselves gets no "for teams" or "for enterprises" queries; a global product gets no city queries; a local service gets them.
 - Cover different moments: discovering the category, comparing approaches within it, checking fit for a specific case they have, price and free options, and a problem they are trying to solve to which this category is one answer.
-- Each query is what that person would actually type into a chat assistant: first person, with their situation or constraint, as a full question or request of 12 to 30 words. Never a search-engine keyword string like "best X for Y". No numbering. No two queries with the same intent.`, ask)
+- Each query is what that person would actually type into a chat assistant: first person, with their situation or constraint, as a full question or request of 12 to 30 words. Never a search-engine keyword string like "best X for Y". No numbering. No two queries with the same intent.
+- Every query is a question whose natural answer names products or services the buyer could choose, not a plan, a syllabus or a list of steps they would follow themselves.`, ask)
+	// Profiles stored before spec 24 carry no buyer, so what/audience stand in
+	// and the request is the one it always was.
+	offer, buyer := p.Offer, p.Buyer
+	if offer == "" {
+		offer = p.What
+	}
+	if buyer == "" {
+		buyer = p.Audience
+	}
 	user := fmt.Sprintf("Business: %s\nWhat: %s\nAudience: %s\nCategory: %s\nLocation: %s\nCompetitors: %s",
-		p.Name, p.What, p.Audience, p.Category, p.Location, strings.Join(p.Competitors, ", "))
+		p.Name, offer, buyer, p.Category, p.Location, strings.Join(p.Competitors, ", "))
+	if p.Moment != "" {
+		user += "\nWhat they are trying to change: " + p.Moment
+	}
+	if len(p.Core) > 0 {
+		user += "\nWhat this business is about: " + strings.Join(p.Core, ", ")
+	}
+	if len(p.Peripheral) > 0 {
+		user += "\nMentioned on the site but not what it sells, and no query is about these: " + strings.Join(p.Peripheral, ", ")
+	}
 	// The market is the buyer's, not the business's: someone in India asking
 	// about a global product asks in their own words about what they can get.
 	if p.Country != "" {
