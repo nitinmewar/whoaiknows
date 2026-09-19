@@ -9,7 +9,7 @@ import Chart, { Donut, Legend, type Line } from '../components/Chart'
 import { EngineLogo, EngineName } from '../components/EngineLogo'
 import {
   BrandMark, BrandRow, Card, CardHead, Figure, FilterChip, Group, IconButtonSquare, MetricTabs, OpenIcon,
-  Tag, tabular,
+  Scroller, Tag, tabular,
 } from '../components/ui'
 import { ApiError, band, bucketLabel, buckets, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
 import { rankColor, series, useTokens } from '../theme'
@@ -379,6 +379,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
         <Card sx={{ gridColumn: { lg: 'span 5' } }}>
           <CardHead title="Share of voice" sub="Answers that name each brand, across every engine" action={<IconButtonSquare label="Open in the full report" href={`${full}#competitors`}><OpenIcon /></IconButtonSquare>} />
           {sov.length ? (
+            <Scroller>
             <Table size="small">
               <TableHead>
                 <TableRow>
@@ -401,6 +402,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
                 ))}
               </TableBody>
             </Table>
+            </Scroller>
           ) : (
             <Typography color="text.secondary">No brands were named in these answers.</Typography>
           )}
@@ -409,6 +411,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
         <Card sx={{ gridColumn: { lg: 'span 7' } }}>
           <CardHead title="Where engines get their answers" sub="Every site cited, most cited first" action={<IconButtonSquare label="Open in the full report" href={`${full}#sources`}><OpenIcon /></IconButtonSquare>} />
           {sources.length ? (
+            <Scroller>
             <Table size="small">
               <TableHead>
                 <TableRow>
@@ -429,6 +432,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
                 ))}
               </TableBody>
             </Table>
+            </Scroller>
           ) : (
             <Typography color="text.secondary">No sources were cited.</Typography>
           )}

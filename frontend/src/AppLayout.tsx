@@ -184,6 +184,7 @@ function Sidebar({ me }: { me: Me }) {
 }
 
 export default function AppLayout({ children }: { children?: ReactNode }) {
+  const t = useTokens()
   const navigate = useNavigate()
   const [me, setMe] = useState<Me | null>(null)
   const [failed, setFailed] = useState(false)
@@ -222,7 +223,19 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
     <AppCtx.Provider value={{ me, reload: load }}>
       <Container maxWidth={false} disableGutters sx={{ ...boxSx, py: { xs: 2, md: 2.5 } }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '224px minmax(0, 1fr)' }, gap: { xs: 2, md: 4 } }}>
-          <Sidebar me={me} />
+          {/* On a phone the nav is a horizontal scroller, and a scroller with
+              nothing admitting it scrolls is the same bug the competitors
+              board had. The fade is the affordance, and it is the one the
+              Scroller uses so the two read as one idea. */}
+          <Box sx={{
+            minWidth: 0, position: { xs: 'relative', md: 'static' },
+            '&::after': {
+              content: { xs: '""', md: 'none' }, position: 'absolute', top: 0, bottom: 8, right: 0, width: 28,
+              pointerEvents: 'none', background: `linear-gradient(to left, ${t.page}, ${t.page}00)`,
+            },
+          }}>
+            <Sidebar me={me} />
+          </Box>
           <Box sx={{ minWidth: 0 }}>
             <PlanBanner me={me} />
             {children ?? <Outlet />}
