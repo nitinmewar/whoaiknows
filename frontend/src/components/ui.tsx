@@ -59,9 +59,18 @@ export function Card({ children, sx, ...rest }: React.ComponentProps<typeof Pape
   return <Paper {...rest} sx={{ p: 2, minWidth: 0, ...sx }}>{children}</Paper>
 }
 
-export function CardHead({ title, sub, action, tabs }: { title?: ReactNode; sub?: string; action?: ReactNode; tabs?: ReactNode }) {
+// A widget head is a band with a rule under it, not a title floating above the
+// content. openpanel's WidgetHead is `border-b border-border p-4` over a
+// `p-4` body, so the head occupies its own padded block and the rule runs the
+// full width of the card. `pad` is the padding of whatever the head sits in —
+// the head bleeds back out through it, so the rule reaches both edges.
+export function CardHead({ title, sub, action, tabs, pad = 2 }: { title?: ReactNode; sub?: string; action?: ReactNode; tabs?: ReactNode; pad?: number }) {
   return (
-    <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, mb: 1.5, flexWrap: 'wrap' }}>
+    <Stack direction="row" sx={{
+      alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap',
+      mx: -pad, mt: -pad, px: pad, pt: pad, pb: 1.75, mb: pad,
+      borderBottom: 1, borderColor: 'divider',
+    }}>
       {tabs ?? (
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="h4" component="h2" sx={{ minWidth: 0 }}>{title}</Typography>
@@ -188,6 +197,121 @@ export function StatRow({ children }: { children: ReactNode }) {
     }}>
       {children}
     </Box>
+  )
+}
+
+// A page is a band at the top of the content column carrying the page's name
+// and the one control that scopes it, and it stays put while the page scrolls
+// under it — openpanel's `sticky-header` with the title and the range picker.
+// Ours used to be three chips of identical weight, one of which repeated the
+// domain that is now in the rail.
+//
+// The lead is NOT in the sticky part: a two-line sentence pinned to the top of
+// the viewport eats the page. The band is one row; the lead scrolls away with
+// the content it introduces. Both are returned as siblings so the band's
+// sticky containing block is the page's own stack, not a wrapper the height of
+// the header.
+export function PageHead({ title, lead, action, top = 0 }: {
+  title: ReactNode; lead?: ReactNode; action?: ReactNode; top?: number
+}) {
+  const t = useTokens()
+  return (
+    <>
+      <Box
+        data-pagehead="1"
+        component="header"
+        sx={{
+          position: 'sticky', top: { xs: 53, md: top }, zIndex: 3,
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          gap: 1.5, flexWrap: 'wrap', minHeight: 56, py: 1,
+          borderBottom: 1, borderColor: 'divider', bgcolor: t.page, minWidth: 0,
+        }}
+      >
+        <Typography variant="h3" component="h1" sx={{ minWidth: 0 }}>{title}</Typography>
+        {action && <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>{action}</Stack>}
+      </Box>
+      {lead && <Typography variant="body2" color="text.secondary" sx={{ mt: -1, maxWidth: '64ch' }}>{lead}</Typography>}
+    </>
+  )
+}
+
+// Bar-in-row: the row's background IS the proportion. No bar column, no
+// borders, no zebra — the strongest shared pattern in the cross-product pass
+// (Dub tints per card, visitors.now in grey), and denser than a label, a track
+// and a number in three separate columns, which is what these lists were.
+//
+// The fill is a hard-stopped gradient rather than a child element, so it sits
+// BEHIND the label instead of beside it. Your own row takes the you-wash, so
+// the row that matters still reads first without a second hue anywhere.
+// A ranked list is an ordered list, so that is the element it is made of.
+export function BarRows({ rows, label }: {
+  rows: { key: string; pct: number; own?: boolean; label: ReactNode; value: ReactNode }[]
+  label: string
+}) {
+  const t = useTokens()
+  return (
+    <Box component="ol" aria-label={label} sx={{ listStyle: 'none', m: 0, p: 0, minWidth: 0 }}>
+      {rows.map((r) => {
+        const pct = Math.max(0, Math.min(100, Math.round(r.pct)))
+        const fill = r.own ? t.youWash : t.sunken
+        return (
+          <Box
+            key={r.key}
+            component="li"
+            data-barrow="1"
+            sx={{
+              display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0,
+              minHeight: 36, px: 1, borderRadius: '2px', fontSize: 14,
+              background: `linear-gradient(to right, ${fill} ${pct}%, transparent ${pct}%)`,
+            }}
+          >
+            <Box sx={{ flex: 1, minWidth: 0 }}>{r.label}</Box>
+            <Box sx={{ flex: 'none', fontWeight: 500, ...tabular }}>{r.value}</Box>
+          </Box>
+        )
+      })}
+    </Box>
+  )
+}
+
+// A stat row inside a card is ONE group bled to the card's edges with
+// hairlines between the cells — never a card per stat. The hairline is a
+// 0.5px spread shadow rather than a border per cell, which is what keeps a
+// shared edge one pixel instead of two (openpanel's billing usage grid:
+// `-m-4 mb-4 grid [&>div]:shadow-[0_0_0_0.5px]`). The card it sits in needs
+// `overflow: hidden`, or the bleed squares off its bottom corners.
+export function InsetStats({ children, pad = 2, cols = 3 }: { children: ReactNode; pad?: number; cols?: number }) {
+  const t = useTokens()
+  return (
+    <Box sx={{
+      display: 'grid',
+      gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: `repeat(${cols}, minmax(0, 1fr))` },
+      mx: -pad, mb: -pad, mt: pad,
+      '& > *': { px: pad, py: 1.75, minWidth: 0, boxShadow: `0 0 0 0.5px ${t.border}` },
+    }}>
+      {children}
+    </Box>
+  )
+}
+
+// The one favicon in the product, and only for the site the account tracks —
+// its own. `BrandMark` below stays a monogram for every OTHER brand, because a
+// competitors table would mean announcing the customer's whole tracked set to
+// an icon service on page load. Here there is exactly one domain, and the
+// customer typed it in themselves. The lettermark is what renders if the
+// request is blocked or the host has no icon, so the header is never an empty
+// square. Needs `icons.duckduckgo.com` in the CSP's img-src (internal/api).
+export function SiteMark({ domain, size = 22 }: { domain: string; size?: number }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <BrandMark name={domain} own size={size} />
+  return (
+    <Box
+      component="img"
+      src={`https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`}
+      alt=""
+      onError={() => setFailed(true)}
+      sx={{ width: size, height: size, flex: 'none', borderRadius: '2px', objectFit: 'contain' }}
+    />
   )
 }
 

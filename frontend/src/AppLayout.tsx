@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Link as RouterLink, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Alert, Box, Button, CircularProgress, Container, Stack, Typography } from '@mui/material'
+import { Link as RouterLink, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Alert, Box, Button, CircularProgress, Drawer, Stack, Typography } from '@mui/material'
 import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded'
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
@@ -12,12 +12,21 @@ import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import CreditCardRoundedIcon from '@mui/icons-material/CreditCardRounded'
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined'
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
+import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded'
+import MenuRoundedIcon from '@mui/icons-material/MenuRounded'
 import { ApiError, fullHref, getLatest, me as fetchMe, type Latest, type Me } from './api'
-import { BrandMark, Tag } from './components/ui'
-import { boxSx, useThemeMode, useTokens } from './theme'
+import { SiteMark } from './components/ui'
+import { useThemeMode, useTokens } from './theme'
 
 type Ctx = { me: Me; reload: () => Promise<void> }
 const AppCtx = createContext<Ctx | null>(null)
+
+// The rail is a real one: a fixed, full-height surface of its own beside the
+// page, not a short list of links floating on the same paper. 264px — openpanel
+// runs 288 for fifteen destinations, we have seven plus a footer.
+const RAIL = 264
+// The phone's top bar, and the offset the sticky page header sits at under it.
+const BAR = 52
 
 // useApp is the signed-in account, loaded once by the layout. Pages read it
 // from context instead of refetching on every route change.
@@ -52,12 +61,17 @@ export function useSiteRating(): { row: Latest | null; full: string; missing: bo
   return { row, full: row ? fullHref(row) : '', missing, err }
 }
 
-// Items without a route are shown so the shape of the product is visible, but
-// they are not links: a nav item that lands on a blank page is worse than one
-// that says it is not ready.
-const groups: { label: string; items: { label: string; to?: string; icon: ReactNode; end?: boolean }[] }[] = [
+// Two groups, broad → narrow: what the engines think of you, then what you do
+// about it. Billing and Admin are not analytics surfaces and no longer sit in
+// this list — they are account utilities and they live in the footer, which is
+// where openpanel keeps its equivalents and where the org level keeps billing.
+//
+// Labels are sentence case on purpose: uppercase is worth about one appearance
+// per page before it stops being a signal, and on these screens that one
+// appearance is already spent on the record labels inside the panels.
+const groups: { label: string; items: { label: string; to: string; icon: ReactNode; end?: boolean }[] }[] = [
   {
-    label: 'General',
+    label: 'Visibility',
     items: [
       { label: 'Overview', to: '/app', end: true, icon: <GridViewRoundedIcon /> },
       { label: 'Queries', to: '/app/queries', icon: <FormatListBulletedRoundedIcon /> },
@@ -66,8 +80,13 @@ const groups: { label: string; items: { label: string; to?: string; icon: ReactN
       { label: 'Perception', to: '/app/perception', icon: <SentimentSatisfiedRoundedIcon /> },
     ],
   },
-  { label: 'Optimize', items: [{ label: 'Fixes', to: '/app/fixes', icon: <BoltRoundedIcon /> }, { label: 'Runs', to: '/app/runs', icon: <HistoryRoundedIcon /> }] },
-  { label: 'Account', items: [{ label: 'Billing', to: '/app/billing', icon: <CreditCardRoundedIcon /> }] },
+  {
+    label: 'Act',
+    items: [
+      { label: 'Fixes', to: '/app/fixes', icon: <BoltRoundedIcon /> },
+      { label: 'Runs', to: '/app/runs', icon: <HistoryRoundedIcon /> },
+    ],
+  },
 ]
 
 function PlanBanner({ me }: { me: Me }) {
@@ -86,100 +105,109 @@ function PlanBanner({ me }: { me: Me }) {
 }
 
 const itemSx = {
-  display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 34, px: 1, borderRadius: '6px',
-  border: 1, borderColor: 'transparent', color: 'text.secondary', fontSize: 14, whiteSpace: 'nowrap',
-  '& svg': { fontSize: 16 },
+  display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 36, px: 1.25, borderRadius: '6px',
+  color: 'text.secondary', fontSize: 14, whiteSpace: 'nowrap', textDecoration: 'none',
+  '& svg': { fontSize: 18 },
 }
 
-// The account foot: who is signed in, and the one preference the app keeps.
-// "Dark" used to sit in the nav list between Billing and Admin as though it
-// were a page you could open, and the only sign of a user anywhere was the
-// monogram at the top — which is the site's, not theirs.
-function Account({ me }: { me: Me }) {
+// The footer's utility cells: equal widths, one rule between them, the whole
+// row sitting on a rule of its own. openpanel's footer is exactly this — a
+// border-t row of equal 48px cells, each border-r — and it is what stops a
+// theme toggle from sitting in the nav list as though it were a page you could
+// open.
+function Cell({ children, label, to, onClick, active }: {
+  children: ReactNode; label: string; to?: string; onClick?: () => void; active?: boolean
+}) {
+  const t = useTokens()
+  const sx = {
+    flex: 1, minWidth: 0, height: 48, display: 'flex', alignItems: 'center', justifyContent: 'center',
+    gap: 0.75, border: 0, borderRight: 1, borderColor: 'divider', borderStyle: 'solid',
+    bgcolor: active ? t.sunken : 'transparent', color: active ? 'text.primary' : 'text.secondary',
+    font: 'inherit', fontSize: 12, cursor: 'pointer', textDecoration: 'none',
+    '&:last-of-type': { borderRight: 0 },
+    '&:hover': { color: 'text.primary', bgcolor: t.sunken },
+    '& svg': { fontSize: 16 },
+  }
+  if (to) return <Box component={RouterLink} to={to} aria-label={label} sx={sx}>{children}</Box>
+  return <Box component="button" type="button" onClick={onClick} aria-label={label} sx={sx}>{children}</Box>
+}
+
+// The three bands: identity, the nav, the account. Shared by the fixed desktop
+// rail and the phone's drawer, so the two cannot drift.
+function RailBands({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
   const t = useTokens()
   const { dark, toggle } = useThemeMode()
+  const billing = useLocation().pathname === '/app/billing'
+  const admin = useLocation().pathname === '/app/admin'
   return (
-    <Box sx={{
-      mt: { md: 2 }, pt: { md: 1.5 }, borderTop: { md: 1 }, borderColor: { md: 'divider' },
-      display: 'flex', alignItems: 'center', gap: 1, minWidth: 0,
-    }}>
-      <Box sx={{ minWidth: 0, flex: 1, display: { xs: 'none', md: 'block' } }}>
-        <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>Signed in</Typography>
-        <Typography noWrap sx={{ fontSize: 13, lineHeight: 1.3 }} title={me.user.email}>{me.user.email}</Typography>
+    <>
+      {/* Identity. One site per account, so this is static identity and not a
+          dropdown with a single row in it — but it is the slot a switcher goes
+          in the day a second site exists. */}
+      <Box sx={{
+        height: 56, flex: 'none', display: 'flex', alignItems: 'center', gap: 1.25, px: 2,
+        borderBottom: 1, borderColor: 'divider', minWidth: 0,
+      }}>
+        {me.site ? (
+          <>
+            <SiteMark domain={me.site.domain} size={22} />
+            <Typography noWrap sx={{ fontWeight: 500, minWidth: 0 }} title={me.site.domain}>{me.site.domain}</Typography>
+          </>
+        ) : (
+          <Typography noWrap sx={{ fontWeight: 500, color: 'text.secondary' }}>Who AI Knows</Typography>
+        )}
       </Box>
-      <Box
-        component="button"
-        type="button"
-        onClick={toggle}
-        aria-pressed={dark}
-        aria-label={dark ? 'Switch to the light theme' : 'Switch to the dark theme'}
-        title={dark ? 'Light theme' : 'Dark theme'}
-        sx={{
-          width: 32, height: 32, flex: 'none', display: 'inline-grid', placeItems: 'center', borderRadius: '6px',
-          border: 1, borderColor: 'divider', bgcolor: 'background.paper', color: 'text.secondary',
-          cursor: 'pointer', '&:hover': { color: 'text.primary', borderColor: t.borderStrong },
-          '& svg': { fontSize: 16 },
-        }}
-      >
-        {dark ? <LightModeOutlinedIcon /> : <DarkModeOutlinedIcon />}
-      </Box>
-    </Box>
-  )
-}
 
-function Sidebar({ me }: { me: Me }) {
-  const t = useTokens()
-  // The admin item exists only for accounts on the server's list; the API
-  // answers 404 to everyone else, so the item is a courtesy, not the gate.
-  const nav: typeof groups = me.user.admin
-    ? groups.map((g) => g.label === 'Account' ? { ...g, items: [...g.items, { label: 'Admin', to: '/app/admin', icon: <MonitorHeartRoundedIcon /> }] } : g)
-    : groups
-  return (
-    <Box component="nav" aria-label="Sections" sx={{
-      display: 'flex', flexDirection: { xs: 'row', md: 'column' }, gap: { xs: 0.5, md: 0.25 },
-      alignItems: { xs: 'center', md: 'stretch' },
-      // The phone nav is a scroller, but a grid item keeps `min-width: auto`
-      // and refuses to shrink below its content, so the row pushed the whole
-      // document wider than the viewport instead of scrolling inside it.
-      overflowX: { xs: 'auto', md: 'visible' }, whiteSpace: 'nowrap', minWidth: 0,
-      borderBottom: { xs: 1, md: 0 }, borderColor: 'divider',
-      pb: { xs: 1, md: 0 }, pr: { md: 2 },
-      position: { md: 'sticky' }, top: { md: 12 }, alignSelf: { md: 'flex-start' },
-    }}>
-      {me.site && (
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, px: 1, py: 0.75, mb: { xs: 0, md: 1 }, mr: { xs: 1.5, md: 0 }, minWidth: 0 }}>
-          <BrandMark name={me.site.domain} own size={22} />
-          <Typography noWrap sx={{ fontWeight: 500, display: { xs: 'none', md: 'block' } }}>{me.site.domain}</Typography>
+      {/* Nav. The band that scrolls when the list outgrows the viewport. */}
+      <Box component="nav" aria-label="Sections" sx={{ flex: 1, overflowY: 'auto', p: 1.5, minWidth: 0 }}>
+        {groups.map((g) => (
+          <Box key={g.label} sx={{ '& + &': { mt: 2 } }}>
+            <Typography component="p" sx={{ px: 1.25, mb: 0.5, fontSize: 13, fontWeight: 500, color: 'text.secondary' }}>
+              {g.label}
+            </Typography>
+            {g.items.map((item) => (
+              <NavLink key={item.label} to={item.to} end={item.end} onClick={onNavigate} style={{ textDecoration: 'none' }}>
+                {({ isActive }) => (
+                  <Box sx={{
+                    ...itemSx,
+                    bgcolor: isActive ? t.sunken : 'transparent',
+                    color: isActive ? 'text.primary' : 'text.secondary',
+                    fontWeight: isActive ? 500 : 400,
+                    '&:hover': { color: 'text.primary', bgcolor: t.sunken },
+                  }}>
+                    {item.icon}{item.label}
+                  </Box>
+                )}
+              </NavLink>
+            ))}
+          </Box>
+        ))}
+      </Box>
+
+      {/* The account foot. The fade admits the nav above it scrolls. */}
+      <Box sx={{ flex: 'none', position: 'relative', minWidth: 0 }}>
+        <Box aria-hidden sx={{
+          position: 'absolute', left: 0, right: 0, top: -32, height: 32, pointerEvents: 'none',
+          background: `linear-gradient(to top, ${t.card}, ${t.card}00)`,
+        }} />
+        <Stack direction="row" sx={{
+          alignItems: 'center', gap: 1, px: 2, height: 44, minWidth: 0,
+          borderTop: 1, borderColor: 'divider', color: 'text.secondary',
+        }}>
+          <PersonOutlineRoundedIcon sx={{ fontSize: 16, flex: 'none' }} />
+          <Typography noWrap sx={{ fontSize: 13, minWidth: 0 }} title={me.user.email}>{me.user.email}</Typography>
         </Stack>
-      )}
-      {nav.map((g) => (
-        <Box key={g.label} sx={{ display: 'contents' }}>
-          <Typography variant="overline" component="p" sx={{ px: 1, pt: 1.5, pb: 0.5, display: { xs: 'none', md: 'block' } }}>{g.label}</Typography>
-          {g.items.map((item) => item.to ? (
-            <NavLink key={item.label} to={item.to} end={item.end} style={{ textDecoration: 'none' }}>
-              {({ isActive }) => (
-                <Box sx={{
-                  ...itemSx,
-                  bgcolor: isActive ? t.sunken : 'transparent',
-                  borderColor: 'transparent',
-                  color: isActive ? 'text.primary' : 'text.secondary',
-                  fontWeight: isActive ? 500 : 400,
-                  '&:hover': { color: 'text.primary', bgcolor: t.sunken },
-                }}>
-                  {item.icon}{item.label}
-                </Box>
-              )}
-            </NavLink>
-          ) : (
-            <Box key={item.label} sx={{ ...itemSx, color: 'text.disabled', justifyContent: 'space-between', display: { xs: 'none', md: 'flex' } }}>
-              <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25 }}>{item.icon}{item.label}</Stack>
-              <Tag>soon</Tag>
-            </Box>
-          ))}
+        <Box sx={{ display: 'flex', borderTop: 1, borderColor: 'divider' }}>
+          <Cell label="Billing" to="/app/billing" active={billing}><CreditCardRoundedIcon />Billing</Cell>
+          {/* The API answers 404 to everyone not on the server's list, so the
+              cell is a courtesy and not the gate. */}
+          {me.user.admin && <Cell label="Admin" to="/app/admin" active={admin}><MonitorHeartRoundedIcon />Admin</Cell>}
+          <Cell label={dark ? 'Switch to the light theme' : 'Switch to the dark theme'} onClick={toggle}>
+            {dark ? <LightModeOutlinedIcon /> : <DarkModeOutlinedIcon />}{dark ? 'Light' : 'Dark'}
+          </Cell>
         </Box>
-      ))}
-      <Account me={me} />
-    </Box>
+      </Box>
+    </>
   )
 }
 
@@ -188,6 +216,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
   const navigate = useNavigate()
   const [me, setMe] = useState<Me | null>(null)
   const [failed, setFailed] = useState(false)
+  const [open, setOpen] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -207,12 +236,10 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
 
   if (failed) {
     return (
-      <Container maxWidth={false} disableGutters sx={{ ...boxSx, py: 6 }}>
-        <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
-          <Typography variant="h3" component="h1">We could not load your account</Typography>
-          <Button variant="contained" onClick={() => { setFailed(false); load() }}>Try again</Button>
-        </Stack>
-      </Container>
+      <Stack spacing={2} sx={{ alignItems: 'flex-start', p: 4 }}>
+        <Typography variant="h3" component="h1">We could not load your account</Typography>
+        <Button variant="contained" onClick={() => { setFailed(false); load() }}>Try again</Button>
+      </Stack>
     )
   }
   if (!me) {
@@ -221,27 +248,65 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
 
   return (
     <AppCtx.Provider value={{ me, reload: load }}>
-      <Container maxWidth={false} disableGutters sx={{ ...boxSx, py: { xs: 2, md: 2.5 } }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '224px minmax(0, 1fr)' }, gap: { xs: 2, md: 4 } }}>
-          {/* On a phone the nav is a horizontal scroller, and a scroller with
-              nothing admitting it scrolls is the same bug the competitors
-              board had. The fade is the affordance, and it is the one the
-              Scroller uses so the two read as one idea. */}
+      {/* The rail. Fixed, the full height of the viewport, its own surface a
+          step off the page, and a rule down its right edge. It used to be a
+          494px list on transparent paper in a 1607px document. */}
+      <Box
+        data-rail="1"
+        sx={{
+          display: { xs: 'none', md: 'flex' }, flexDirection: 'column',
+          position: 'fixed', top: 0, left: 0, zIndex: 20, width: RAIL, height: '100vh',
+          bgcolor: 'background.paper', borderRight: 1, borderColor: 'divider',
+        }}
+      >
+        <RailBands me={me} />
+      </Box>
+
+      {/* On a phone the same three bands slide over the page behind a scrim.
+          MUI's Drawer carries the scrim, the focus trap and Escape; a
+          hand-rolled panel carries none of them. */}
+      <Drawer
+        open={open}
+        onClose={() => setOpen(false)}
+        aria-label="Sections"
+        sx={{ display: { xs: 'block', md: 'none' } }}
+        slotProps={{ paper: { sx: { width: RAIL, bgcolor: 'background.paper', backgroundImage: 'none', display: 'flex', flexDirection: 'column' } } }}
+      >
+        <RailBands me={me} onNavigate={() => setOpen(false)} />
+      </Drawer>
+
+      <Box sx={{ pl: { md: `${RAIL}px` }, minWidth: 0 }}>
+        <Box sx={{ px: { xs: 2, md: 3 }, pb: { xs: 4, md: 5 }, maxWidth: 1280, mx: 'auto', minWidth: 0 }}>
+          {/* The phone's top bar: the drawer's handle, and the identity the
+              rail carries everywhere else. Sticky, so the page header below
+              lands under it rather than behind it. */}
           <Box sx={{
-            minWidth: 0, position: { xs: 'relative', md: 'static' },
-            '&::after': {
-              content: { xs: '""', md: 'none' }, position: 'absolute', top: 0, bottom: 8, right: 0, width: 28,
-              pointerEvents: 'none', background: `linear-gradient(to left, ${t.page}, ${t.page}00)`,
-            },
+            display: { xs: 'flex', md: 'none' }, position: 'sticky', top: 0, zIndex: 4,
+            alignItems: 'center', gap: 1.25, height: BAR, mx: -2, px: 1,
+            borderBottom: 1, borderColor: 'divider', bgcolor: t.page, minWidth: 0,
           }}>
-            <Sidebar me={me} />
+            <Box
+              component="button"
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-label="Open the sections menu"
+              sx={{
+                width: 36, height: 36, flex: 'none', display: 'inline-grid', placeItems: 'center',
+                border: 0, bgcolor: 'transparent', color: 'text.primary', cursor: 'pointer', borderRadius: '6px',
+                '&:hover': { bgcolor: t.sunken },
+              }}
+            >
+              <MenuRoundedIcon sx={{ fontSize: 20 }} />
+            </Box>
+            {me.site && <SiteMark domain={me.site.domain} size={20} />}
+            <Typography noWrap sx={{ fontWeight: 500, minWidth: 0 }}>{me.site?.domain ?? 'Who AI Knows'}</Typography>
           </Box>
-          <Box sx={{ minWidth: 0 }}>
+          <Box sx={{ pt: { xs: 0, md: 0 }, minWidth: 0 }}>
             <PlanBanner me={me} />
             {children ?? <Outlet />}
           </Box>
         </Box>
-      </Container>
+      </Box>
     </AppCtx.Provider>
   )
 }
