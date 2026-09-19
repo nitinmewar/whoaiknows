@@ -150,11 +150,13 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
 
       {waiting.length > 0 && (
         <Box sx={{ mt: 2 }}>
-          <Typography variant="h4" component="h2">Retired by the runs</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.5, maxWidth: '62ch' }}>
-            No engine recommended anyone for these two runs in a row, so nothing can be won or lost on them. Each was replaced. Restore one and it is asked again from the next run.
-          </Typography>
-          <Group>
+          {/* Title and lead through Group's own props, like every other
+              section here. Hand-rolling them beside an untitled Group was a
+              third idiom on a page that should have one. */}
+          <Group
+            title="Retired by the runs"
+            lead="No engine recommended anyone for these two runs in a row, so nothing can be won or lost on them. Each was replaced. Restore one and it is asked again from the next run."
+          >
             {waiting.map((r) => (
               <Row key={r.id} trailing={
                 <Button size="small" variant="outlined" disabled={full} onClick={() => setItems([...items!, { text: r.text, source: 'user' }])}>Restore</Button>
@@ -305,30 +307,33 @@ function WorthTracking({ add, has, full }: { add: (text: string) => void; has: (
   const scouts = row?.rating?.Scouts ?? []
   return (
     <Box sx={{ mt: 2 }}>
-      <Typography variant="h4" component="h2">Worth tracking</Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.5, maxWidth: '62ch' }}>
-        Fresh questions the last run asked beside your list, to show you what the engines do with them. They are never in your score. Track one and it is measured from the next run.
-      </Typography>
-      {scouts.length === 0 ? (
-        <Typography color="text.secondary">No scouts yet; they arrive with the next weekly run.</Typography>
-      ) : (
-        <Card sx={{ p: 0, overflow: 'hidden' }}>
-          {scouts.map((s, i) => (
-            <Stack key={s.Query} direction="row" sx={{
-              alignItems: 'center', gap: 1.5, px: 2, py: 1.25,
-              borderBottom: i < scouts.length - 1 ? 1 : 0, borderColor: 'divider',
-            }}>
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Typography sx={{ wordBreak: 'break-word' }}>{s.Query}</Typography>
-                <Typography variant="caption" color="text.disabled">{scoutLine(s)}</Typography>
-              </Box>
+      {/* A page-level list section on a settings page, so it is a Group like
+          the query list above it and the retired list between them: title
+          outside, one container, hairline rows, and the empty state inside
+          the container rather than loose under the heading. */}
+      <Group
+        title="Worth tracking"
+        lead="Fresh questions the last run asked beside your list, to show you what the engines do with them. They are never in your score. Track one and it is measured from the next run."
+      >
+        {scouts.length === 0 ? (
+          <Typography color="text.secondary" sx={{ p: 2 }}>No scouts yet; they arrive with the next weekly run.</Typography>
+        ) : scouts.map((s) => (
+          <Row
+            key={s.Query}
+            trailing={
               <Button size="small" variant="outlined" disabled={full || has(s.Query)} onClick={() => add(s.Query)}>
                 {has(s.Query) ? 'Tracked' : 'Track'}
               </Button>
-            </Stack>
-          ))}
-        </Card>
-      )}
+            }
+          >
+            <Typography sx={{ wordBreak: 'break-word' }}>{s.Query}</Typography>
+            {/* The scout line is measured evidence — how crowded the question
+                is and who holds it — not absent data, so it takes the muted
+                ink step rather than the faint one reserved for nothing-here. */}
+            <Typography variant="caption" color="text.secondary">{scoutLine(s)}</Typography>
+          </Row>
+        ))}
+      </Group>
     </Box>
   )
 }
