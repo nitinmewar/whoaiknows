@@ -8,7 +8,12 @@ import { BrandMark, tabular } from './ui'
 // colour from it any more: see theme.ts for why the rainbow went.
 export type Line = { name: string; index: number; own?: boolean; values: (number | null)[] }
 
-const W = 640
+// The viewBox width tracks the element's real width, so the plot fills its
+// panel instead of being letterboxed inside it. The SVG is `width: 100%` over
+// a fixed viewBox, and the default `preserveAspectRatio` is `xMidYMid meet` —
+// so at 640×240 in a 1088px panel the whole chart drew at 640px, centred, with
+// 220px of dead paper either side. It was doing that on every screen that
+// holds a chart, and it is why a full-width trend never looked full width.
 const H = 240
 const PAD = { l: 30, r: 12, t: 12, b: 28 }
 
@@ -40,6 +45,23 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
   const svgRef = useRef<SVGSVGElement>(null)
   const [hover, setHover] = useState<number | null>(null)
   const [drawn, setDrawn] = useState(false)
+  // 640 is the server-render and first-paint width; the observer corrects it
+  // on the first frame. Changing the viewBox cannot change the element's CSS
+  // width, so there is no feedback loop to guard against.
+  const [W, setW] = useState(640)
+
+  useEffect(() => {
+    const el = svgRef.current
+    if (!el) return
+    const read = () => {
+      const w = Math.round(el.getBoundingClientRect().width)
+      if (w > 0) setW(Math.max(320, w))
+    }
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setDrawn(true))
@@ -106,8 +128,23 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
             <text x={PAD.l - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill={t.faint}>{Math.round(v)}</text>
           </g>
         ))}
+        {/* The first and last labels anchor to their own end of the plot.
+            Centred on x(0) and x(n-1) they hang half their width outside the
+            viewBox, which nothing showed while the chart was letterboxed and
+            everything clipped the moment it filled its panel. */}
         {labels.map((l, i) => (
-          shown.has(i) && <text key={l + i} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill={t.faint}>{l}</text>
+          shown.has(i) && (
+            <text
+              key={l + i}
+              x={x(i)}
+              y={H - 8}
+              textAnchor={i === 0 ? 'start' : i === labels.length - 1 ? 'end' : 'middle'}
+              fontSize="11"
+              fill={t.faint}
+            >
+              {l}
+            </text>
+          )
         ))}
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={H - PAD.b} stroke={t.borderStrong} strokeWidth="1" />}
         <defs>

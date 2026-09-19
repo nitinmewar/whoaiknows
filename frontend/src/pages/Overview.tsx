@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Link, Skeleton, Stack, TextField, Typography } from '@mui/material'
 import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded'
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
@@ -8,11 +8,11 @@ import { useApp, useSiteRating } from '../AppLayout'
 import Chart, { Donut, Legend, type Line } from '../components/Chart'
 import { EngineLogo, EngineName } from '../components/EngineLogo'
 import {
-  BrandMark, BrandRow, Card, CardHead, Figure, FilterChip, Group, IconButtonSquare, MetricTabs, OpenIcon,
-  Scroller, Tag, tabular,
+  BarRows, BrandRow, Card, CardHead, Figure, FilterChip, Group, IconButtonSquare, InsetStats, MetricTabs,
+  OpenIcon, PageHead, Tag, tabular,
 } from '../components/ui'
 import { ApiError, band, bucketLabel, buckets, buyerLine, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
-import { rankColor, series, useTokens } from '../theme'
+import { rankColor, useTokens } from '../theme'
 import { citedQueries, losses, wins } from '../overview'
 import { Gain, ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
@@ -230,8 +230,8 @@ function Counts({ r }: { r: Rating }) {
 
 function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly: boolean; ranAt?: string }) {
   const t = useTokens()
-  const c = series(t.dark)
   const [metric, setMetric] = useState<'score' | 'visibility'>('score')
+  const [srcView, setSrcView] = useState<'sites' | 'types'>('sites')
   const [trend, setTrend] = useState<TrendPoint[]>([])
   // Which engine the reader has asked to see against Overall. Null is the
   // default and the honest one: Overall alone, with the engines as context.
@@ -298,88 +298,89 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
     ? `${naming} of ${engines.length} ${naming === 1 ? 'engine names' : 'engines name'} ${r.Domain} at least once.`
     : `No engine named ${r.Domain} in this run.`
 
+  // Ranked lists are measured against the leader, not against the total: with
+  // six brands sharing a hundred points every bar against 100 is a sliver.
+  const sovMax = Math.max(1, ...sov.map((x) => x.Total))
+  const srcMax = Math.max(1, ...sources.map((x) => x.Count))
+  const rank = (i: number) => (
+    <Box component="span" sx={{ color: 'text.disabled', width: 16, flex: 'none', textAlign: 'right', ...tabular }}>{i + 1}</Box>
+  )
+
   return (
     <Stack sx={{ gap: 2.5 }}>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1.5, minHeight: 36, flexWrap: 'wrap' }}>
-        <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-          <FilterChip icon={<BrandMark name={r.Domain} own size={16} />}>{r.Domain}</FilterChip>
-          <FilterChip icon={<CalendarTodayRoundedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />}>
-            {weekly ? 'Latest run' : 'First rating'} · {when(ranAt)}
-          </FilterChip>
-          <FilterChip icon={
-            // The last mark keeps its own edge: a negative margin on every
-            // child reports as 3px of overflow on the chip forever.
-            <Stack direction="row" sx={{ '& > *:not(:last-of-type)': { mr: '-3px' } }}>
-              {engines.map((e) => <EngineLogo key={e.Engine} engine={e.Engine} size={15} />)}
-            </Stack>
-          }>
-            {engines.length} engines
-          </FilterChip>
-        </Stack>
-        <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
-          <IconButtonSquare label="How the score works" href="/#how"><HelpOutlineRoundedIcon /></IconButtonSquare>
-          <Button component={RouterLink} to={full} variant="outlined" size="small" startIcon={<OpenInNewRoundedIcon />}>Full report</Button>
-        </Stack>
-      </Stack>
+      {/* The page's own header band. It used to be three chips of identical
+          weight, the first of which repeated the domain that is now the first
+          thing in the rail. */}
+      <PageHead
+        title="Overview"
+        action={
+          <>
+            <FilterChip icon={<CalendarTodayRoundedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />}>
+              {weekly ? 'Latest run' : 'First rating'} · {when(ranAt)}
+            </FilterChip>
+            <FilterChip icon={
+              // The last mark keeps its own edge: a negative margin on every
+              // child reports as 3px of overflow on the chip forever.
+              <Stack direction="row" sx={{ '& > *:not(:last-of-type)': { mr: '-3px' } }}>
+                {engines.map((e) => <EngineLogo key={e.Engine} engine={e.Engine} size={15} />)}
+              </Stack>
+            }>
+              {engines.length} engines
+            </FilterChip>
+            <IconButtonSquare label="How the score works" href="/#how"><HelpOutlineRoundedIcon /></IconButtonSquare>
+            <Button component={RouterLink} to={full} variant="outlined" size="small" startIcon={<OpenInNewRoundedIcon />}>Full report</Button>
+          </>
+        }
+      />
 
-      {/* The score leads. On a product called Who AI Knows it was 12px of
-          grey in the top-right corner, smaller than the card titles above
-          it. Mercury's Insights sets its headline number at ~40px in a
-          regular weight over a 13px muted label and lets the ratio between
-          the two do the hierarchy — no bold, no colour. That is this, at 64,
-          with the three facts that qualify it on the same baseline and a
-          hairline between each. */}
-      <Box component="section" sx={{
-        display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'auto minmax(0, 1fr)' },
-        gap: { xs: 2.5, md: 5 }, alignItems: 'start',
-        pb: 2.5, borderBottom: 1, borderColor: 'divider',
-      }}>
-        <Box sx={{ minWidth: 0 }}>
-          <Figure label="Score" value={r.Overall.Score} unit="/100" size={64} />
-          <Box sx={{ mt: 1.5 }}><Tag tone={bandTone[b.color]}>{b.label}</Tag></Box>
-        </Box>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography component="h1" sx={{ fontSize: { xs: 17, md: 20 }, lineHeight: 1.4, maxWidth: '46ch' }}>
-            {r.Headline || fallbackHeadline}
-          </Typography>
-          <Box sx={{
-            display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, minmax(0, 1fr))' },
-            gap: 2, mt: 2.5,
-            '& > * + *': { pl: 2.5, borderLeft: 1, borderColor: 'divider' },
-          }}>
-            <Figure label="Named in" value={named} unit={`of ${r.Overall.Attempted}`} size={24} />
-            <Figure label="Cited as a source" value={r.Overall.Cited ?? '–'} unit={r.Overall.Cited != null ? 'answers' : undefined} size={24} />
-            <Figure label="Share of voice" value={ownRank > 0 ? ownRank : '–'} unit={ownRank > 0 ? `of ${sov.length}` : undefined} size={24} />
+      {/* One hero, not a seventh equal card. The score, the sentence that
+          qualifies it, the line it moves along and the three counts behind it
+          are ONE reading, so they are one container — with the chart bled to
+          both edges of it, which is the only full-bleed thing on the page and
+          therefore the page's single visual moment. */}
+      <Card sx={{ p: 2.5, overflow: 'hidden' }}>
+        <Box sx={{
+          mx: -2.5, mt: -2.5, px: 2.5, pt: 2.5, pb: 2.5, borderBottom: 1, borderColor: 'divider',
+          display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'auto minmax(0, 1fr)' },
+          gap: { xs: 2.5, md: 5 }, alignItems: 'start',
+        }}>
+          <Box sx={{ minWidth: 0 }}>
+            <Figure label="Score" value={r.Overall.Score} unit="/100" size={64} />
+            <Box sx={{ mt: 1.5 }}><Tag tone={bandTone[b.color]}>{b.label}</Tag></Box>
           </Box>
-          <Counts r={r} />
-          {/* Who the run thinks your buyer is (spec/24). It qualifies every
-              number above it, so it sits with them rather than floating
-              above the grid as its own orphan line. */}
-          {guess && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{guess}</Typography>}
-          {/* "Know, then act" (spec/23) finishes in the band: the one fix to
-              start with, named where the score is. The gain is `Gain` — ink,
-              nowrap, one implementation — not a second green `+N pts`. */}
-          {top && (
-            <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1.25, mt: 2, flexWrap: 'wrap' }}>
-              <Typography variant="overline" component="span" color="text.secondary" sx={{ flex: 'none' }}>Do first</Typography>
-              <Link component={RouterLink} to={`${full}#fixes`} sx={{ fontSize: 15, minWidth: 0 }}>{top.Title}</Link>
-              {top.EstGain > 0 && <Gain points={top.EstGain} />}
-            </Stack>
-          )}
+          <Box sx={{ minWidth: 0 }}>
+            <Typography component="h2" sx={{ fontSize: { xs: 17, md: 20 }, lineHeight: 1.4, maxWidth: '46ch' }}>
+              {r.Headline || fallbackHeadline}
+            </Typography>
+            <Counts r={r} />
+            {/* Who the run thinks your buyer is (spec/24). It qualifies every
+                number above it, so it sits with them rather than floating
+                above the grid as its own orphan line. */}
+            {guess && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{guess}</Typography>}
+            {/* "Know, then act" (spec/23) finishes in the band: the one fix to
+                start with, named where the score is. */}
+            {top && (
+              <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1.25, mt: 2, flexWrap: 'wrap' }}>
+                <Typography variant="overline" component="span" color="text.secondary" sx={{ flex: 'none' }}>Do first</Typography>
+                <Link component={RouterLink} to={`${full}#fixes`} sx={{ fontSize: 15, minWidth: 0 }}>{top.Title}</Link>
+                {top.EstGain > 0 && <Gain points={top.EstGain} />}
+              </Stack>
+            )}
+          </Box>
         </Box>
-      </Box>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 2 }}>
-        <Card sx={{ gridColumn: { lg: 'span 7' }, p: 2.5 }}>
+        <Box sx={{ pt: 2.5 }}>
           {hasTrend ? (() => {
             const { lines, labels } = trendLines(trend)
             return (
               <>
-                <CardHead
-                  title="Score over time"
-                  sub={`${trend.length} runs. Overall leads; pick an engine to read it against.`}
-                />
-                <Chart lines={lines} labels={labels} focus={focus} />
+                <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', mb: 1 }}>
+                  <Typography variant="h4" component="h2">Score over time</Typography>
+                  <Typography variant="caption" color="text.secondary">{trend.length} runs. Overall leads; pick an engine to read it against.</Typography>
+                </Stack>
+                {/* Edge to edge. A trend line boxed inside the same padding as
+                    a stat is a trend line nobody looks at. */}
+                <Box sx={{ mx: -2.5 }}><Chart lines={lines} labels={labels} focus={focus} /></Box>
                 <Legend lines={lines} focus={focus} onFocus={setFocus} />
                 {modelChanges(trend).map((line) => (
                   <Typography key={line} variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
@@ -388,85 +389,142 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
                 ))}
               </>
             )
-          })() : (<>
-          <CardHead
-            tabs={<MetricTabs value={metric} onChange={setMetric} options={[{ value: 'score', label: 'Score' }, { value: 'visibility', label: 'Visibility' }]} />}
-            action={<Typography variant="caption" color="text.secondary">By engine, this run</Typography>}
-          />
-          <Stack sx={{ gap: 1.5, py: 1 }}>
-            {engines.map((e) => {
-              const v = metric === 'score' ? e.Score : Math.round((100 * e.Mentioned) / e.Attempted)
-              return (
-                <Stack key={e.Engine} direction="row" sx={{ alignItems: 'center', gap: 1.5 }}>
-                  <Box sx={{ width: 150, flex: 'none', fontSize: 13, fontWeight: 500 }}><EngineName engine={e.Engine} size={16} /></Box>
-                  <Box sx={{ flex: 1, height: 8, bgcolor: t.sunken, borderRadius: '2px', overflow: 'hidden' }}>
-                    <Box sx={{ width: `${v}%`, height: 1, bgcolor: c.hero, borderRadius: '2px', transition: 'width 500ms' }} />
-                  </Box>
-                  <Typography variant="body2" sx={{ width: 56, textAlign: 'right', fontWeight: 500, ...tabular }}>
-                    {metric === 'score' ? v : `${e.Mentioned}/${e.Attempted}`}
-                  </Typography>
-                </Stack>
-              )
-            })}
-          </Stack>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-            A trend line appears once there is a second run to compare against.
-          </Typography>
-          </>)}
-        </Card>
+          })() : (
+            <>
+              <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', mb: 1.5 }}>
+                <MetricTabs value={metric} onChange={setMetric} options={[{ value: 'score', label: 'Score' }, { value: 'visibility', label: 'Visibility' }]} />
+                <Typography variant="caption" color="text.secondary">By engine, this run</Typography>
+              </Stack>
+              <BarRows
+                label="By engine, this run"
+                rows={engines.map((e) => {
+                  const v = metric === 'score' ? e.Score : Math.round((100 * e.Mentioned) / e.Attempted)
+                  return {
+                    key: e.Engine,
+                    pct: v,
+                    label: <EngineName engine={e.Engine} size={16} />,
+                    value: metric === 'score' ? v : `${e.Mentioned}/${e.Attempted}`,
+                  }
+                })}
+              />
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+                A trend line appears once there is a second run to compare against.
+              </Typography>
+            </>
+          )}
+        </Box>
 
-        <Card sx={{ gridColumn: { lg: 'span 5' } }}>
+        {/* One group bled to the card's edges with hairlines between the
+            cells, not three cards in a row. */}
+        <InsetStats pad={2.5} cols={3}>
+          <Figure label="Named in" value={named} unit={`of ${r.Overall.Attempted}`} size={24} />
+          <Figure label="Cited as a source" value={r.Overall.Cited ?? '–'} unit={r.Overall.Cited != null ? 'answers' : undefined} size={24} />
+          <Figure label="Share of voice" value={ownRank > 0 ? ownRank : '–'} unit={ownRank > 0 ? `of ${sov.length}` : undefined} size={24} />
+        </InsetStats>
+      </Card>
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 2 }}>
+        {/* Bar-in-row: the row's background is the brand's share, so the shape
+            of the market reads before a single number does. This was a
+            four-column table with a rank column, a count and a percentage. */}
+        <Card sx={{ gridColumn: { lg: 'span 6' } }}>
           <CardHead title="Share of voice" sub="Answers that name each brand, across every engine" action={<IconButtonSquare label="Open in the full report" href={`${full}#competitors`}><OpenIcon /></IconButtonSquare>} />
           {sov.length ? (
-            <Scroller>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={{ width: 28 }}>#</TableCell>
-                  <TableCell sx={{ width: '100%' }}>Brand</TableCell>
-                  <TableCell align="right">Answers</TableCell>
-                  <TableCell align="right">Share</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {sov.slice(0, 6).map((row, i) => (
-                  <TableRow key={row.Brand} sx={row.Own ? { bgcolor: t.sunken } : undefined}>
-                    <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'normal' }}>
-                      <BrandRow name={row.Brand} own={row.Own} bold={row.Own} wrap suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
-                    </TableCell>
-                    <TableCell align="right" sx={tabular}>{row.Total}</TableCell>
-                    <TableCell align="right" sx={tabular}>{Math.round((100 * row.Total) / sovTotal)}%</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            </Scroller>
+            <BarRows
+              label="Share of voice"
+              rows={sov.slice(0, 6).map((row, i) => ({
+                key: row.Brand,
+                pct: (100 * row.Total) / sovMax,
+                own: row.Own,
+                label: (
+                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+                    {rank(i)}
+                    <BrandRow name={row.Brand} own={row.Own} bold={row.Own} suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
+                  </Stack>
+                ),
+                value: (
+                  <>
+                    <Box component="span" sx={{ color: 'text.secondary', mr: 1.25 }}>{row.Total}</Box>
+                    {Math.round((100 * row.Total) / sovTotal)}%
+                  </>
+                ),
+              }))}
+            />
           ) : (
             <Typography color="text.secondary">No brands were named in these answers.</Typography>
           )}
         </Card>
 
-        {/* Two lists, so one container per side with hairline rows — not a
-            card with two loose stacks in it. Main shipped these with a green
-            "Win" overline and a red "Lose" one; those are the categorical
-            hues the palette no longer has, and an entire column tinted by
-            its own heading is the Perception bar all over again. The labels
-            are the mono record label every other list here uses, and the
-            words Win and Lose do the work colour was doing. What each side
-            shows is the datum: a win carries its count, a loss carries the
-            rivals who took it. */}
-        <Card sx={{ gridColumn: { lg: 'span 7' }, p: 0, overflow: 'hidden' }}>
-          <Box sx={{ px: 2, pt: 2 }}>
-            <CardHead
-              title="Where you win, where you lose"
-              sub="Your questions, ranked. Ten each at most"
-              action={<IconButtonSquare label="Every question, in the full report" href={`${full}#lose`}><OpenIcon /></IconButtonSquare>}
+        {/* Two breakdowns of one subject in one panel, tabbed in the head,
+            rather than two cards of equal weight side by side. */}
+        <Card sx={{ gridColumn: { lg: 'span 6' } }}>
+          <CardHead
+            title="Where engines get their answers"
+            sub={srcView === 'sites' ? 'Every site cited, most cited first' : 'What kind of page engines read about your category'}
+            action={
+              <MetricTabs
+                size="sm"
+                value={srcView}
+                onChange={setSrcView}
+                options={[{ value: 'sites' as const, label: 'Sites' }, { value: 'types' as const, label: 'Types' }]}
+              />
+            }
+          />
+          {!sources.length ? (
+            <Typography color="text.secondary">No sources were cited.</Typography>
+          ) : srcView === 'sites' ? (
+            <BarRows
+              label="Sites cited"
+              rows={sources.slice(0, 6).map((s, i) => ({
+                key: s.Host,
+                pct: (100 * s.Count) / srcMax,
+                own: s.Own,
+                label: (
+                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+                    {rank(i)}
+                    <BrandRow name={s.Host} own={s.Own} bold={s.Own} />
+                    <Tag tone={s.Own ? 'you' : 'neutral'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag>
+                  </Stack>
+                ),
+                value: s.Count,
+              }))}
             />
-          </Box>
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
+          ) : (
+            <Stack direction="row" sx={{ alignItems: 'center', gap: 2.5, mt: 1 }}>
+              <Donut
+                parts={types.map((x, i) => ({ label: x.label, value: x.n, color: rankColor(t.dark, i, x.own) }))}
+                centre={`${Math.round((100 * ownCites) / typeTotal)}%`}
+                note="cite you"
+                size={140}
+              />
+              <Stack sx={{ gap: 1, flex: 1, minWidth: 0 }}>
+                {types.map((x, i) => (
+                  <Stack key={x.type} direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+                      <Box sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: rankColor(t.dark, i, x.own), flex: 'none' }} />
+                      <Typography variant="body2" noWrap>{x.label}</Typography>
+                    </Stack>
+                    <Typography variant="body2" sx={{ fontWeight: 500, ...tabular }}>{x.pct}%</Typography>
+                  </Stack>
+                ))}
+              </Stack>
+            </Stack>
+          )}
+        </Card>
+
+        {/* Two lists, so one container per side with hairline rows — not a
+            card with two loose stacks in it. What each side shows is the
+            datum: a win carries its count, a loss carries the rivals who
+            took it. */}
+        <Card sx={{ gridColumn: { lg: 'span 7' }, p: 2, overflow: 'hidden' }}>
+          <CardHead
+            title="Where you win, where you lose"
+            sub="Your questions, ranked. Ten each at most"
+            action={<IconButtonSquare label="Every question, in the full report" href={`${full}#lose`}><OpenIcon /></IconButtonSquare>}
+          />
+          <Box sx={{ mx: -2, mb: -2, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
               <Box sx={{ minWidth: 0, borderRight: { md: 1 }, borderColor: { md: 'divider' } }}>
-                <Typography variant="overline" component="p" color="text.secondary" sx={{ px: 2, pt: 1.5, pb: 1 }}>Win</Typography>
+                <Typography variant="overline" component="p" color="text.secondary" sx={{ px: 2, pb: 1 }}>Win</Typography>
                 {won.length ? won.map((w) => (
                   <Stack key={w.query} direction="row" sx={{
                     alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5,
@@ -484,7 +542,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
                 )}
               </Box>
               <Box sx={{ minWidth: 0 }}>
-                <Typography variant="overline" component="p" color="text.secondary" sx={{ px: 2, pt: 1.5, pb: 1 }}>Lose</Typography>
+                <Typography variant="overline" component="p" color="text.secondary" sx={{ px: 2, pb: 1 }}>Lose</Typography>
                 {lost.length ? lost.map((l) => (
                   <Box key={l.query} sx={{ px: 2, py: 1.25, borderTop: 1, borderColor: 'divider', minWidth: 0 }}>
                     <Typography variant="body2">{l.query}</Typography>
@@ -504,11 +562,9 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
         {/* The engine marks keep their vendor colours here — that is the
             landing's own rule for a mark, and it is the fastest read of
             which engines did the citing. */}
-        <Card sx={{ gridColumn: { lg: 'span 5' }, p: 0, overflow: 'hidden' }}>
-          <Box sx={{ px: 2, pt: 2 }}>
-            <CardHead title="Questions that cite you" sub="Answers where an engine read your site and said so" />
-          </Box>
-          <Box sx={{ '& > * + *': { borderTop: 1, borderColor: 'divider' } }}>
+        <Card sx={{ gridColumn: { lg: 'span 5' }, p: 2, overflow: 'hidden' }}>
+          <CardHead title="Questions that cite you" sub="Answers where an engine read your site and said so" />
+          <Box sx={{ mx: -2, mb: -2, '& > * + *': { borderTop: 1, borderColor: 'divider' } }}>
             {cited.length ? cited.map((c) => (
               <Box key={c.query} sx={{ px: 2, py: 1.5, minWidth: 0 }}>
                 <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5 }}>
@@ -529,63 +585,6 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
               </Typography>
             )}
           </Box>
-        </Card>
-
-        <Card sx={{ gridColumn: { lg: 'span 7' } }}>
-          <CardHead title="Where engines get their answers" sub="Every site cited, most cited first" action={<IconButtonSquare label="Open in the full report" href={`${full}#sources`}><OpenIcon /></IconButtonSquare>} />
-          {sources.length ? (
-            <Scroller>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={{ width: 28 }}>#</TableCell>
-                  <TableCell sx={{ width: '100%' }}>Domain</TableCell>
-                  <TableCell>Type</TableCell>
-                  <TableCell align="right">Cited</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {sources.slice(0, 6).map((s, i) => (
-                  <TableRow key={s.Host} sx={s.Own ? { bgcolor: t.sunken } : undefined}>
-                    <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                    <TableCell sx={{ whiteSpace: 'normal' }}><BrandRow name={s.Host} own={s.Own} bold={s.Own} wrap /></TableCell>
-                    <TableCell><Tag tone={s.Own ? 'you' : 'neutral'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
-                    <TableCell align="right" sx={tabular}>{s.Count}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            </Scroller>
-          ) : (
-            <Typography color="text.secondary">No sources were cited.</Typography>
-          )}
-        </Card>
-
-        <Card sx={{ gridColumn: { lg: 'span 5' } }}>
-          <CardHead title="Sources by type" sub="What kind of page engines read about your category" />
-          {types.length ? (
-            <Stack direction="row" sx={{ alignItems: 'center', gap: 2.5, mt: 1 }}>
-              <Donut
-                parts={types.map((x, i) => ({ label: x.label, value: x.n, color: rankColor(t.dark, i, x.own) }))}
-                centre={`${Math.round((100 * ownCites) / typeTotal)}%`}
-                note="cite you"
-                size={140}
-              />
-              <Stack sx={{ gap: 1, flex: 1, minWidth: 0 }}>
-                {types.map((x, i) => (
-                  <Stack key={x.type} direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
-                      <Box sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: rankColor(t.dark, i, x.own), flex: 'none' }} />
-                      <Typography variant="body2" noWrap>{x.label}</Typography>
-                    </Stack>
-                    <Typography variant="body2" sx={{ fontWeight: 500, ...tabular }}>{x.pct}%</Typography>
-                  </Stack>
-                ))}
-              </Stack>
-            </Stack>
-          ) : (
-            <Typography color="text.secondary">No sources were cited.</Typography>
-          )}
         </Card>
 
         {/* One container, hairline rows — never a card per fix. The points
