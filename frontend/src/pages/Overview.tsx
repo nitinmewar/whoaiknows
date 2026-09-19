@@ -14,7 +14,7 @@ import { EngineLogo, EngineName } from '../components/EngineLogo'
 import { BrandRow, Card, FilterChip, IconButtonSquare, MetricTabs, PageHead, Tag } from '../components/ui'
 import {
   ApiError, band, buyerLine, createRating, createSite, engineShort, getFixesDone, getTrend, sourceTypeLabel,
-  type Diagnosis, type FixDone, type Fixes, type Rating, type RatingRow, type TrendPoint,
+  type Diagnosis, type FixDone, type Fixes, type FixState, type Rating, type RatingRow, type TrendPoint,
 } from '../api'
 import { rankColor, useTokens } from '../theme'
 import { citedQueries, losses, wins, type Loss } from '../overview'
@@ -330,10 +330,37 @@ function LoseRow({ loss, diag }: { loss: Loss; diag?: Diagnosis }) {
 // the customer is owed the thing they can check.
 const daysSince = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)
 
+// The baseline and the `now` state are NOT the same shape on the wire. `now`
+// has json tags and serialises lowercase; the stored baseline does not, so it
+// arrives as `{"Score": 42}` with Go field names and, on the real account, with
+// no counts at all. Read either spelling and return nothing when neither is
+// there, because the alternative is what the real data actually printed:
+// "named on undefined of undefined answers before".
+function counts(s: FixState | undefined): { named: number; attempted: number } | null {
+  if (!s) return null
+  const raw = s as unknown as Record<string, unknown>
+  const named = typeof s.named === 'number' ? s.named : raw.Named
+  const attempted = typeof s.attempted === 'number' ? s.attempted : raw.Attempted
+  if (typeof named !== 'number' || typeof attempted !== 'number' || !attempted) return null
+  return { named, attempted }
+}
+
+// A done fix is no longer in the run's fix list — Go drops what is finished —
+// so its title is not in this payload and the row fell back to printing the
+// raw key ("technical:publish-llms-txt") to the customer. This is the
+// frontend half of the fix.
+// ponytail: delete when /api/site/fixes returns the title it already knows.
+function humanKey(key: string): string {
+  const last = key.split(':').pop() ?? key
+  const words = last.replace(/[-_]/g, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 function DoneRow({ done, title }: { done: FixDone; title: string }) {
-  const base = done.baseline
-  const now = done.now
+  const before = counts(done.baseline)
+  const after = counts(done.now)
   const days = daysSince(done.marked_at)
+  const qs = done.baseline?.queries?.length ?? 0
   return (
     <li className="min-w-0 border-t border-rule px-4 py-3 first:border-t-0">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -345,16 +372,29 @@ function DoneRow({ done, title }: { done: FixDone; title: string }) {
       <p className={cn('mt-1 text-sm', done.verified_at ? 'text-good' : 'text-muted-foreground')}>
         {done.verified_at
           ? `Verified live on ${shortDate(done.verified_at)}.`
+          // The note is the server's own sentence and is not always a miss —
+          // on the real account it reads "Score moved 42 to 45 over the two
+          // runs after this was marked done." Wrapping that in "Not found
+          // yet:" states something the server never said, so it is printed as
+          // written.
           : done.verify_note
-            ? `Not found yet: ${done.verify_note}.`
-            : 'Checking within a day.'}
+            ? done.verify_note
+            : days <= 1
+              ? 'Checking within a day.'
+              : 'Not verified yet.'}
       </p>
-      {base && now && (
+      {before && after ? (
         <p className="mt-1 text-sm text-muted-foreground">
-          {base.queries?.length
-            ? `On its ${base.queries.length} ${base.queries.length === 1 ? 'question' : 'questions'}: named on ${base.named} of ${base.attempted} answers before, ${now.named} of ${now.attempted} after.`
-            : `Named on ${base.named} of ${base.attempted} answers before, ${now.named} of ${now.attempted} after.`}
-          {days < 14 && now.named === base.named && ' No visibility change yet. Engines take 2 to 6 weeks to reflect a page change; we check every Monday.'}
+          {qs ? `On its ${qs} ${qs === 1 ? 'question' : 'questions'}: n` : 'N'}
+          {`amed on ${before.named} of ${before.attempted} answers before, ${after.named} of ${after.attempted} after.`}
+          {days < 14 && after.named === before.named && ' No visibility change yet. Engines take 2 to 6 weeks to reflect a page change; we check every Monday.'}
+        </p>
+      ) : (
+        // No baseline counts were stored for this fix, so there is nothing
+        // honest to compare. Score is NOT the fallback: 4.4 states the move in
+        // counts, never in score.
+        <p className="mt-1 text-sm text-muted-foreground">
+          No before-and-after counts were recorded for this one.
         </p>
       )}
     </li>
@@ -419,7 +459,7 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
   const top = openFixes[0]
   const nextTwo = openFixes.slice(1, 3)
   const doneRows = [...saved.fixes].sort((a, c) => +new Date(c.marked_at) - +new Date(a.marked_at))
-  const titleFor = (key: string) => allFixes.find((f) => f.Key === key)?.Title ?? key
+  const titleFor = (key: string) => allFixes.find((f) => f.Key === key)?.Title ?? humanKey(key)
 
   const rank = (i: number) => (
     <span className="w-4 flex-none text-right font-mono tabular-nums text-faint">{i + 1}</span>
