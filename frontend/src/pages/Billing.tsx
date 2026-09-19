@@ -44,7 +44,7 @@ export default function BillingPage() {
       <Card sx={{ p: 3 }}>
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
           <Typography variant="h4" component="h2">Your plan</Typography>
-          <Tag tone={planTone[u.plan_status] ?? 'grey'}>{planLabel[u.plan_status] ?? u.plan_status}</Tag>
+          <Tag tone={planTone[u.plan_status] ?? 'neutral'}>{planLabel[u.plan_status] ?? u.plan_status}</Tag>
         </Stack>
         <Typography color="text.secondary" sx={{ mt: 1 }}>
           {u.plan_status === 'active' && u.period_end && (u.cancel_at_period_end

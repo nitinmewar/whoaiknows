@@ -149,7 +149,7 @@ export default function AdminPage() {
                   <TableCell sx={tabular}>{u.domain || '—'}{u.country && <Typography component="span" variant="caption" color="text.secondary"> {u.country}{u.language && `/${u.language}`}</Typography>}</TableCell>
                   <TableCell align="right" sx={tabular}>{u.domain ? `${u.queries} + ${u.competitors}` : ''}</TableCell>
                   <TableCell align="right" sx={tabular}>{u.runs}</TableCell>
-                  <TableCell sx={tabular}>{u.last_run_at ? <>{ago(u.last_run_at)} ago <Tag tone={statusTone[u.last_run_status] ?? 'grey'}>{u.last_run_status}</Tag></> : ''}</TableCell>
+                  <TableCell sx={tabular}>{u.last_run_at ? <>{ago(u.last_run_at)} ago <Tag tone={statusTone[u.last_run_status] ?? 'neutral'}>{u.last_run_status}</Tag></> : ''}</TableCell>
                   <TableCell align="right" sx={tabular}>{u.last_score ?? ''}</TableCell>
                   <TableCell align="right" sx={tabular}>{usd(u.spend)}</TableCell>
                   <TableCell align="right" sx={{ ...tabular, color: 'text.secondary' }}>{usd(u.spend_all)}</TableCell>
@@ -174,7 +174,7 @@ export default function AdminPage() {
                   <TableCell sx={{ ...tabular, color: 'text.disabled' }}>{r.id}</TableCell>
                   <TableCell>{r.domain}</TableCell>
                   <TableCell sx={tabular}>{when(r.created_at)}</TableCell>
-                  <TableCell><Tag tone={statusTone[r.status] ?? 'grey'}>{r.status}</Tag></TableCell>
+                  <TableCell><Tag tone={statusTone[r.status] ?? 'neutral'}>{r.status}</Tag></TableCell>
                   <TableCell align="right" sx={tabular}>{r.score ?? ''}</TableCell>
                   <TableCell align="right" sx={tabular}>{usd(r.cost_usd)}</TableCell>
                   <TableCell sx={{ whiteSpace: 'normal', color: 'text.secondary', maxWidth: 360, fontFamily: r.error ? 'ui-monospace, monospace' : undefined, fontSize: 12 }}>{r.error}</TableCell>

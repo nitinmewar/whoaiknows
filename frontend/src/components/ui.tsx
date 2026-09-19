@@ -96,7 +96,11 @@ export function Eyebrow({ children }: { children: ReactNode }) {
 // a source type and a fix category no longer get a hue each.
 export function Tag({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
   const t = useTokens()
-  const [bg, fg] = t.tag[tone]
+  // A tone that is not one of the five would destructure `undefined` and take
+  // the page down, and a `?? 'grey'` fallback is invisible to the typechecker
+  // (TS discards the right operand when the left is non-nullable), so three of
+  // them survived the palette change. The component refuses to crash instead.
+  const [bg, fg] = t.tag[tone] ?? t.tag.neutral
   return (
     <Box component="span" sx={{
       display: 'inline-flex', alignItems: 'center', height: 22, px: 1, borderRadius: '2px',

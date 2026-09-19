@@ -284,7 +284,9 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
             {weekly ? 'Latest run' : 'First rating'} · {when(ranAt)}
           </FilterChip>
           <FilterChip icon={
-            <Stack direction="row" sx={{ '& > *': { mr: '-3px' } }}>
+            // The last mark keeps its own edge: a negative margin on every
+            // child reports as 3px of overflow on the chip forever.
+            <Stack direction="row" sx={{ '& > *:not(:last-of-type)': { mr: '-3px' } }}>
               {engines.map((e) => <EngineLogo key={e.Engine} engine={e.Engine} size={15} />)}
             </Stack>
           }>
