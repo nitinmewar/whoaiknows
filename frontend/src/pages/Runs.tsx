@@ -9,8 +9,8 @@ import type { Tone } from '../theme'
 
 const statusTone: Record<Run['status'], Tone> = { pending: 'blue', done: 'green', failed: 'red' }
 const statusLabel: Record<Run['status'], string> = { pending: 'Running', done: 'Done', failed: 'Failed' }
-const kindTone: Record<Run['kind'], Tone> = { free: 'grey', weekly: 'violet', manual: 'blue' }
-const kindLabel: Record<Run['kind'], string> = { free: 'Free rating', weekly: 'Scheduled', manual: 'Started by you' }
+const kindTone: Record<Run['kind'], Tone> = { free: 'grey', first: 'violet', weekly: 'violet', manual: 'blue' }
+const kindLabel: Record<Run['kind'], string> = { free: 'Free rating', first: 'First run', weekly: 'Scheduled', manual: 'Started by you' }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 

@@ -61,6 +61,20 @@ func (s *Server) portal(w http.ResponseWriter, r *http.Request, u db.User) {
 	writeJSON(w, http.StatusOK, map[string]string{"url": url})
 }
 
+// startFirstRun begins tracking the moment a plan turns active, so a
+// customer who pays on a Wednesday is not told to wait for Monday. Best
+// effort: an account with no site yet gets its first run on Monday as
+// before, and a run already made today is not made twice.
+func (s *Server) startFirstRun(ctx context.Context, userID int64) {
+	site, err := s.DB.SiteByUser(ctx, userID)
+	if err != nil {
+		return
+	}
+	if _, err := s.DB.CreateRun(ctx, site.ID, "first"); err != nil && !errors.Is(err, db.ErrRanToday) && !errors.Is(err, db.ErrDuplicate) {
+		log.Printf("first run for site %d: %v", site.ID, err)
+	}
+}
+
 // billingWebhook is the only writer of plan state. The signature is its
 // authentication, the webhook-id header its idempotency key: an id seen
 // before is acknowledged and ignored, whatever it says, so a redelivery or a
@@ -110,7 +124,16 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			t := sub.PeriodEnd
 			periodEnd = &t
 		}
+		// The status before the event decides whether this is a beginning: a
+		// renewal arrives as an active event too, and must not start a run.
+		wasActive := false
+		if before, err := s.DB.UserByID(ctx, userID); err == nil {
+			wasActive = before.PlanStatus == "active"
+		}
 		applied, err = s.DB.ApplySubscription(ctx, eventID, ev.Type, userID, sub.CustomerID, sub.ID, status, periodEnd, sub.CancelAtPeriodEnd)
+		if err == nil && applied && status == "active" && !wasActive {
+			s.startFirstRun(ctx, userID)
+		}
 	default:
 		_, err = s.DB.RecordBillingEvent(ctx, eventID, ev.Type)
 	}

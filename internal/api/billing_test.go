@@ -188,3 +188,52 @@ func TestWebhookAppliesSubscriptionStateOnce(t *testing.T) {
 		t.Fatalf("csrf still guards the rest: %d", st)
 	}
 }
+
+// A customer who pays on a Wednesday must not wait for Monday: the first
+// tracked run starts the moment the plan turns active. A renewal or any
+// later active event starts nothing, and an account with no site has
+// nothing to run.
+func TestActivationStartsTheFirstRun(t *testing.T) {
+	s, srv := testServer(t)
+	s.Billing = billing.New("polar_oat_test", whsec, "prod_1", "")
+	c := newClient(t, srv)
+	ctx := context.Background()
+	u, _ := s.DB.CreateUser(ctx, "a@b.co", "")
+	site, err := s.DB.CreateSite(ctx, u.ID, "acme.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare, _ := s.DB.CreateUser(ctx, "nosite@b.co", "")
+
+	sub := func(uid int64, subID string) []byte {
+		return []byte(fmt.Sprintf(`{"type":"subscription.active","data":{"id":%q,"status":"active","customer_id":"cus_%d","customer":{"id":"cus_%d","external_id":"%d"},"product_id":"prod_1"}}`, subID, uid, uid, uid))
+	}
+	sign := func(id string, body []byte) string { return billing.Sign(whsec, id, time.Now(), body) }
+	runs := func(siteID int64) (n int, kind string) {
+		s.DB.QueryRow(ctx, `SELECT count(*), coalesce(min(kind), '') FROM runs WHERE site_id = $1`, siteID).Scan(&n, &kind)
+		return
+	}
+
+	body := sub(u.ID, "sub_1")
+	if st, _ := c.webhook("evt_a", body, sign("evt_a", body)); st != 200 {
+		t.Fatalf("activate: %d", st)
+	}
+	if n, kind := runs(site.ID); n != 1 || kind != "first" {
+		t.Fatalf("activation must start one first run: %d %q", n, kind)
+	}
+	// A later active event (a renewal) is not a new beginning.
+	if st, _ := c.webhook("evt_b", body, sign("evt_b", body)); st != 200 {
+		t.Fatalf("renewal: %d", st)
+	}
+	if n, _ := runs(site.ID); n != 1 {
+		t.Fatalf("a renewal must not start a run: %d", n)
+	}
+
+	body = sub(bare.ID, "sub_2")
+	c.webhook("evt_c", body, sign("evt_c", body))
+	var total int
+	s.DB.QueryRow(ctx, `SELECT count(*) FROM runs`).Scan(&total)
+	if total != 1 {
+		t.Fatalf("an account without a site has nothing to run: %d runs", total)
+	}
+}

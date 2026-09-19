@@ -52,7 +52,7 @@ export default function BillingPage() {
             : `Renews on ${when(u.period_end)}.`)}
           {u.plan_status === 'past_due' && 'Your last payment did not go through. Update your card to keep the weekly runs going.'}
           {u.plan_status === 'canceled' && 'Your plan has ended. Your reports stay; the weekly runs are paused until you start again.'}
-          {u.plan_status === 'none' && 'Start the plan and the first run goes out on Monday, then one every week.'}
+          {u.plan_status === 'none' && 'Start the plan and the first run begins right away, then one every Monday, plus up to three a week you start yourself, one a day.'}
         </Typography>
         {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
         <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>

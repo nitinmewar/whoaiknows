@@ -227,7 +227,8 @@ export const getCompetitors = () => call<{ competitors: string[] }>('/api/site/c
 // Every run the site has had, newest first. The free rating it was claimed
 // from is one of them and carries its public slug.
 // free: the public rating. weekly: the Monday scheduler. manual: started from the dashboard.
-export type RunKind = 'free' | 'weekly' | 'manual'
+// first is the run that starts the moment a plan turns active.
+export type RunKind = 'free' | 'first' | 'weekly' | 'manual'
 
 export type Run = {
   id: number

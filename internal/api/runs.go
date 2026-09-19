@@ -18,7 +18,7 @@ const runsPerWeek = 3
 
 type runView struct {
 	ID         int64      `json:"id"`
-	Kind       string     `json:"kind"` // free|weekly|manual
+	Kind       string     `json:"kind"` // free|first|weekly|manual
 	Slug       string     `json:"slug,omitempty"`
 	Status     string     `json:"status"`
 	CreatedAt  time.Time  `json:"created_at"`
