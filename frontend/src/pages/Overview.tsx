@@ -328,10 +328,12 @@ function LoseRow({ loss, diag }: { loss: Loss; diag?: Diagnosis }) {
 // 4.4: one row per fix marked done, newest first. Before and after are stated
 // in COUNTS, never in score — a score move on four questions is noise, and
 // the customer is owed the thing they can check.
+const daysSince = (iso: string) => Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)
+
 function DoneRow({ done, title }: { done: FixDone; title: string }) {
   const base = done.baseline
   const now = done.now
-  const days = Math.floor((Date.now() - new Date(done.marked_at).getTime()) / 86400000)
+  const days = daysSince(done.marked_at)
   return (
     <li className="min-w-0 border-t border-rule px-4 py-3 first:border-t-0">
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">

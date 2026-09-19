@@ -283,4 +283,3 @@ export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, ran
   )
 }
 
-export { fixTarget, verifyLine }
