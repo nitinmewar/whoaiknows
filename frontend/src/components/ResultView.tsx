@@ -102,11 +102,23 @@ export function EngineStrip({ r }: { r: Rating }) {
   )
 }
 
+// The ONE way a gain is rendered. Two hand-rolled copies of this shape used
+// to exist — one in Overview's "what do I change" row, one in the Fixes
+// bucket header — which is why the ink rule reached only some of them and a
+// fixed 56px column reached none.
+//
+// `pts` never leaves its number: the pair is one unbreakable token, and the
+// box reserves `8ch` of the mono face so "+8", "+11" and "+100" all occupy
+// the same column and the rows keep a shared baseline. `ch` is exact here
+// because `tabular` sets the monospace face, where every glyph is one advance.
+//
+// Ink, always. `+11 pts` is a measurement, not good news — green made it the
+// third unrelated hue on a page whose system has one accent.
 export function Gain({ points, size = 'md' }: { points: number; size?: 'sm' | 'md' }) {
   return (
     <Box component="span" sx={{
-      fontWeight: 500, fontSize: size === 'sm' ? 12 : 13, whiteSpace: 'nowrap',
-      color: points >= 8 ? 'success.main' : 'text.primary', ...tabular,
+      display: 'inline-block', minWidth: '8ch', whiteSpace: 'nowrap',
+      fontWeight: 500, fontSize: size === 'sm' ? 12 : 13, ...tabular,
     }}>
       +{points || 0} pts
     </Box>

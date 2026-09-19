@@ -413,9 +413,9 @@ export function FixesPage() {
               <Stack key={b} sx={{ gap: 2 }}>
                 {list.length ? (
                   <Group title={bucketLabel[b]} action={
-                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', pt: 0.5, ...tabular }}>
-                      +{list.reduce((a, f) => a + (f.EstGain || 0), 0)} pts
-                    </Typography>
+                    <Box sx={{ pt: 0.5, color: 'text.secondary' }}>
+                      <Gain points={list.reduce((a, f) => a + (f.EstGain || 0), 0)} />
+                    </Box>
                   }>
                     {list.map(card)}
                   </Group>

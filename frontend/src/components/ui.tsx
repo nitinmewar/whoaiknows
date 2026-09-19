@@ -417,7 +417,9 @@ export function Figure({ label, value, unit, note, size = 56, tone }: {
   return (
     <Box sx={{ minWidth: 0 }}>
       <Typography variant="overline" component="p" color="text.secondary">{label}</Typography>
-      <Stack direction="row" sx={{ alignItems: 'baseline', gap: 0.75, mt: 0.5 }}>
+      {/* the figure and its unit never break apart, and the unit never breaks
+          inside itself ("of 18" is one token, not "of" over "18") */}
+      <Stack direction="row" sx={{ alignItems: 'baseline', gap: 0.75, mt: 0.5, whiteSpace: 'nowrap' }}>
         <Box component="span" sx={{
           fontSize: size, fontWeight: 400, letterSpacing: '-0.035em', lineHeight: 1,
           color: tone ?? 'text.primary', ...tabular,

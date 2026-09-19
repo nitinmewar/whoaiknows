@@ -13,7 +13,7 @@ import {
 } from '../components/ui'
 import { ApiError, band, bucketLabel, buckets, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
 import { rankColor, series, useTokens } from '../theme'
-import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
+import { Gain, ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
 
 // What a bucket holds, counted from the fix list. Earn is counted from the
@@ -487,7 +487,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           >
             {fixes.length ? fixes.map((f) => (
               <Stack key={f.ID} direction="row" sx={{ alignItems: 'baseline', gap: 2.5, px: 2, py: 1.75 }}>
-                <Typography variant="body2" sx={{ width: 56, flex: 'none', textAlign: 'right', ...tabular }}>+{f.EstGain || 0} pts</Typography>
+                <Box sx={{ flex: 'none', textAlign: 'right' }}><Gain points={f.EstGain} /></Box>
                 <Box sx={{ minWidth: 0, flex: 1 }}>
                   <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
                     <Typography sx={{ fontWeight: 500, lineHeight: 1.35 }}>{f.Title}</Typography>
