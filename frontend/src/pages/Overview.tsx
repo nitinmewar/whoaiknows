@@ -274,6 +274,15 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
     .filter(({ line }) => line)
 
   const named = r.Results.filter((x) => !x.Missing && x.Named).length
+  // The fallback headline sits directly above a stat row whose first cell is
+  // "Named in 12 of 18", so it must not be "Named in 12 of 18 answers" — that
+  // is the same fact twice, adjacent, which is the whole of the finding. The
+  // row counts ANSWERS; this counts ENGINES, which is a different axis and
+  // the one thing the row does not carry.
+  const naming = engines.filter((e) => e.Mentioned > 0).length
+  const fallbackHeadline = naming
+    ? `${naming} of ${engines.length} ${naming === 1 ? 'engine names' : 'engines name'} ${r.Domain} at least once.`
+    : `No engine named ${r.Domain} in this run.`
 
   return (
     <Stack sx={{ gap: 2.5 }}>
@@ -317,7 +326,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
         </Box>
         <Box sx={{ minWidth: 0 }}>
           <Typography component="h1" sx={{ fontSize: { xs: 17, md: 20 }, lineHeight: 1.4, maxWidth: '46ch' }}>
-            {r.Headline || `Named in ${r.Overall.Mentioned} of ${r.Overall.Attempted} answers across ${engines.length} engines.`}
+            {r.Headline || fallbackHeadline}
           </Typography>
           <Box sx={{
             display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, minmax(0, 1fr))' },
