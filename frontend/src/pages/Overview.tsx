@@ -13,6 +13,7 @@ import {
 } from '../components/ui'
 import { ApiError, band, buckets, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
 import { seriesColor, useTokens, type Tone } from '../theme'
+import { citedQueries, losses, wins } from '../overview'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
 
@@ -263,6 +264,14 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
   // the three cards it showed before.
   const allFixes = r.Fixes ?? []
   const fixes = allFixes.slice(0, allFixes.some((f) => f.Bucket) ? 1 : 3)
+  const top = allFixes[0]
+
+  // Where you win, where you lose, and which questions read your site
+  // (spec/23 §3.4, §3.5), from this run's results.
+  const won = wins(r.Results)
+  const lost = losses(r.Results)
+  const cited = citedQueries(r.Results)
+  const namedTotal = r.Results.filter((x) => !x.Missing && (x.Named ?? x.Mentioned)).length
   const others = buckets
     .filter((b) => b !== allFixes[0]?.Bucket)
     .map((b) => ({
@@ -306,8 +315,98 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
         {r.Headline || `Named in ${r.Overall.Mentioned} of ${r.Overall.Attempted} answers across ${engines.length} engines.`}
       </VerdictLine>
       <Counts r={r} />
+      {top && (
+        <Typography variant="body2" sx={{ mt: -0.5 }}>
+          <Box component="span" sx={{ fontWeight: 600 }}>Do first:</Box>{' '}
+          <Box component={RouterLink} to={`${full}#fixes`} sx={{ color: 'inherit' }}>{top.Title}</Box>
+          {top.EstGain > 0 && <Box component="span" sx={{ color: 'success.main', fontWeight: 600, ml: 0.75, ...tabular }}>+{top.EstGain} pts</Box>}
+        </Typography>
+      )}
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 1.5 }}>
+        <Card sx={{ gridColumn: { lg: 'span 5' } }}>
+          <CardHead title="Share of voice" sub="Answers that name each brand, across every engine" action={<IconButtonSquare label="Open in the full report" href={`${full}#competitors`}><OpenIcon /></IconButtonSquare>} />
+          {sov.length ? (
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ width: 28 }}>#</TableCell>
+                  <TableCell sx={{ width: '100%' }}>Brand</TableCell>
+                  <TableCell align="right">Answers</TableCell>
+                  <TableCell align="right">Share</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {sov.slice(0, 6).map((row, i) => (
+                  <TableRow key={row.Brand} sx={row.Own ? { bgcolor: t.sunken } : undefined}>
+                    <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
+                    <TableCell sx={{ fontWeight: row.Own ? 600 : 400, maxWidth: 0 }}>
+                      <BrandRow name={row.Brand} index={row.Own ? 0 : i + 1} suffix={row.Own ? <Tag tone="green">you</Tag> : undefined} />
+                    </TableCell>
+                    <TableCell align="right">
+                      <MetricCell kind="dot" color={seriesColor(t.dark, row.Own ? 0 : i + 1)} value={row.Total} />
+                    </TableCell>
+                    <TableCell align="right" sx={tabular}>{Math.round((100 * row.Total) / sovTotal)}%</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <Typography color="text.secondary">No brands were named in these answers.</Typography>
+          )}
+        </Card>
+
+        <Card sx={{ gridColumn: { lg: 'span 7' } }}>
+          <CardHead title="Where you win, where you lose" sub="Your questions, ranked. Ten each at most" action={<IconButtonSquare label="Every question, in the full report" href={`${full}#lose`}><OpenIcon /></IconButtonSquare>} />
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
+            <Stack sx={{ gap: 0.75, minWidth: 0 }}>
+              <Typography variant="overline" color="success.main">Win</Typography>
+              {won.length ? won.map((w) => (
+                <Stack key={w.query} direction="row" sx={{ gap: 1, alignItems: 'baseline', justifyContent: 'space-between' }}>
+                  <Typography variant="body2" sx={{ minWidth: 0 }}>{w.query}</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ flex: 'none', ...tabular }}>
+                    {w.named} of {w.attempted}{w.position > 0 && ` · #${w.position}`}
+                  </Typography>
+                </Stack>
+              )) : <Typography variant="body2" color="text.secondary">Named on none. Start with the fixes below.</Typography>}
+            </Stack>
+            <Stack sx={{ gap: 0.75, minWidth: 0 }}>
+              <Typography variant="overline" color="error.main">Lose</Typography>
+              {lost.length ? lost.map((l) => (
+                <Stack key={l.query} sx={{ minWidth: 0 }}>
+                  <Typography variant="body2">{l.query}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {l.rivals.length ? `${l.rivals.slice(0, 2).join(', ')}${l.rivals.length > 2 ? ` and ${l.rivals.length - 2} more` : ''} took it` : 'Nobody was named here'}
+                  </Typography>
+                </Stack>
+              )) : <Typography variant="body2" color="text.secondary">Named on every question.</Typography>}
+            </Stack>
+          </Box>
+        </Card>
+
+        <Card sx={{ gridColumn: { lg: 'span 5' } }}>
+          <CardHead title="Questions that cite you" sub="Answers where an engine read your site and said so" />
+          {cited.length ? (
+            <Stack sx={{ gap: 1 }}>
+              {cited.map((c) => (
+                <Stack key={c.query} sx={{ minWidth: 0 }}>
+                  <Stack direction="row" sx={{ gap: 1, alignItems: 'baseline', justifyContent: 'space-between' }}>
+                    <Typography variant="body2" sx={{ minWidth: 0 }}>{c.query}</Typography>
+                    <Stack direction="row" sx={{ flex: 'none', '& > *': { mr: '-3px' } }}>
+                      {c.engines.map((e) => <EngineLogo key={e} engine={e} size={15} />)}
+                    </Stack>
+                  </Stack>
+                  {c.url && <Typography variant="caption" color="text.secondary" noWrap>{c.url.replace(/^https?:\/\//, '')}</Typography>}
+                </Stack>
+              ))}
+            </Stack>
+          ) : (
+            <Typography color="text.secondary">
+              Engines named you {namedTotal} {namedTotal === 1 ? 'time' : 'times'} and read your site 0 times.
+            </Typography>
+          )}
+        </Card>
+
         <Card sx={{ gridColumn: { lg: 'span 7' }, p: 2.5 }}>
           {hasTrend ? (() => {
             const { lines, labels } = trendLines(trend)
@@ -348,38 +447,6 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
             A trend line appears once there is a second run to compare against.
           </Typography>
           </>)}
-        </Card>
-
-        <Card sx={{ gridColumn: { lg: 'span 5' } }}>
-          <CardHead title="Share of voice" sub="Answers that name each brand, across every engine" action={<IconButtonSquare label="Open in the full report" href={`${full}#competitors`}><OpenIcon /></IconButtonSquare>} />
-          {sov.length ? (
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={{ width: 28 }}>#</TableCell>
-                  <TableCell sx={{ width: '100%' }}>Brand</TableCell>
-                  <TableCell align="right">Answers</TableCell>
-                  <TableCell align="right">Share</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {sov.slice(0, 6).map((row, i) => (
-                  <TableRow key={row.Brand} sx={row.Own ? { bgcolor: t.sunken } : undefined}>
-                    <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                    <TableCell sx={{ fontWeight: row.Own ? 600 : 400, maxWidth: 0 }}>
-                      <BrandRow name={row.Brand} index={row.Own ? 0 : i + 1} suffix={row.Own ? <Tag tone="green">you</Tag> : undefined} />
-                    </TableCell>
-                    <TableCell align="right">
-                      <MetricCell kind="dot" color={seriesColor(t.dark, row.Own ? 0 : i + 1)} value={row.Total} />
-                    </TableCell>
-                    <TableCell align="right" sx={tabular}>{Math.round((100 * row.Total) / sovTotal)}%</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : (
-            <Typography color="text.secondary">No brands were named in these answers.</Typography>
-          )}
         </Card>
 
         <Card sx={{ gridColumn: { lg: 'span 7' } }}>

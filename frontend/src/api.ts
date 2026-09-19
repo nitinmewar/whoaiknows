@@ -20,6 +20,7 @@ export type Result = {
   Named?: boolean; Cited?: boolean; Searched?: boolean
   Recommended?: boolean // named first; missing before spec 21
   Sentiment: string; Accuracy: string; Brands: string[] | null; Claims?: Claim[] | null
+  OwnURLs?: string[] | null // our host's cited URLs, at most three; missing before spec 23
 }
 export type EngineScore = { Engine: string } & Breakdown
 export type Answer = { engine: string; query: string; text: string; cited_urls: string[] | null; ran_at: string; cost_usd: number; err?: string }
