@@ -193,7 +193,8 @@ export const createRating = (domain: string, email: string) =>
 
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.
-  site: { id: number; domain: string; slug: string; country: string; language: string } | null
+  // changeable: no tracked run yet, so the domain can still be replaced.
+  site: { id: number; domain: string; slug: string; country: string; language: string; changeable?: boolean } | null
   // A free rating for this address no account has claimed: finished, or still
   // running so the app can show it live.
   claimable: { slug: string; domain: string; status: 'pending' | 'done' } | null
@@ -264,6 +265,8 @@ export const billingPortal = () => post<{ url: string }>('/api/billing/portal')
 export const setCompetitors = (competitors: string[]) => put<{ competitors: string[] }>('/api/site/competitors', { competitors })
 export const createSite = (body: { slug: string } | { domain: string }) =>
   post<{ site: Me['site'] }>('/api/site', body)
+// Allowed until the first tracked run; 409 after.
+export const deleteSite = () => call<void>('/api/site', { method: 'DELETE' })
 export const signup = (email: string, password: string) => post('/api/auth/signup', { email, password })
 export const login = (email: string, password: string) => post('/api/auth/login', { email, password })
 export const magic = (email: string, next: string) => post('/api/auth/magic', { email, next })

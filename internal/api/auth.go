@@ -268,7 +268,13 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, u db.User) {
 	}
 	out := map[string]any{"user": view, "site": nil, "claimable": nil}
 	if site, err := s.DB.SiteByUser(ctx, u.ID); err == nil {
-		out["site"] = siteView(site)
+		view := siteView(site)
+		if has, err := s.DB.HasRuns(ctx, site.ID); err == nil {
+			view["changeable"] = !has
+		} else {
+			log.Printf("me runs: %v", err)
+		}
+		out["site"] = view
 	} else if !errors.Is(err, db.ErrNotFound) {
 		log.Printf("me site: %v", err)
 	} else if row, err := s.DB.ClaimableRating(ctx, u.Email); err == nil {

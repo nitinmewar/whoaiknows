@@ -32,7 +32,7 @@ const when = (iso?: string) =>
 // Claiming attaches the free rating to the account and seeds queries and
 // competitors from it. The server checks the email matches; the button only
 // appears when it already told us the rating is on offer.
-function ClaimCard({ slug, domain, onClaimed }: { slug: string; domain: string; onClaimed: () => Promise<void> }) {
+function ClaimCard({ slug, domain, onClaimed, onOther }: { slug: string; domain: string; onClaimed: () => Promise<void>; onOther: () => void }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   async function claim() {
@@ -57,6 +57,7 @@ function ClaimCard({ slug, domain, onClaimed }: { slug: string; domain: string; 
       <Stack direction="row" sx={{ gap: 1, mt: 2.5 }}>
         <Button variant="contained" onClick={claim} disabled={busy}>{busy ? 'Attaching' : `Use ${domain}`}</Button>
         <Button component={RouterLink} to={`/r/${slug}`} variant="outlined">See the public page</Button>
+        <Button variant="text" onClick={onOther}>Rate a different site</Button>
       </Stack>
     </Card>
   )
@@ -166,11 +167,13 @@ export default function Overview() {
   const { me, reload } = useApp()
   const { row, full, missing, err } = useSiteRating()
   const [live, setLive] = useState<string | null>(null)
+  // The waiting rating may be for the wrong domain; "other" skips the claim.
+  const [other, setOther] = useState(false)
 
   if (!me.site) {
     if (live) return <LiveRating slug={live} onReset={() => setLive(null)} />
     if (me.claimable?.status === 'pending') return <LiveRating slug={me.claimable.slug} onReset={reload} />
-    if (me.claimable) return <ClaimCard slug={me.claimable.slug} domain={me.claimable.domain} onClaimed={reload} />
+    if (me.claimable && !other) return <ClaimCard slug={me.claimable.slug} domain={me.claimable.domain} onClaimed={reload} onOther={() => setOther(true)} />
     return <StartCard email={me.user.email} onStarted={setLive} />
   }
   if (missing) {

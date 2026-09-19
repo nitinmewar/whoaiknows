@@ -428,3 +428,20 @@ func (d *DB) FixesDone(ctx context.Context, siteID int64) ([]FixDone, error) {
 	}
 	return out, rows.Err()
 }
+
+// HasRuns says whether any tracked run, pending or done, exists for the site.
+func (d *DB) HasRuns(ctx context.Context, siteID int64) (bool, error) {
+	var has bool
+	err := d.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE site_id = $1)`, siteID).Scan(&has)
+	return has, err
+}
+
+// DeleteSite removes the account's site, with its queries and competitors,
+// unless a tracked run exists; the guard is in the SQL so a run started in
+// the same instant cannot be orphaned. The free rating it was claimed from
+// stays, and becomes claimable again.
+func (d *DB) DeleteSite(ctx context.Context, userID int64) (bool, error) {
+	tag, err := d.Exec(ctx, `DELETE FROM sites s WHERE s.user_id = $1
+		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.site_id = s.id)`, userID)
+	return tag.RowsAffected() == 1, err
+}

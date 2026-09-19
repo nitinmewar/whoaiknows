@@ -217,3 +217,50 @@ func TestMarketIsValidatedAndVisibleOnTheAccount(t *testing.T) {
 		t.Fatalf("anonymous: %d", st)
 	}
 }
+
+// A wrong domain is the commonest first-day mistake, so a site can be
+// replaced until its first tracked run exists. The free rating is not lost:
+// it is on offer again beside a fresh start. Once a run exists the history is
+// worth keeping and the change goes through us.
+func TestSiteCanBeReplacedUntilItsFirstRun(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ctx := context.Background()
+	slug := finishedRating(t, s, "wrong.com", "owner@b.co")
+	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	c.post("/api/site", map[string]string{"slug": slug}, true)
+
+	_, out := c.get("/api/me")
+	if out["site"].(map[string]any)["changeable"] != true {
+		t.Fatalf("a site with no run must be changeable: %v", out["site"])
+	}
+	if st, out := c.del("/api/site", true); st != 204 {
+		t.Fatalf("delete: %d %v", st, out)
+	}
+	_, out = c.get("/api/me")
+	if out["site"] != nil {
+		t.Fatalf("site survived: %v", out["site"])
+	}
+	if cl, _ := out["claimable"].(map[string]any); cl == nil || cl["slug"] != slug {
+		t.Fatalf("the rating must be on offer again: %v", out)
+	}
+	st, out := c.post("/api/site", map[string]string{"domain": "right.com"}, true)
+	if st != 201 || out["site"].(map[string]any)["domain"] != "right.com" {
+		t.Fatalf("new site: %d %v", st, out)
+	}
+
+	if _, err := s.DB.CreateRun(ctx, siteOf(t, s, "owner@b.co").ID, "weekly"); err != nil {
+		t.Fatal(err)
+	}
+	_, out = c.get("/api/me")
+	if out["site"].(map[string]any)["changeable"] != false {
+		t.Fatalf("a site with a run must not be changeable: %v", out["site"])
+	}
+	if st, out := c.del("/api/site", true); st != 409 {
+		t.Fatalf("delete after a run: %d %v", st, out)
+	}
+	if siteOf(t, s, "owner@b.co").Domain != "right.com" {
+		t.Fatal("the site was deleted despite its run")
+	}
+}

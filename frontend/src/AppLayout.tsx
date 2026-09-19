@@ -12,7 +12,7 @@ import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import CreditCardRoundedIcon from '@mui/icons-material/CreditCardRounded'
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined'
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
-import { ApiError, fullHref, getLatest, me as fetchMe, type Latest, type Me } from './api'
+import { ApiError, deleteSite, fullHref, getLatest, me as fetchMe, type Latest, type Me } from './api'
 import { BrandMark, Tag } from './components/ui'
 import { useThemeMode, useTokens } from './theme'
 
@@ -91,6 +91,30 @@ const itemSx = {
   '& svg': { fontSize: 16 },
 }
 
+// A wrong domain is the commonest first-day mistake. Until the first tracked
+// run the site can be replaced; after that the server refuses (409) and the
+// button is not offered.
+function ChangeSite({ domain }: { domain: string }) {
+  const { reload } = useApp()
+  const [busy, setBusy] = useState(false)
+  async function change() {
+    if (!window.confirm(`Stop tracking ${domain}? Its queries and competitors go with it, and you pick a new site next.`)) return
+    setBusy(true)
+    try {
+      await deleteSite()
+      await reload()
+    } catch (x) {
+      window.alert(x instanceof ApiError ? x.message : 'Could not change the site.')
+      setBusy(false)
+    }
+  }
+  return (
+    <Button size="small" variant="text" onClick={change} disabled={busy} sx={{ display: { xs: 'none', md: 'inline-flex' }, ml: 'auto', minWidth: 0, px: 0.75, flex: 'none' }}>
+      Change
+    </Button>
+  )
+}
+
 function Sidebar({ me }: { me: Me }) {
   const t = useTokens()
   const { dark, toggle } = useThemeMode()
@@ -115,6 +139,7 @@ function Sidebar({ me }: { me: Me }) {
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1, px: 1, py: 0.75, mb: { xs: 0, md: 1.5 }, mr: { xs: 1.5, md: 0 }, minWidth: 0 }}>
           <BrandMark name={me.site.domain} index={0} />
           <Typography noWrap sx={{ fontWeight: 600, display: { xs: 'none', md: 'block' } }}>{me.site.domain}</Typography>
+          {me.site.changeable && <ChangeSite domain={me.site.domain} />}
         </Stack>
       )}
       {nav.map((g) => (

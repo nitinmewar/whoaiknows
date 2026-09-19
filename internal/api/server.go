@@ -71,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/password", s.authed(s.setPassword))
 	mux.HandleFunc("GET /api/me", s.authed(s.me))
 	mux.HandleFunc("POST /api/site", s.authed(s.createSite))
+	mux.HandleFunc("DELETE /api/site", s.authed(s.deleteSite))
 	mux.HandleFunc("GET /api/site/queries", s.authed(s.getQueries))
 	mux.HandleFunc("PUT /api/site/queries", s.authed(s.putQueries))
 	mux.HandleFunc("GET /api/site/competitors", s.authed(s.getCompetitors))

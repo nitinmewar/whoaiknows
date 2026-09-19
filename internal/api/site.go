@@ -139,3 +139,25 @@ func (s *Server) setMarket(w http.ResponseWriter, r *http.Request, u db.User) {
 	site.Country, site.Language = req.Country, req.Language
 	writeJSON(w, http.StatusOK, map[string]any{"site": siteView(site)})
 }
+
+// deleteSite lets a customer replace a wrong domain before anything has been
+// spent on it. Once a tracked run exists the history is worth keeping and the
+// change goes through us.
+func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request, u db.User) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if _, ok := s.siteFor(ctx, w, u); !ok {
+		return
+	}
+	deleted, err := s.DB.DeleteSite(ctx, u.ID)
+	if err != nil {
+		log.Printf("delete site: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	if !deleted {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "This site has tracked runs. Email us to change the domain."})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
