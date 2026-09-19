@@ -49,11 +49,14 @@ export function SiteHeader({ session, onLanding = false, solid = false }: {
         </ul>
       </nav>
       {/* the shell's rule, kept: a signed-in customer is offered their dashboard,
-          anyone else the page's own action. Signed out, Log in is where the
-          design puts it — the footer's second list. */}
+          anyone else the way in. Signed out this used to scroll to the hero's
+          free-rating form; the author asked for it to open the account instead,
+          and kept the wording (their call — /signup's own headline is "Start a
+          plan", so the button and the screen it opens do not say the same thing).
+          The free rating is still reached by the hero form and the footer. */}
       {session
         ? <RouterLink className={cta} to="/app" data-nav-cta="">Dashboard</RouterLink>
-        : <Anchor onLanding={onLanding} to="rate" className={cta} data-nav-cta="">Rate my site</Anchor>}
+        : <RouterLink className={cta} to="/signup" data-nav-cta="">Rate my site</RouterLink>}
     </header>
   )
 }
