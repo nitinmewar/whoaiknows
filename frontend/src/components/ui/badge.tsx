@@ -11,7 +11,7 @@ import { Slot } from "radix-ui"
 // Shapes); shadcn ships `rounded-full`, which is the one shape this system
 // does not have. The tone changes the ink, never the meaning of the fill.
 const badgeVariants = cva(
-  "inline-flex h-[22px] w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-sm border border-transparent px-2 text-xs font-medium leading-none whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-3",
+  "inline-flex h-[22px] w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-sm border border-transparent px-2 text-xs font-medium leading-none whitespace-nowrap [&>svg]:pointer-events-none [&>svg]:size-3!",
   {
     variants: {
       tone: {

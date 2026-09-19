@@ -15,7 +15,7 @@ import { Slot } from "radix-ui"
 //     so it wins anyway — keeping shadcn's would have drawn two rings.
 //   · font-medium is the ceiling: General Sans ships 400 and 500 only.
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap outline-none transition-[background-color,border-color,transform] duration-150 ease-wk active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap outline-none transition-[background-color,border-color,transform] duration-150 ease-wk active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4!",
   {
     variants: {
       variant: {

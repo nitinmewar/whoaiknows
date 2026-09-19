@@ -143,7 +143,8 @@ function Cell({ children, label, to, onClick, active }: {
 }) {
   const cls = cn(
     'flex h-12 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 border-0 border-r border-solid border-rule text-xs last-of-type:border-r-0',
-    'hover:bg-sunken hover:text-ink [&_svg]:size-4',
+    // See IconButtonSquare in components/ui.tsx for why the `!` is here.
+    'hover:bg-sunken hover:text-ink [&_svg]:size-4!',
     active ? 'bg-sunken text-ink' : 'text-muted-foreground'
   )
   if (to) return <RouterLink to={to} aria-label={label} className={cls}>{children}</RouterLink>
@@ -185,7 +186,7 @@ function RailBands({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
                 onClick={onNavigate}
                 className={({ isActive }) => cn(
                   'flex min-h-9 items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm no-underline',
-                  'hover:bg-sunken hover:text-ink [&_svg]:size-[18px] [&_svg]:flex-none',
+                  'hover:bg-sunken hover:text-ink [&_svg]:size-[18px]! [&_svg]:flex-none',
                   isActive ? 'bg-sunken font-medium text-ink' : 'text-muted-foreground'
                 )}
               >

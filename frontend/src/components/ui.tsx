@@ -420,7 +420,15 @@ export function MetricTabs<T extends string>({ value, onChange, options, size = 
 export function IconButtonSquare({ children, onClick, label, href }: {
   children: ReactNode; onClick?: () => void; label: string; href?: string
 }) {
-  const cls = 'inline-grid size-7 flex-none cursor-pointer place-items-center rounded-md border border-rule bg-card text-muted-foreground hover:border-rule-strong hover:text-ink [&_svg]:size-[15px]'
+  // `!` is load-bearing, not decoration. MUI's `.MuiSvgIcon-root` sets
+  // `font-size: 1.5rem; width: 1em` and is UNLAYERED, and an unlayered rule
+  // outranks a layered one whatever its specificity — the very property that
+  // keeps Tailwind off the landing. So a plain `[&_svg]:size-*` utility loses,
+  // and on the real account an MUI icon rendered 24px inside this 28px button
+  // and spilled out of it. The old `sx` version won because emotion is also
+  // unlayered. An important declaration beats a normal one across layers,
+  // which is the only lever a utility has here.
+  const cls = 'inline-grid size-7 flex-none cursor-pointer place-items-center rounded-md border border-rule bg-card text-muted-foreground hover:border-rule-strong hover:text-ink [&_svg]:size-[15px]!'
   if (href) return <a href={href} aria-label={label} title={label} className={cls}>{children}</a>
   return <button type="button" onClick={onClick} aria-label={label} title={label} className={cls}>{children}</button>
 }
