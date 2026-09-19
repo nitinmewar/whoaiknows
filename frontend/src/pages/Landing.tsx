@@ -3,6 +3,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { ApiError, createRating } from '../api'
 import { op } from '../analytics'
 import { useSession } from '../session'
+import { SiteFooter, SiteHeader } from '../components/PublicChrome'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './fonts.css'
 import './landing.css'
@@ -445,28 +446,11 @@ export default function Landing() {
 
   const shown = host || 'yoursite.com'
 
-  const cta = `btn btn-line${solid ? ' is-solid' : ''}`
-
   return (
     <div className="wk-landing" ref={root}>
       <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false" dangerouslySetInnerHTML={{ __html: SPRITE }} />
 
-      <header className="site box">
-        <a className="wordmark" href="#top">Who AI Knows</a>
-        <nav aria-label="Main">
-          <ul>
-            <li><a href="#how">How a rating works</a></li>
-            <li><a href="#plan">What the plan adds</a></li>
-            <li><a href="#pricing">Pricing</a></li>
-          </ul>
-        </nav>
-        {/* the shell's rule, kept: a signed-in customer is offered their dashboard,
-            anyone else the page's own action. Signed out, Log in is where the
-            design puts it — the footer's second list. */}
-        {session
-          ? <RouterLink className={cta} to="/app" data-nav-cta="">Dashboard</RouterLink>
-          : <a className={cta} href="#rate" data-nav-cta="">Rate my site</a>}
-      </header>
+      <SiteHeader session={session} onLanding solid={solid} />
 
       <main>
 
@@ -773,27 +757,7 @@ export default function Landing() {
       </section>
       </main>
 
-      <footer className="foot box">
-        <div className="foot-grid">
-          <div className="foot-brand">
-            <a className="wordmark" href="#top">Who AI Knows</a>
-          </div>
-          <nav className="foot-links" aria-label="Footer">
-            <ul><li><a href="#how">How a rating works</a></li><li><a href="#plan">What the plan adds</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#questions">Questions</a></li></ul>
-            <ul><li><a href="#rate">Rate my site</a></li><li><RouterLink to="/login">Log in</RouterLink></li><li><RouterLink to="/signup">Start a plan</RouterLink></li></ul>
-            {/* mailto and the two handles are the design's, unchanged. /privacy and
-                /terms have no route yet — see the port note. */}
-            <ul><li><a href="mailto:hello@whoaiknows.com">hello@whoaiknows.com</a></li><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul>
-          </nav>
-        </div>
-        <div className="legal">
-          <p>© 2026 Who AI Knows</p>
-          <ul className="social">
-            <li><a href="https://x.com/whoaiknows" rel="noopener" aria-label="Who AI Knows on X"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14.234 10.162L22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299l-.929-1.329L3.076 1.56h3.182l5.965 8.532l.929 1.329l7.754 11.09h-3.182z" /></svg></a></li>
-            <li><a href="https://www.linkedin.com/company/whoaiknows" rel="noopener" aria-label="Who AI Knows on LinkedIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037c-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85c3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.06 2.06 0 0 1-2.063-2.065a2.064 2.064 0 1 1 2.063 2.065m1.782 13.019H3.555V9h3.564zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0z" /></svg></a></li>
-          </ul>
-        </div>
-      </footer>
+      <SiteFooter onLanding />
     </div>
   )
 }

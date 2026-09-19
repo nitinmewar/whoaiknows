@@ -14,7 +14,7 @@ import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined'
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
 import { ApiError, fullHref, getLatest, me as fetchMe, type Latest, type Me } from './api'
 import { BrandMark, Tag } from './components/ui'
-import { useThemeMode, useTokens } from './theme'
+import { boxSx, useThemeMode, useTokens } from './theme'
 
 type Ctx = { me: Me; reload: () => Promise<void> }
 const AppCtx = createContext<Ctx | null>(null)
@@ -179,7 +179,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
 
   if (failed) {
     return (
-      <Container maxWidth={false} sx={{ maxWidth: 1280, py: 6 }}>
+      <Container maxWidth={false} disableGutters sx={{ ...boxSx, py: 6 }}>
         <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
           <Typography variant="h3" component="h1">We could not load your account</Typography>
           <Button variant="contained" onClick={() => { setFailed(false); load() }}>Try again</Button>
@@ -193,7 +193,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
 
   return (
     <AppCtx.Provider value={{ me, reload: load }}>
-      <Container maxWidth={false} sx={{ maxWidth: 1280, py: { xs: 2, md: 1.5 } }}>
+      <Container maxWidth={false} disableGutters sx={{ ...boxSx, py: { xs: 2, md: 1.5 } }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '220px minmax(0, 1fr)' }, gap: { xs: 2, md: 3 } }}>
           <Sidebar me={me} />
           <Box sx={{ minWidth: 0 }}>
