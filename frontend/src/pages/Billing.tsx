@@ -147,8 +147,14 @@ function ApiAccess({ hasToken, paid }: { hasToken: boolean; paid: boolean }) {
       <Typography variant="overline" component="p" color="text.secondary" sx={{ mt: 3 }}>
         Reading your data
       </Typography>
+      {/* The block scrolls sideways, so it is reachable by keyboard and named:
+          a scroll container a mouse can reach and a keyboard cannot is a
+          serious axe failure (scrollable-region-focusable). */}
       <Box
         component="pre"
+        tabIndex={0}
+        role="region"
+        aria-label="Example requests for reading your data"
         sx={{
           mt: 1, p: 1.5, borderRadius: '6px', bgcolor: 'action.hover', fontSize: 12,
           overflowX: 'auto', mb: 0,
