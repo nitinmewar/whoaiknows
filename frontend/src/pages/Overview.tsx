@@ -446,7 +446,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           {fixes.length ? (
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: `repeat(${fixes.length}, minmax(0, 1fr))` }, gap: 1.5 }}>
               {fixes.map((f) => (
-                <Stack key={f.ID} sx={{ gap: 1, p: 1.75, border: 1, borderColor: 'divider', borderRadius: '10px' }}>
+                <Stack key={f.ID} sx={{ gap: 1, p: 1.75, border: 1, borderColor: 'divider', borderRadius: '6px' }}>
                   <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
                     <Tag tone={categoryTone[f.Category] ?? 'grey'}>{categoryLabel[f.Category] ?? f.Category}</Tag>
                     <Typography variant="body2" sx={{ fontWeight: 600, color: 'success.main', ...tabular }}>+{f.EstGain || 0} pts</Typography>

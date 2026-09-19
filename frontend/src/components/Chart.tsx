@@ -120,7 +120,7 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
           position: 'absolute', top: 8, pointerEvents: 'none', zIndex: 3,
           left: hover / (n - 1) > 0.6 ? undefined : `calc(${(x(hover) / W) * 100}% + 14px)`,
           right: hover / (n - 1) > 0.6 ? `calc(${100 - (x(hover) / W) * 100}% + 14px)` : undefined,
-          bgcolor: t.tip, color: t.tipText, borderRadius: '10px', p: 1.5, boxShadow: shadow(t.dark), minWidth: 210,
+          bgcolor: t.tip, color: t.tipText, borderRadius: '6px', p: 1.5, boxShadow: shadow(t.dark), minWidth: 210,
         }}>
           <Typography sx={{ fontSize: 12, color: t.tipFaint, mb: 0.75 }}>{labels[hover]}</Typography>
           {rows.map((l) => (

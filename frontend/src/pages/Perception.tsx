@@ -42,6 +42,10 @@ export default function PerceptionPage() {
             <Card>
               <CardHead title="Tone by engine" sub="The judge's read of every answer that named you" />
               {tone.length ? (
+                // Six columns do not fit a phone, so the table scrolls inside
+                // the card instead of pushing the whole document wider than the
+                // viewport (the pattern every other wide table here uses).
+                <Box sx={{ overflowX: 'auto' }}>
                 <Table size="small">
                   <TableHead>
                     <TableRow>
@@ -72,6 +76,7 @@ export default function PerceptionPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </Box>
               ) : (
                 <Typography color="text.secondary">No engine named you this run, so there is no tone to read yet.</Typography>
               )}

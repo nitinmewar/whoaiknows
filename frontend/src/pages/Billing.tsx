@@ -112,7 +112,7 @@ function ApiAccess({ hasToken, paid }: { hasToken: boolean; paid: boolean }) {
           <Box
             component="code"
             sx={{
-              display: 'block', p: 1.5, borderRadius: '10px', bgcolor: 'action.hover',
+              display: 'block', p: 1.5, borderRadius: '6px', bgcolor: 'action.hover',
               fontSize: 13, wordBreak: 'break-all',
             }}
           >
@@ -150,7 +150,7 @@ function ApiAccess({ hasToken, paid }: { hasToken: boolean; paid: boolean }) {
       <Box
         component="pre"
         sx={{
-          mt: 1, p: 1.5, borderRadius: '10px', bgcolor: 'action.hover', fontSize: 12,
+          mt: 1, p: 1.5, borderRadius: '6px', bgcolor: 'action.hover', fontSize: 12,
           overflowX: 'auto', mb: 0,
         }}
       >{`curl -H "Authorization: Bearer $TOKEN" \\
