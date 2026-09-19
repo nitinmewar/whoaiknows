@@ -1,6 +1,6 @@
 import { Dashboard } from './Overview'
 import { sample } from '../sample'
-import type { Fixes, Rating, TrendPoint } from '../api'
+import type { Fixes, Me, Rating, TrendPoint } from '../api'
 
 // A fixture Overview, mounted at /app/__fixture in dev only (App.tsx guards
 // the route with `import.meta.env.DEV`, which Vite folds to false and shakes
@@ -81,12 +81,32 @@ const trend: TrendPoint[] = [
   { id: 2, kind: 'weekly', at: '2026-09-01T00:00:00Z', score: 63, engines: { chatgpt: 66, gemini: 58 }, models: { chatgpt: 'gpt-5', gemini: 'gemini-3' } },
 ]
 
-// The two endpoints the Overview loads after mount, answered locally so the
-// fixture never touches the API (and never a paid engine).
-function stub(state: string | null) {
+const account: Me = {
+  site: { id: 1, domain: 'haldenbikes.com', slug: 'fixture', country: 'US', language: 'en' },
+  claimable: null,
+  user: {
+    email: 'owner@haldenbikes.com', plan_status: 'active', period_end: null,
+    cancel_at_period_end: false, has_password: true, has_api_token: false, admin: false,
+  },
+}
+
+// The endpoints the shell and the Overview load after mount, answered locally
+// so the fixture never touches the API and never a paid engine.
+//
+// Installed at module load rather than on render, because AppLayout is the
+// PARENT route and fetches the account before this component mounts — that is
+// the whole reason the fixture can exercise the rail at all. It is inert
+// anywhere else: every call whose path is not the fixture's falls straight
+// through to the real fetch, and the module is dev-only besides.
+const FIXTURE_PATH = '/app/__fixture'
+
+if (import.meta.env.DEV) {
   const real = window.fetch
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (location.pathname !== FIXTURE_PATH) return real(input, init)
     const url = String(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+    const state = new URLSearchParams(location.search).get('state')
+    if (url.includes('/api/me')) return Response.json(account)
     if (url.includes('/api/site/trend')) return Response.json({ runs: trend })
     if (url.includes('/api/site/fixes')) {
       return Response.json(state === 'done' ? doneFixes : { fixes: [], candidates: [] })
@@ -97,15 +117,12 @@ function stub(state: string | null) {
 
 export default function FixturePage() {
   const state = new URLSearchParams(location.search).get('state')
-  stub(state)
   return (
-    <div className="wk-app mx-auto min-w-0 max-w-[1280px] px-4 py-6 md:px-6">
-      <Dashboard
-        r={state === 'no-losses' ? noLosses : rating}
-        full="/r/fixture/full"
-        weekly={state !== 'first'}
-        ranAt="2026-09-19T09:00:00Z"
-      />
-    </div>
+    <Dashboard
+      r={state === 'no-losses' ? noLosses : rating}
+      full="/r/fixture/full"
+      weekly={state !== 'first'}
+      ranAt="2026-09-19T09:00:00Z"
+    />
   )
 }

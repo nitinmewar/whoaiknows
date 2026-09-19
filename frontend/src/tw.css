@@ -130,4 +130,10 @@
     text-decoration: inherit;
   }
   .wk-app hr:not(.wk-landing *) { border: 0; border-top: 1px solid var(--wk-border); margin: 0; }
+  /* The rail is 264px and fixed, so the content column is inset by exactly
+     that much once the rail is on screen. Published as a property because a
+     Tailwind class built at runtime is never emitted. */
+  @media (min-width: 768px) {
+    .wk-app { --wk-rail-pad: 264px; }
+  }
 }
