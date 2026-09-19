@@ -7,6 +7,17 @@ import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRound
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded'
 import NorthEastRoundedIcon from '@mui/icons-material/NorthEastRounded'
 import { mono, useTokens, type Tone } from '../theme'
+
+// The five Tone fills, reading the same `--wk-tag-*` properties theme.ts
+// writes from the object the shadcn Badge reads. Spelled out because Tailwind
+// scans source text and never emits a class built at runtime.
+const tagClass: Record<Tone, string> = {
+  neutral: 'bg-[var(--wk-tag-neutral)] text-[var(--wk-tag-neutral-ink)]',
+  you: 'bg-[var(--wk-tag-you)] text-[var(--wk-tag-you-ink)]',
+  good: 'bg-[var(--wk-tag-good)] text-[var(--wk-tag-good-ink)]',
+  warn: 'bg-[var(--wk-tag-warn)] text-[var(--wk-tag-warn-ink)]',
+  bad: 'bg-[var(--wk-tag-bad)] text-[var(--wk-tag-bad-ink)]',
+}
 import { pagePath, safeURL } from '../api'
 
 // General Sans has no `tnum` feature, so `tabular-nums` alone does nothing on
@@ -104,19 +115,15 @@ export function Eyebrow({ children }: { children: ReactNode }) {
 // something; everything else is `neutral`. A label is not a measurement, so
 // a source type and a fix category no longer get a hue each.
 export function Tag({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
-  const t = useTokens()
-  // A tone that is not one of the five would destructure `undefined` and take
-  // the page down, and a `?? 'grey'` fallback is invisible to the typechecker
+  // A tone that is not one of the five would read `undefined` and take the
+  // page down, and a `?? 'grey'` fallback is invisible to the typechecker
   // (TS discards the right operand when the left is non-nullable), so three of
   // them survived the palette change. The component refuses to crash instead.
-  const [bg, fg] = t.tag[tone] ?? t.tag.neutral
+  const t: Tone = tone in tagClass ? tone : 'neutral'
   return (
-    <Box component="span" sx={{
-      display: 'inline-flex', alignItems: 'center', height: 22, px: 1, borderRadius: '2px',
-      bgcolor: bg, color: fg, fontSize: 12, fontWeight: 500, lineHeight: 1, whiteSpace: 'nowrap',
-    }}>
+    <span className={`inline-flex h-[22px] items-center whitespace-nowrap rounded-sm px-2 text-xs font-medium leading-none ${tagClass[t]}`}>
       {children}
-    </Box>
+    </span>
   )
 }
 
@@ -309,12 +316,12 @@ export function SiteMark({ domain, size = 22 }: { domain: string; size?: number 
   const [failed, setFailed] = useState(false)
   if (failed) return <BrandMark name={domain} own size={size} />
   return (
-    <Box
-      component="img"
+    <img
       src={`https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`}
       alt=""
       onError={() => setFailed(true)}
-      sx={{ width: size, height: size, flex: 'none', borderRadius: '2px', objectFit: 'contain' }}
+      className="flex-none rounded-sm object-contain"
+      style={{ width: size, height: size }}
     />
   )
 }
@@ -328,16 +335,14 @@ export function SiteMark({ domain, size = 22 }: { domain: string; size?: number 
 // off a categorical ramp, which put eight unrelated colours in a table whose
 // own design system has one accent.
 export function BrandMark({ name, size = 20, own }: { name: string; size?: number; own?: boolean }) {
-  const t = useTokens()
   return (
-    <Box aria-hidden sx={{
-      width: size, height: size, flex: 'none', borderRadius: '2px',
-      display: 'grid', placeItems: 'center',
-      bgcolor: own ? t.you : t.sunken, color: own ? t.page : t.text,
-      fontSize: Math.round(size * 0.5), fontWeight: 500, letterSpacing: 0, lineHeight: 1,
-    }}>
+    <span
+      aria-hidden
+      className={`grid flex-none place-items-center rounded-sm font-medium leading-none ${own ? 'bg-you text-background' : 'bg-sunken text-ink'}`}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.5) }}
+    >
       {initials(name)}
-    </Box>
+    </span>
   )
 }
 
@@ -357,41 +362,24 @@ export function BrandRow({ name, own, bold, size, suffix, wrap }: {
   name: string; own?: boolean; bold?: boolean; size?: number; suffix?: ReactNode; wrap?: boolean
 }) {
   return (
-    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+    <span className="flex min-w-0 items-center gap-2">
       <BrandMark name={name} own={own} size={size} />
-      <Typography
-        noWrap={!wrap}
-        sx={{ fontWeight: bold ? 500 : 'inherit', fontSize: 'inherit', minWidth: 0, ...(wrap && { whiteSpace: 'normal' }) }}
-      >
+      <span className={`min-w-0 text-[length:inherit] ${bold ? 'font-medium' : ''} ${wrap ? 'whitespace-normal' : 'truncate'}`}>
         {name}
-      </Typography>
+      </span>
       {suffix}
-    </Stack>
+    </span>
   )
 }
 
 export function FilterChip({ icon, children, selected, onClick }: {
   icon?: ReactNode; children: ReactNode; selected?: boolean; onClick?: () => void
 }) {
-  const t = useTokens()
-  return (
-    <Box
-      component={onClick ? 'button' : 'div'}
-      type={onClick ? 'button' : undefined}
-      onClick={onClick}
-      sx={{
-        display: 'inline-flex', alignItems: 'center', gap: 0.75, height: 32, px: 1.25, borderRadius: '6px',
-        border: 1, borderColor: selected ? t.borderStrong : 'divider',
-        bgcolor: selected ? t.sunken : 'background.paper',
-        color: 'text.primary', font: 'inherit', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap',
-        cursor: onClick ? 'pointer' : 'default',
-        '&:hover': onClick ? { borderColor: t.borderStrong } : undefined,
-      }}
-    >
-      {icon}
-      {children}
-    </Box>
-  )
+  const cls = `inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[13px] font-medium text-ink ${
+    selected ? 'border-rule-strong bg-sunken' : 'border-rule bg-card'
+  } ${onClick ? 'cursor-pointer hover:border-rule-strong' : ''}`
+  if (!onClick) return <div className={cls}>{icon}{children}</div>
+  return <button type="button" onClick={onClick} className={cls}>{icon}{children}</button>
 }
 
 // A segmented control, not MUI Tabs: the selected option is the field colour
@@ -402,62 +390,39 @@ export function MetricTabs<T extends string>({ value, onChange, options, size = 
   options: { value: T; label?: string; icon?: ReactNode; title?: string }[]
   size?: 'sm' | 'md'
 }) {
-  const t = useTokens()
   return (
-    <Box sx={{ display: 'inline-flex', bgcolor: t.sunken, borderRadius: '6px', p: '3px', gap: '2px', maxWidth: '100%', overflowX: 'auto' }}>
+    <div className="inline-flex max-w-full gap-[2px] overflow-x-auto rounded-md bg-sunken p-[3px]">
       {options.map((o) => {
         const on = o.value === value
         return (
-          <Box
+          <button
             key={o.value}
-            component="button"
             type="button"
             title={o.title}
             aria-label={o.title ?? o.label}
             aria-pressed={on}
             onClick={() => onChange(o.value)}
-            sx={{
-              display: 'inline-flex', alignItems: 'center', gap: 0.75,
-              height: size === 'sm' ? 24 : 28, px: o.label ? 1.5 : 1, borderRadius: '4px',
-              border: 1, borderColor: on ? 'divider' : 'transparent',
-              bgcolor: on ? 'background.paper' : 'transparent',
-              color: on ? 'text.primary' : 'text.secondary',
-              font: 'inherit', fontSize: 13, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap',
-              transition: 'background 200ms, color 200ms, border-color 200ms',
-              '&:hover': { color: 'text.primary' },
-            }}
+            className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[4px] border text-[13px] font-medium transition-colors duration-200 ${
+              size === 'sm' ? 'h-6' : 'h-7'
+            } ${o.label ? 'px-3' : 'px-2'} ${
+              on ? 'border-rule bg-card text-ink' : 'border-transparent text-muted-foreground hover:text-ink'
+            }`}
           >
             {o.icon}
             {o.label}
-          </Box>
+          </button>
         )
       })}
-    </Box>
+    </div>
   )
 }
 
 export function IconButtonSquare({ children, onClick, label, href }: {
   children: ReactNode; onClick?: () => void; label: string; href?: string
 }) {
-  const t = useTokens()
-  return (
-    <Box
-      component={href ? 'a' : 'button'}
-      href={href}
-      type={href ? undefined : 'button'}
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      sx={{
-        width: 28, height: 28, flex: 'none', display: 'inline-grid', placeItems: 'center', borderRadius: '6px',
-        border: 1, borderColor: 'divider', bgcolor: 'background.paper', color: 'text.secondary', cursor: 'pointer',
-        '&:hover': { color: 'text.primary', borderColor: t.borderStrong },
-        '& svg': { fontSize: 15 },
-      }}
-    >
-      {children}
-    </Box>
-  )
+  const cls = 'inline-grid size-7 flex-none cursor-pointer place-items-center rounded-md border border-rule bg-card text-muted-foreground hover:border-rule-strong hover:text-ink [&_svg]:size-[15px]'
+  if (href) return <a href={href} aria-label={label} title={label} className={cls}>{children}</a>
+  return <button type="button" onClick={onClick} aria-label={label} title={label} className={cls}>{children}</button>
 }
 
 export function OpenIcon() {

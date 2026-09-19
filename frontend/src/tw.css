@@ -32,6 +32,7 @@
 @source "./pages/Perception.tsx";
 @source "./pages/Auth.tsx";
 @source "./components/EngineLogo.tsx";
+@source "./components/ui.tsx";
 @source "./components/Chart.tsx";
 @source "./AppLayout.tsx";
 

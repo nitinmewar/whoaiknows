@@ -1,10 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button as MuiButton, Skeleton, Stack, TextField, Typography } from '@mui/material'
-import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded'
-import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
-import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
-import { ChevronDownIcon } from 'lucide-react'
+import { CalendarIcon, ChevronDownIcon, CircleHelpIcon, ExternalLinkIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -432,7 +429,7 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
         title="Overview"
         action={
           <>
-            <FilterChip icon={<CalendarTodayRoundedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />}>
+            <FilterChip icon={<CalendarIcon className="size-[15px] text-muted-foreground" />}>
               {weekly ? 'Latest run' : 'First rating'} · {when(ranAt)}
             </FilterChip>
             <FilterChip icon={
@@ -442,9 +439,9 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
             }>
               {engines.length} engines
             </FilterChip>
-            <IconButtonSquare label="How the score works" href="/#how"><HelpOutlineRoundedIcon /></IconButtonSquare>
+            <IconButtonSquare label="How the score works" href="/#how"><CircleHelpIcon /></IconButtonSquare>
             <Button asChild variant="outline" size="sm">
-              <RouterLink to={full}><OpenInNewRoundedIcon sx={{ fontSize: 15 }} />Full report</RouterLink>
+              <RouterLink to={full}><ExternalLinkIcon />Full report</RouterLink>
             </Button>
           </>
         }
