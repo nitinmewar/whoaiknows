@@ -696,7 +696,7 @@ export default function Landing() {
       <section id="pricing" className="sec box" aria-labelledby="pricing-h">
         <div className="frame">
           <p className="label">Pricing</p>
-          <h2 id="pricing-h"><span>Your first rating is free.</span> <span className="meaning">Plans start at $79 a month.</span></h2>
+          <h2 id="pricing-h"><span>Your first rating is free.</span> <span className="meaning">One plan, $129 a month.</span></h2>
         </div>
         <div className="prices">
           <div className="price">
@@ -711,18 +711,7 @@ export default function Landing() {
             <a className="btn btn-line" href="#closing" data-primary="">Rate my site</a>
           </div>
           <div className="price is-pick">
-            <h3 className="price-lbl"><span className="lbl">Starter</span><span className="lbl pick">Recommended</span></h3>
-            <p className="amount">$79 <span className="amount-per">a month</span></p>
-            <p className="price-sum">For 25 buyer questions and 3 rivals, against the full plan’s 50 and 5.</p>
-            <ul className="includes">
-              <li><span className="inc-k">Buyer questions</span><span className="inc-v">Up to 25</span></li>
-              <li><span className="inc-k">Rivals</span><span className="inc-v">Up to 3, you choose</span></li>
-              <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
-            </ul>
-            <RouterLink className="btn btn-ink" to="/signup?plan=starter">Start at $79</RouterLink>
-          </div>
-          <div className="price">
-            <h3 className="price-lbl"><span className="lbl">Full plan</span></h3>
+            <h3 className="price-lbl"><span className="lbl">Full plan</span><span className="lbl pick">Recommended</span></h3>
             <p className="amount">$129 <span className="amount-per">a month</span></p>
             <p className="price-sum">Asked again every Monday, with every fix written for you.</p>
             <ul className="includes">
@@ -730,7 +719,7 @@ export default function Landing() {
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to 5, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
             </ul>
-            <RouterLink className="btn btn-line" to="/signup?plan=full">Start at $129</RouterLink>
+            <RouterLink className="btn btn-ink" to="/signup">Start at $129</RouterLink>
           </div>
         </div>
       </section>

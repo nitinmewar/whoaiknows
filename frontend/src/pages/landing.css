@@ -701,7 +701,7 @@
 .wk-landing .st-box.is-on svg{opacity:1}
 
 /* 8 · price (revise round 4): three plans on one row grid (subgrid), every plan the same parts in the same order — name, amount, one line on what it is for, the same three rows (buyer questions, rivals, AI assistants), one button — so terms and buttons line up plan to plan. The $79 plan is the recommended one (PRODUCT.md, 2026-09-17): it alone sits on the field with an ink hairline and carries the ink button; every plan keeps the same padding so nothing shifts */
-.wk-landing .prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(5,auto);column-gap:var(--col-gap);margin-top:var(--frame-gap)}
+.wk-landing .prices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(5,auto);column-gap:var(--col-gap);margin-top:var(--frame-gap)}
 .wk-landing .price{grid-row:span 5;display:grid;grid-template-rows:subgrid;align-items:start;padding:var(--ds-spacing-6) var(--ds-spacing-8) var(--ds-spacing-8);border:1px solid transparent;border-top-color:var(--ink);border-radius:0}
 .wk-landing .price.is-pick{border-color:var(--ink);border-radius:var(--r);background:var(--field)}
 .wk-landing .price-lbl{display:flex;justify-content:space-between;align-items:baseline;gap:var(--ds-spacing-4)}
