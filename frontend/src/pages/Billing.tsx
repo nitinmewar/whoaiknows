@@ -33,7 +33,7 @@ export default function BillingPage() {
   }
 
   return (
-    <Stack sx={{ gap: 2, maxWidth: 640 }}>
+    <Stack sx={{ gap: 2.5, maxWidth: 820 }}>
       <Box>
         <Typography variant="h3" component="h1">Billing</Typography>
         <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '60ch' }}>

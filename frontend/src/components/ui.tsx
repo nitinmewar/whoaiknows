@@ -373,7 +373,7 @@ export function Group({ title, lead, action, children, inset = false }: {
   return (
     <Box component="section" sx={{ minWidth: 0 }}>
       {(title || action) && (
-        <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 1.25 }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ alignItems: { sm: 'flex-start' }, justifyContent: 'space-between', gap: { xs: 0.75, sm: 2 }, mb: 1.25 }}>
           <Box sx={{ minWidth: 0 }}>
             {title && <Typography variant="h4" component="h2">{title}</Typography>}
             {lead && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, maxWidth: '72ch' }}>{lead}</Typography>}

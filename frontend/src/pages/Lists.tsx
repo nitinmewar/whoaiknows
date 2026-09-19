@@ -3,11 +3,15 @@ import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, MenuItem, Skeleton, Stack, TextField, Typography } from '@mui/material'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { useApp } from '../AppLayout'
-import { Card, IconButtonSquare, Tag, tabular } from '../components/ui'
+import { Card, Group, IconButtonSquare, Row, Tag, tabular } from '../components/ui'
 import {
   ApiError, MAX_COMPETITORS, MAX_QUERIES, getCompetitors, getQueries, setCompetitors, setMarket, setQueries,
   type RetiredQuery,
 } from '../api'
+
+// One measure for every settings surface, so two sections stacked on a page
+// share an edge instead of ending 150px apart.
+export const SETTINGS_W = 900
 
 type Item = { text: string; source?: string }
 type Lists = { items: Item[]; retired?: RetiredQuery[] }
@@ -85,7 +89,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
   }
 
   return (
-    <Stack sx={{ gap: 2, maxWidth: 900 }}>
+    <Stack sx={{ gap: 2, maxWidth: SETTINGS_W }}>
       <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
         <Box sx={{ minWidth: 0 }}>
           <Typography variant={level === 'page' ? 'h3' : 'h4'} component={level === 'page' ? 'h1' : 'h2'}>{title}</Typography>
@@ -96,25 +100,30 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
         </Typography>
       </Stack>
 
-      <Card sx={{ p: 0, overflow: 'hidden' }}>
+      <Group>
         {items.length === 0 ? (
           <Typography color="text.secondary" sx={{ p: 2 }}>Nothing tracked yet. Add your first {noun} below.</Typography>
         ) : (
           items.map((x, i) => (
-            <Stack key={`${x.text}-${i}`} direction="row" sx={{
-              alignItems: 'center', gap: 1.5, px: 2, py: 1.25,
-              borderBottom: i < items.length - 1 ? 1 : 0, borderColor: 'divider',
-            }}>
-              <Typography variant="body2" color="text.disabled" sx={{ width: 20, ...tabular }}>{i + 1}</Typography>
-              <Typography sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>{x.text}</Typography>
-              {x.source === 'auto' && <Tag>suggested</Tag>}
-              <IconButtonSquare label={`Remove ${x.text}`} onClick={() => setItems(items.filter((_, j) => j !== i))}>
-                <CloseRoundedIcon />
-              </IconButtonSquare>
-            </Stack>
+            <Row
+              key={`${x.text}-${i}`}
+              trailing={
+                <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                  {x.source === 'auto' && <Tag>suggested</Tag>}
+                  <IconButtonSquare label={`Remove ${x.text}`} onClick={() => setItems(items.filter((_, j) => j !== i))}>
+                    <CloseRoundedIcon />
+                  </IconButtonSquare>
+                </Stack>
+              }
+            >
+              <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1.5, minWidth: 0 }}>
+                <Typography variant="body2" color="text.disabled" sx={{ width: 20, flex: 'none', ...tabular }}>{i + 1}</Typography>
+                <Typography sx={{ minWidth: 0, wordBreak: 'break-word' }}>{x.text}</Typography>
+              </Stack>
+            </Row>
           ))
         )}
-      </Card>
+      </Group>
 
       <Stack component="form" onSubmit={add} direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1 }}>
         <TextField
@@ -142,20 +151,16 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.5, maxWidth: '62ch' }}>
             No engine recommended anyone for these two runs in a row, so nothing can be won or lost on them. Each was replaced. Restore one and it is asked again from the next run.
           </Typography>
-          <Card sx={{ p: 0, overflow: 'hidden' }}>
-            {waiting.map((r, i) => (
-              <Stack key={r.id} direction="row" sx={{
-                alignItems: 'center', gap: 1.5, px: 2, py: 1.25,
-                borderBottom: i < waiting.length - 1 ? 1 : 0, borderColor: 'divider',
-              }}>
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography sx={{ wordBreak: 'break-word', color: 'text.secondary' }}>{r.text}</Typography>
-                  <Typography variant="caption" color="text.disabled">{r.reason}, {new Date(r.retired_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</Typography>
-                </Box>
+          <Group>
+            {waiting.map((r) => (
+              <Row key={r.id} trailing={
                 <Button size="small" variant="outlined" disabled={full} onClick={() => setItems([...items!, { text: r.text, source: 'user' }])}>Restore</Button>
-              </Stack>
+              }>
+                <Typography sx={{ wordBreak: 'break-word', color: 'text.secondary' }}>{r.text}</Typography>
+                <Typography variant="caption" color="text.disabled">{r.reason}, {new Date(r.retired_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</Typography>
+              </Row>
             ))}
-          </Card>
+          </Group>
         </Box>
       )}
     </Stack>
@@ -230,21 +235,19 @@ function MarketCard() {
   }
 
   return (
-    <Card sx={{ p: 3 }}>
-      <Typography variant="h4" component="h2">Market</Typography>
-      <Typography color="text.secondary" sx={{ mt: 1, maxWidth: '64ch' }}>
-        Where your buyers are, and what they ask in. Runs ask the engines as someone there, so the
-        answers name what is actually available and priced locally.
-      </Typography>
-      {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
-      <Stack direction="row" sx={{ gap: 1.5, mt: 2.5, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+    <Group
+      title="Market"
+      lead="Where your buyers are, and what they ask in. Runs ask the engines as someone there, so the answers name what is actually available and priced locally."
+    >
+      {err && <Alert severity="error" sx={{ m: 2 }}>{err}</Alert>}
+      <Stack direction="row" sx={{ gap: 1.5, p: 2, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <TextField
           select
           size="small"
           label="Country"
           value={country}
           onChange={(e) => { setCountry(e.target.value); setSaved(false) }}
-          sx={{ minWidth: 220 }}
+          sx={{ width: 240, flex: 'none' }}
         >
           <MenuItem value="">Default (United States)</MenuItem>
           {COUNTRIES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
@@ -257,7 +260,7 @@ function MarketCard() {
           disabled={!country}
           onChange={(e) => { setLanguage(e.target.value); setSaved(false) }}
           helperText={country ? undefined : 'Pick a country first'}
-          sx={{ minWidth: 220 }}
+          sx={{ width: 240, flex: 'none' }}
         >
           <MenuItem value="">Default (English)</MenuItem>
           {LANGUAGES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
@@ -266,12 +269,12 @@ function MarketCard() {
           {busy ? 'Saving' : 'Save'}
         </Button>
       </Stack>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.75 }}>
         {saved && !dirty
           ? 'Saved. It applies from the next run.'
           : 'Applies from the next run. Your queries stay as written; delete the ones you no longer want and the next top-up writes new ones for this market.'}
       </Typography>
-    </Card>
+    </Group>
   )
 }
 
@@ -279,7 +282,7 @@ export function QueriesPage() {
   const { me } = useApp()
   if (!me.site) return <NoSite />
   return (
-    <Stack sx={{ gap: 2 }}>
+    <Stack sx={{ gap: 3, maxWidth: SETTINGS_W }}>
       <ListEditor
         title="Queries"
         lead="What a buyer types into an AI assistant, in their own words and with their situation. Every weekly run asks each of these on every engine. Suggested ones came from your rating or a run's top-up; edit freely."

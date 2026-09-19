@@ -4,10 +4,12 @@ import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, Table
 import { useApp } from '../AppLayout'
 import { Card, MetricCell, Tag, tabular } from '../components/ui'
 import { NoSite } from './Lists'
-import { ApiError, band, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
+import { ApiError, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
 
-const statusTone: Record<Run['status'], Tone> = { pending: 'neutral', done: 'good', failed: 'bad' }
+// A run that worked is not news: `done` is the expected state and takes the
+// neutral tag, so the one red row on the page is the one worth opening.
+const statusTone: Record<Run['status'], Tone> = { pending: 'neutral', done: 'neutral', failed: 'bad' }
 const statusLabel: Record<Run['status'], string> = { pending: 'Running', done: 'Done', failed: 'Failed' }
 const kindTone: Record<Run['kind'], Tone> = { free: 'neutral', weekly: 'neutral', manual: 'neutral' }
 const kindLabel: Record<Run['kind'], string> = { free: 'Free rating', weekly: 'Scheduled', manual: 'Started by you' }
@@ -104,7 +106,7 @@ export default function RunsPage() {
                 <TableCell align="right">
                   {r.score == null
                     ? <Box component="span" sx={{ color: 'text.disabled' }}>–</Box>
-                    : <MetricCell value={r.score} tone={`${band(r.score).color}.main`} />}
+                    : <MetricCell value={r.score} />}
                 </TableCell>
                 <TableCell align="right">
                   {r.status === 'done' && (
