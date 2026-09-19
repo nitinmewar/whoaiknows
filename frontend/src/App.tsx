@@ -20,6 +20,7 @@ import { DraftPage, DraftsPage } from './pages/Drafts'
 import BillingPage from './pages/Billing'
 import AdminPage from './pages/Admin'
 import PerceptionPage from './pages/Perception'
+import { ProfilePage, SettingsPage } from './pages/Account'
 
 // The public shell knows whether you are signed in, so a customer who lands
 // on the marketing page sees their dashboard, not a login button.
@@ -111,6 +112,8 @@ export default function App() {
             <Route path="drafts/:id" element={<DraftPage />} />
             <Route path="runs" element={<RunsPage />} />
             <Route path="runs/:id/report" element={<RunReportPage />} />
+            <Route path="profile" element={<ProfilePage />} />
+            <Route path="settings" element={<SettingsPage />} />
             <Route path="billing" element={<BillingPage />} />
             <Route path="admin" element={<AdminPage />} />
           </Route>

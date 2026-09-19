@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link as RouterLink, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Alert, Box, Button, CircularProgress, Drawer, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, CircularProgress, Divider, Drawer, ListItemIcon, Menu, MenuItem, Stack, Typography } from '@mui/material'
 import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded'
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
@@ -15,6 +15,8 @@ import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded'
 import MenuRoundedIcon from '@mui/icons-material/MenuRounded'
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded'
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
+import UnfoldMoreRoundedIcon from '@mui/icons-material/UnfoldMoreRounded'
 import { ApiError, fullHref, getLatest, logout, me as fetchMe, type Latest, type Me } from './api'
 import { SiteMark } from './components/ui'
 import { useThemeMode, useTokens } from './theme'
@@ -105,6 +107,25 @@ function PlanBanner({ me }: { me: Me }) {
   return null
 }
 
+// `logout` had existed in api.ts since the endpoint was written and was called
+// from nowhere, so a signed-in customer had no way to end their session.
+//
+// Leaving is a full page load rather than a client navigation: it is the one
+// step that drops every cached account object at once — the layout's `me` and
+// the public shell's session — so nothing can go on rendering as signed-in
+// against a cookie the server has already cleared. Exported because the
+// account menu and the Profile page both end the session, and two copies of
+// this would drift.
+export async function signOut() {
+  try {
+    await logout()
+  } catch {
+    // An expired or already-dead cookie is not a failure to sign out; the
+    // user asked to leave and leaving is what happens either way.
+  }
+  window.location.assign('/')
+}
+
 const itemSx = {
   display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 36, px: 1.25, borderRadius: '6px',
   color: 'text.secondary', fontSize: 14, whiteSpace: 'nowrap', textDecoration: 'none',
@@ -140,24 +161,7 @@ function RailBands({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
   const { dark, toggle } = useThemeMode()
   const billing = useLocation().pathname === '/app/billing'
   const admin = useLocation().pathname === '/app/admin'
-  const [leaving, setLeaving] = useState(false)
-
-  // `logout` has existed in api.ts since the endpoint was written and was
-  // called from nowhere, so a signed-in customer had no way to end their
-  // session. A full page load rather than a client navigation: it is the one
-  // step that drops every cached account object at once — this layout's `me`
-  // and the public shell's session — so nothing can go on rendering as
-  // signed-in against a cookie the server has already cleared.
-  async function signOut() {
-    setLeaving(true)
-    try {
-      await logout()
-    } catch {
-      // An expired or already-dead cookie is not a failure to sign out; the
-      // user asked to leave and leaving is what happens either way.
-    }
-    window.location.assign('/')
-  }
+  const [menu, setMenu] = useState<HTMLElement | null>(null)
 
   return (
     <>
@@ -210,31 +214,56 @@ function RailBands({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
           position: 'absolute', left: 0, right: 0, top: -32, height: 32, pointerEvents: 'none',
           background: `linear-gradient(to top, ${t.card}, ${t.card}00)`,
         }} />
-        <Stack direction="row" sx={{
-          alignItems: 'center', gap: 1, px: 1.5, height: 44, minWidth: 0,
-          borderTop: 1, borderColor: 'divider', color: 'text.secondary',
-        }}>
+        {/* The account, on the row that names it. Sign out used to sit here
+            bare beside the address, which put the one irreversible control on
+            the rail at all times and left nowhere for the settings that had no
+            home. The row is the trigger; the double chevron is the affordance
+            every switcher in the cross-product pass uses. */}
+        <Box
+          component="button"
+          type="button"
+          onClick={(e) => setMenu(e.currentTarget)}
+          aria-haspopup="menu"
+          aria-expanded={!!menu}
+          aria-label={`Account: ${me.user.email}`}
+          sx={{
+            display: 'flex', alignItems: 'center', gap: 1, px: 1.5, height: 44, width: '100%',
+            border: 0, borderTop: 1, borderStyle: 'solid', borderColor: 'divider',
+            bgcolor: menu ? t.sunken : 'transparent', color: 'text.secondary',
+            font: 'inherit', fontSize: 13, cursor: 'pointer', textAlign: 'left', minWidth: 0,
+            '&:hover': { color: 'text.primary', bgcolor: t.sunken },
+          }}
+        >
           <PersonOutlineRoundedIcon sx={{ fontSize: 16, flex: 'none' }} />
-          <Typography noWrap sx={{ fontSize: 13, minWidth: 0, flex: 1 }} title={me.user.email}>{me.user.email}</Typography>
-          {/* Named, not an icon on its own: this is the one control in the
-              product that ends the session, and "Sign out" is the pair to the
-              "Sign in" the auth screen leads with. */}
-          <Box
-            component="button"
-            type="button"
-            onClick={signOut}
-            disabled={leaving}
-            sx={{
-              flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 0.5,
-              height: 28, px: 0.75, border: 0, borderRadius: '6px', bgcolor: 'transparent',
-              color: 'text.secondary', font: 'inherit', fontSize: 12, cursor: 'pointer',
-              '&:hover': { color: 'text.primary', bgcolor: t.sunken },
-              '& svg': { fontSize: 15 },
-            }}
-          >
-            <LogoutRoundedIcon />{leaving ? 'Signing out' : 'Sign out'}
+          <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {me.user.email}
           </Box>
-        </Stack>
+          <UnfoldMoreRoundedIcon sx={{ fontSize: 15, flex: 'none', opacity: 0.6 }} />
+        </Box>
+        <Menu
+          anchorEl={menu}
+          open={!!menu}
+          onClose={() => setMenu(null)}
+          // It sits at the bottom of the rail, so it opens upward over the nav
+          // rather than off the bottom of the screen.
+          anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
+          transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+          slotProps={{ paper: { sx: { width: RAIL - 24, borderRadius: '6px', border: 1, borderColor: 'divider', backgroundImage: 'none' } } }}
+        >
+          <MenuItem component={RouterLink} to="/app/profile" onClick={() => { setMenu(null); onNavigate?.() }}>
+            <ListItemIcon><PersonOutlineRoundedIcon sx={{ fontSize: 17 }} /></ListItemIcon>
+            Profile
+          </MenuItem>
+          <MenuItem component={RouterLink} to="/app/settings" onClick={() => { setMenu(null); onNavigate?.() }}>
+            <ListItemIcon><SettingsOutlinedIcon sx={{ fontSize: 17 }} /></ListItemIcon>
+            Settings
+          </MenuItem>
+          <Divider />
+          <MenuItem onClick={signOut}>
+            <ListItemIcon><LogoutRoundedIcon sx={{ fontSize: 17 }} /></ListItemIcon>
+            Sign out
+          </MenuItem>
+        </Menu>
         <Box sx={{ display: 'flex', borderTop: 1, borderColor: 'divider' }}>
           <Cell label="Billing" to="/app/billing" active={billing}><CreditCardRoundedIcon />Billing</Cell>
           {/* The API answers 404 to everyone not on the server's list, so the
