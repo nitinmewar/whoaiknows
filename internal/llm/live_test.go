@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"log"
 	"os"
 	"regexp"
 	"strings"
@@ -198,7 +199,13 @@ func TestLiveBuyerFanout(t *testing.T) {
 	if p.BuyerStated != "inferred" {
 		t.Errorf("the site never says who it is for, so the buyer is ours: %q", p.BuyerStated)
 	}
+	// The shape filter's tally (what each label dropped) is logged by Queries;
+	// route the log through the test so it lands beside the queries.
+	var tally strings.Builder
+	log.SetOutput(&tally)
 	qs, err := c.Queries(ctx, p, 10, nil, nil)
+	log.SetOutput(os.Stderr)
+	t.Log(strings.TrimSpace(tally.String()))
 	if err != nil {
 		t.Fatal(err)
 	}

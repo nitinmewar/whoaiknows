@@ -124,7 +124,7 @@ func (c *Client) Profile(ctx context.Context, site *crawl.Site) (Profile, error)
 // avoid are ones engines answered without recommending anyone. Both come
 // from the site's own runs (spec/09) and may be empty.
 func (c *Client) Queries(ctx context.Context, p Profile, n int, good, avoid []string) ([]string, error) {
-	ask := n + 3 // room for the filter
+	ask := 3 * n // over-asked on purpose: the shape filter drops more than it keeps (spec/25 §1)
 	system := fmt.Sprintf(`You write the questions real people type into an AI assistant before they know which product or service to choose. Reply with JSON only: {"queries":[string]}. Write exactly %d queries for the business below, every one from the point of view of its audience, in the words that audience uses.
 Rules:
 - Never name the business, its domain or any brand. Someone who already knows the name is not who we measure. One exception: at most one query of the form "[competitor] alternatives", only if a competitor is listed.
@@ -132,15 +132,7 @@ Rules:
 - Cover different moments: discovering the category, comparing approaches within it, checking fit for a specific case they have, price and free options, and a problem they are trying to solve to which this category is one answer.
 - Each query is what that person would actually type into a chat assistant: first person, with their situation or constraint, as a full question or request of 12 to 30 words. Never a search-engine keyword string like "best X for Y". No numbering. No two queries with the same intent.
 - Every query is a question whose natural answer names products or services the buyer could choose, not a plan, a syllabus or a list of steps they would follow themselves.`, ask)
-	// Profiles stored before spec 24 carry no buyer, so what/audience stand in
-	// and the request is the one it always was.
-	offer, buyer := p.Offer, p.Buyer
-	if offer == "" {
-		offer = p.What
-	}
-	if buyer == "" {
-		buyer = p.Audience
-	}
+	offer, buyer := p.offerBuyer()
 	user := fmt.Sprintf("Business: %s\nWhat: %s\nAudience: %s\nCategory: %s\nLocation: %s\nCompetitors: %s",
 		p.Name, offer, buyer, p.Category, p.Location, strings.Join(p.Competitors, ", "))
 	if p.Moment != "" {
@@ -176,7 +168,14 @@ Rules:
 	}
 	// Filter before capping, or the extras are cut before they can replace
 	// what the filter drops.
-	qs := unbranded(capList(out.Queries, 2*ask, 200), match.Aliases(p.Name, p.Domain, p.Aliases))
+	qs := capList(out.Queries, 2*ask, 200)
+	if labels, err := c.LabelQueries(ctx, p, qs); err != nil {
+		// The filter is an improvement, not a dependency: a run never fails on it.
+		log.Printf("queries: labelling failed, keeping the unlabelled list: %v", err)
+	} else {
+		qs = vendorsFirst(qs, labels)
+	}
+	qs = unbranded(qs, match.Aliases(p.Name, p.Domain, p.Aliases))
 	if len(qs) > n {
 		qs = qs[:n]
 	}
@@ -184,6 +183,80 @@ Rules:
 		return nil, fmt.Errorf("llm: only %d usable queries", len(qs))
 	}
 	return qs, nil
+}
+
+type QueryLabel struct {
+	Shape string `json:"shape"` // vendors | advice
+	Fit   string `json:"fit"`   // core | adjacent | off
+}
+
+// LabelQueries grades candidate queries, one label each, in the order given.
+// It is a second call to a second model on purpose: the model that wrote the
+// list grades its own work kindly, so the cheap judge model grades it instead
+// of the writer that generated it (spec/25 §1).
+func (c *Client) LabelQueries(ctx context.Context, p Profile, qs []string) ([]QueryLabel, error) {
+	if len(qs) == 0 {
+		return nil, nil
+	}
+	system := fmt.Sprintf(`You label the questions buyers ask an AI assistant, for the business below. Reply with JSON only: {"labels":[{"shape":"vendors|advice","fit":"core|adjacent|off"}]}, exactly %d items, one per question in the order given.
+shape: "vendors" when the natural answer names products, services or companies the buyer could choose; "advice" when the natural answer is a plan, a syllabus, a definition or a how-to the person carries out themselves.
+fit: "core" when the question is about this offer and this buyer; "adjacent" when it is a neighbouring purchase the same buyer might make; "off" when it belongs to another market.`, len(qs))
+	offer, buyer := p.offerBuyer()
+	var b strings.Builder
+	fmt.Fprintf(&b, "Offer: %s\nBuyer: %s\n\nQuestions:\n", offer, buyer)
+	for i, q := range qs {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, q)
+	}
+	var out struct {
+		Labels []QueryLabel `json:"labels"`
+	}
+	var cost float64
+	if err := c.jsonTask(ctx, system, b.String(), &out, &cost, 2000); err != nil {
+		return nil, err
+	}
+	if len(out.Labels) != len(qs) {
+		return nil, fmt.Errorf("llm: %d labels for %d queries", len(out.Labels), len(qs))
+	}
+	// Only the enumeration is ever kept, but an off-list label is logged, so
+	// cap it like every other thing a model hands us.
+	for i, l := range out.Labels {
+		out.Labels[i] = QueryLabel{Shape: capStr(l.Shape, 20), Fit: capStr(l.Fit, 20)}
+	}
+	return out.Labels, nil
+}
+
+// vendorsFirst keeps the questions an answer can name a vendor in: this
+// buyer's own market first, then the neighbouring one, both in the model's
+// order. Everything else goes, a label outside the enumeration included.
+func vendorsFirst(qs []string, labels []QueryLabel) []string {
+	var core, adjacent []string
+	dropped := map[string]int{}
+	for i, q := range qs {
+		switch l := labels[i]; {
+		case l.Shape == "vendors" && l.Fit == "core":
+			core = append(core, q)
+		case l.Shape == "vendors" && l.Fit == "adjacent":
+			adjacent = append(adjacent, q)
+		default:
+			dropped[l.Shape+"/"+l.Fit]++
+		}
+	}
+	log.Printf("queries: %d candidates, kept %d core and %d adjacent, dropped %v", len(qs), len(core), len(adjacent), dropped)
+	return append(core, adjacent...)
+}
+
+// offerBuyer is what the generator and the labeller are told the business
+// sells and to whom. Profiles stored before spec 24 carry no buyer, so
+// what/audience stand in and the request is the one it always was.
+func (p Profile) offerBuyer() (string, string) {
+	offer, buyer := p.Offer, p.Buyer
+	if offer == "" {
+		offer = p.What
+	}
+	if buyer == "" {
+		buyer = p.Audience
+	}
+	return offer, buyer
 }
 
 // unbranded drops queries that carry any alias of the brand, and duplicates.

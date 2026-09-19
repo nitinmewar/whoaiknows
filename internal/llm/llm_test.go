@@ -130,7 +130,8 @@ func TestQueriesRetryOnBadJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(qs) != 10 || len(calls) != 2 {
+	// Bad json, the retry, then the labelling call.
+	if len(qs) != 10 || len(calls) != 3 {
 		t.Fatalf("got %d queries in %d calls", len(qs), len(calls))
 	}
 	// Bad JSON twice is a hard error.
@@ -174,7 +175,7 @@ func TestQueriesDropBrandedOnesAndAnchorOnTheAudience(t *testing.T) {
 		t.Fatalf("a competitor's alternatives is a real buying moment: %v", qs)
 	}
 	prompt := msgs(calls[0])
-	if !strings.Contains(prompt, "job seekers writing their own resume") || !strings.Contains(prompt, "Write exactly 13 queries") {
+	if !strings.Contains(prompt, "job seekers writing their own resume") || !strings.Contains(prompt, "Write exactly 30 queries") {
 		t.Fatalf("prompt anchors on the audience and asks for extras:\n%s", prompt)
 	}
 	for _, tmpl := range []string{"for small teams", "worth it", "under 12 words"} {
@@ -485,6 +486,8 @@ func TestWriterModelWritesWhatTheCustomerReads(t *testing.T) {
 		switch m := msgs(body); {
 		case strings.Contains(m, "real people"):
 			return `{"queries":["I run a small studio and need invoicing, what should I use for that?","q2","q3","q4","q5","q6","q7","q8","q9","q10","q11","q12","q13"]}`
+		case strings.Contains(m, "label the questions"):
+			return `{"labels":[` + strings.TrimSuffix(strings.Repeat(`{"shape":"vendors","fit":"core"},`, 13), ",") + `]}`
 		case strings.Contains(m, "GEO (generative"):
 			return `{"headline":"h","diagnoses":[],"fixes":[],"sources":[]}`
 		case strings.Contains(m, "FAQ page"):
@@ -527,7 +530,7 @@ func TestWriterModelWritesWhatTheCustomerReads(t *testing.T) {
 	for _, call := range calls {
 		m := msgs(call)
 		name := "documents"
-		for _, k := range []string{"real people", "GEO (generative", "FAQ page", "competitor board", "read the winning pages", "analyse AI assistant answers"} {
+		for _, k := range []string{"real people", "label the questions", "GEO (generative", "FAQ page", "competitor board", "read the winning pages", "analyse AI assistant answers"} {
 			if strings.Contains(m, k) {
 				name = k
 			}
@@ -539,8 +542,12 @@ func TestWriterModelWritesWhatTheCustomerReads(t *testing.T) {
 			t.Errorf("%q ran on %q, want the writer model", k, got[k])
 		}
 	}
-	if got["analyse AI assistant answers"] != "cheap-judge" {
-		t.Errorf("judging ran on %q, want the judge model", got["analyse AI assistant answers"])
+	// Grading the queries is the cheap model's job, and it must not be the
+	// model that wrote them: a model grades its own list kindly (spec/25 §1).
+	for _, k := range []string{"analyse AI assistant answers", "label the questions"} {
+		if got[k] != "cheap-judge" {
+			t.Errorf("%q ran on %q, want the judge model", k, got[k])
+		}
 	}
 	// No writer model configured: everything falls back to the judge model.
 	c2 := New("test-key", "cheap-judge")
@@ -603,8 +610,9 @@ func TestJSONTasksTurnThinkingOff(t *testing.T) {
 	if _, err := c.Chat(context.Background(), "m", []Msg{{"user", "q"}}, Opts{WebSearch: true, MaxTokens: 100}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := calls[1]["reasoning"]; ok {
-		t.Fatalf("engine calls must not touch reasoning: %v", calls[1]["reasoning"])
+	last := calls[len(calls)-1] // the queries call labels its own output first
+	if _, ok := last["reasoning"]; ok {
+		t.Fatalf("engine calls must not touch reasoning: %v", last["reasoning"])
 	}
 }
 
@@ -631,8 +639,9 @@ func TestReasoningMandatoryIsRetriedWithHeadroom(t *testing.T) {
 	if err != nil || len(qs) != 10 {
 		t.Fatalf("%d %v", len(qs), err)
 	}
-	if len(calls) != 2 {
-		t.Fatalf("want one refused call and one retry, got %d", len(calls))
+	// One refusal and one retry, for the generator and again for the labeller.
+	if len(calls) != 4 {
+		t.Fatalf("want a retry for each of the two calls, got %d", len(calls))
 	}
 	first, _ := calls[0]["max_tokens"].(float64)
 	second, _ := calls[1]["max_tokens"].(float64)
@@ -948,5 +957,89 @@ func TestStoredProfileWithoutTheBuyerFieldsDecodes(t *testing.T) {
 	}
 	if p.Offer != "" || p.Buyer != "" || p.Moment != "" || p.BuyerStated != "" || p.Core != nil || p.Peripheral != nil {
 		t.Fatalf("%+v", p)
+	}
+}
+
+// Spec 25 §1: the generator is over-asked and a second, independent call
+// labels what it wrote. Only the questions whose answer names vendors the
+// buyer could choose survive, the buyer's own market first.
+func TestQueriesKeepTheShapesAVendorCanWin(t *testing.T) {
+	candidates := []string{
+		"core one", "advice one", "adjacent one", "core two", "off one", "unknown shape",
+		"adjacent two", "core three", "advice two", "advice three", "unknown fit", "off two",
+	}
+	labels := []QueryLabel{
+		{"vendors", "core"}, {"advice", "core"}, {"vendors", "adjacent"}, {"vendors", "core"},
+		{"vendors", "off"}, {"sideways", "core"}, {"vendors", "adjacent"}, {"vendors", "core"},
+		{"advice", "adjacent"}, {"advice", "off"}, {"vendors", "elsewhere"}, {"advice", "core"},
+	}
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
+		if strings.Contains(msgs(body), "label the questions") {
+			b, _ := json.Marshal(map[string]any{"labels": labels})
+			return string(b)
+		}
+		b, _ := json.Marshal(map[string]any{"queries": candidates})
+		return string(b)
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	p := Profile{Domain: "acme.com", Name: "Acme", Offer: "hands-on labs that teach inference engineering",
+		Buyer: "an ML engineer shipping their first inference service"}
+	qs, err := c.Queries(context.Background(), p, 4, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// core in the model's order, then adjacent to fill; advice and off gone
+	// whatever their other label, unknown labels with them, cap after that.
+	if got := strings.Join(qs, "|"); got != "core one|core two|core three|adjacent one" {
+		t.Fatalf("filter then cap: %q", got)
+	}
+	if gen := msgs(calls[0]); !strings.Contains(gen, "Write exactly 12 queries") {
+		t.Fatalf("the generator is asked for 3n candidates:\n%s", gen)
+	}
+	sys := msgs(calls[1])
+	for _, want := range []string{"vendors|advice", "core|adjacent|off", "plan, a syllabus"} {
+		if !strings.Contains(sys, want) {
+			t.Fatalf("the labeller's enumeration must be defined (%q):\n%s", want, sys)
+		}
+	}
+	user := userMsg(calls[1])
+	for _, want := range append([]string{p.Offer, p.Buyer}, candidates...) {
+		if !strings.Contains(user, want) {
+			t.Fatalf("the labeller must see %q:\n%s", want, user)
+		}
+	}
+}
+
+// A run never fails on the filter: a labeller that answers with the wrong
+// number of labels is an error, and the unlabelled list goes through.
+func TestQueriesSurviveALabellerThatFails(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
+		if strings.Contains(msgs(body), "label the questions") {
+			return `{"labels":[{"shape":"vendors","fit":"core"}]}`
+		}
+		return `{"queries":["q1","q2","q3","q4","q5","q6","q7","q8","q9","q10","q11","q12"]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	p := Profile{Domain: "acme.com", Name: "Acme", What: "an old what", Audience: "an old audience"}
+	qs, err := c.Queries(context.Background(), p, 4, nil, nil)
+	if err != nil {
+		t.Fatalf("a labeller failure is logged, never fatal: %v", err)
+	}
+	if got := strings.Join(qs, "|"); got != "q1|q2|q3|q4" {
+		t.Fatalf("the unlabelled list, capped: %q", got)
+	}
+	// A profile stored before spec 24 carries no buyer; the labeller reads
+	// the fields it does carry.
+	if u := userMsg(calls[1]); !strings.Contains(u, "an old what") || !strings.Contains(u, "an old audience") {
+		t.Fatalf("the labeller falls back to what/audience:\n%s", u)
+	}
+	if labels, err := c.LabelQueries(context.Background(), p, []string{"a", "b"}); err == nil {
+		t.Fatalf("one label for two questions is an error, got %v", labels)
 	}
 }
