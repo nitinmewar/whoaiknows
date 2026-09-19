@@ -8,6 +8,8 @@ import './analytics'
 // the landing; Landing.tsx keeps its own imports and Vite emits each once.
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './pages/fonts.css'
+// Tailwind, for the dashboard. No preflight — see the header of tw.css.
+import './tw.css'
 import App from './App'
 
 createRoot(document.getElementById('root')!).render(
