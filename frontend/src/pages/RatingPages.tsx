@@ -3,7 +3,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useApp, useSiteRating } from '../AppLayout'
-import { BrandRow, Card, CopyButton, Eyebrow, Group, PageHead, Tag, tabular } from '../components/ui'
+import { BrandRow, Card, CopyButton, Eyebrow, Group, PageHead, Scroller, Tag, tabular } from '../components/ui'
 import { Gain } from '../components/ResultView'
 import BotMatrix from '../components/BotMatrix'
 import { EarnSection } from '../components/Earn'
@@ -74,7 +74,10 @@ export function SourcesPage() {
             )}
             {sources.length ? (
               <Card sx={{ p: 0, overflow: 'hidden' }}>
-                <Box sx={{ overflowX: 'auto' }}>
+                {/* A bare overflow box scrolls by touch and by nothing else:
+                    no fade to say it scrolls, no focus to reach it from a
+                    keyboard. Same component as every other wide table here. */}
+                <Scroller note="Scroll sideways for the count and your move">
                   <Table size="small">
                     <TableHead>
                       <TableRow>
@@ -115,7 +118,7 @@ export function SourcesPage() {
                       ))}
                     </TableBody>
                   </Table>
-                </Box>
+                </Scroller>
               </Card>
             ) : (
               <Typography color="text.secondary">No sources were cited in this run.</Typography>

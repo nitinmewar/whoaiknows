@@ -280,13 +280,20 @@ export function BarRows({ rows, label }: {
 // shared edge one pixel instead of two (openpanel's billing usage grid:
 // `-m-4 mb-4 grid [&>div]:shadow-[0_0_0_0.5px]`). The card it sits in needs
 // `overflow: hidden`, or the bleed squares off its bottom corners.
-export function InsetStats({ children, pad = 2, cols = 3 }: { children: ReactNode; pad?: number; cols?: number }) {
+export function InsetStats({ children, pad = 2, cols = 3, bleed = true }: {
+  children: ReactNode; pad?: number; cols?: number
+  // A card that already has `p: 0` puts this at its edge with no margin to
+  // undo — and a negative margin there makes the grid wider than its parent,
+  // which reports as inner overflow on every measurement pass even though the
+  // card clips it. `pad` stays the cell padding either way.
+  bleed?: boolean
+}) {
   const t = useTokens()
   return (
     <Box sx={{
       display: 'grid',
       gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: `repeat(${cols}, minmax(0, 1fr))` },
-      mx: -pad, mb: -pad, mt: pad,
+      ...(bleed ? { mx: -pad, mb: -pad, mt: pad } : null),
       '& > *': { px: pad, py: 1.75, minWidth: 0, boxShadow: `0 0 0 0.5px ${t.border}` },
     }}>
       {children}

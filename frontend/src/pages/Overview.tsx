@@ -338,9 +338,9 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           are ONE reading, so they are one container — with the chart bled to
           both edges of it, which is the only full-bleed thing on the page and
           therefore the page's single visual moment. */}
-      <Card sx={{ p: 2.5, overflow: 'hidden' }}>
+      <Card sx={{ p: 0, overflow: 'hidden' }}>
         <Box sx={{
-          mx: -2.5, mt: -2.5, px: 2.5, pt: 2.5, pb: 2.5, borderBottom: 1, borderColor: 'divider',
+          p: 2.5, borderBottom: 1, borderColor: 'divider',
           display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'auto minmax(0, 1fr)' },
           gap: { xs: 2.5, md: 5 }, alignItems: 'start',
         }}>
@@ -374,23 +374,26 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
             const { lines, labels } = trendLines(trend)
             return (
               <>
-                <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', mb: 1 }}>
+                <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', mb: 1, px: 2.5 }}>
                   <Typography variant="h4" component="h2">Score over time</Typography>
                   <Typography variant="caption" color="text.secondary">{trend.length} runs. Overall leads; pick an engine to read it against.</Typography>
                 </Stack>
-                {/* Edge to edge. A trend line boxed inside the same padding as
-                    a stat is a trend line nobody looks at. */}
-                <Box sx={{ mx: -2.5 }}><Chart lines={lines} labels={labels} focus={focus} /></Box>
-                <Legend lines={lines} focus={focus} onFocus={setFocus} />
-                {modelChanges(trend).map((line) => (
-                  <Typography key={line} variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
-                    Model changed {line}. Compare runs on either side with care.
-                  </Typography>
-                ))}
+                {/* Edge to edge — the band pads its own text and leaves the
+                    plot unpadded, rather than the plot undoing a padding it
+                    would then be wider than. */}
+                <Chart lines={lines} labels={labels} focus={focus} />
+                <Box sx={{ px: 2.5 }}>
+                  <Legend lines={lines} focus={focus} onFocus={setFocus} />
+                  {modelChanges(trend).map((line) => (
+                    <Typography key={line} variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
+                      Model changed {line}. Compare runs on either side with care.
+                    </Typography>
+                  ))}
+                </Box>
               </>
             )
           })() : (
-            <>
+            <Box sx={{ px: 2.5 }}>
               <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', mb: 1.5 }}>
                 <MetricTabs value={metric} onChange={setMetric} options={[{ value: 'score', label: 'Score' }, { value: 'visibility', label: 'Visibility' }]} />
                 <Typography variant="caption" color="text.secondary">By engine, this run</Typography>
@@ -410,17 +413,19 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
                 A trend line appears once there is a second run to compare against.
               </Typography>
-            </>
+            </Box>
           )}
         </Box>
 
-        {/* One group bled to the card's edges with hairlines between the
-            cells, not three cards in a row. */}
-        <InsetStats pad={2.5} cols={3}>
+        {/* One group at the card's edges with hairlines between the cells,
+            not three cards in a row. */}
+        <Box sx={{ mt: 2.5 }}>
+          <InsetStats pad={2.5} cols={3} bleed={false}>
           <Figure label="Named in" value={named} unit={`of ${r.Overall.Attempted}`} size={24} />
           <Figure label="Cited as a source" value={r.Overall.Cited ?? '–'} unit={r.Overall.Cited != null ? 'answers' : undefined} size={24} />
-          <Figure label="Share of voice" value={ownRank > 0 ? ownRank : '–'} unit={ownRank > 0 ? `of ${sov.length}` : undefined} size={24} />
-        </InsetStats>
+            <Figure label="Share of voice" value={ownRank > 0 ? ownRank : '–'} unit={ownRank > 0 ? `of ${sov.length}` : undefined} size={24} />
+          </InsetStats>
+        </Box>
       </Card>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 2 }}>
@@ -541,7 +546,10 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
                   </Typography>
                 )}
               </Box>
-              <Box sx={{ minWidth: 0 }}>
+              {/* Stacked on a phone the two lists run together, so the
+                  second one takes the rule the column border gives it on a
+                  wide screen. */}
+              <Box sx={{ minWidth: 0, borderTop: { xs: 1, md: 0 }, borderColor: 'divider', pt: { xs: 1.5, md: 0 } }}>
                 <Typography variant="overline" component="p" color="text.secondary" sx={{ px: 2, pb: 1 }}>Lose</Typography>
                 {lost.length ? lost.map((l) => (
                   <Box key={l.query} sx={{ px: 2, py: 1.25, borderTop: 1, borderColor: 'divider', minWidth: 0 }}>

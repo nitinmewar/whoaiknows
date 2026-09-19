@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
-import { Card, MetricCell, PageHead, Tag, tabular } from '../components/ui'
+import { Card, MetricCell, PageHead, Scroller, Tag, tabular } from '../components/ui'
 import { NoSite } from './Lists'
 import { ApiError, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
@@ -76,6 +76,10 @@ export default function RunsPage() {
       )}
 
       <Card sx={{ p: 0, overflow: 'hidden' }}>
+        {/* The Card clips, so on a phone the last three columns were simply
+            gone — 281px of the table unreachable by any gesture. Scroller is
+            the one that scrolls, fades the cut edge and takes focus. */}
+        <Scroller note="Scroll sideways for the score and the report">
         <Table size="small">
           <TableHead>
             <TableRow>
@@ -122,6 +126,7 @@ export default function RunsPage() {
             ))}
           </TableBody>
         </Table>
+        </Scroller>
       </Card>
     </Stack>
   )
