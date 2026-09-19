@@ -1,0 +1,111 @@
+import { Dashboard } from './Overview'
+import { sample } from '../sample'
+import type { Fixes, Rating, TrendPoint } from '../api'
+
+// A fixture Overview, mounted at /app/__fixture in dev only (App.tsx guards
+// the route with `import.meta.env.DEV`, which Vite folds to false and shakes
+// out of a production build). Spec/26 §8 asks for the four block titles, the
+// six fix-card fields and the empty states to be checked in a browser against
+// a FIXTURE rating — a real run bills six engines, and the paid rating in the
+// dev database is not a test fixture.
+//
+// `?state=` picks which of §8's cases is rendered:
+//   (none)     losses, no fix marked done  → 4.4 absent, 4.3 carries the line
+//   done       one fix marked done         → 4.4 present
+//   no-losses  every question named        → 4.2's named-everywhere sentence
+
+const q = sample.Queries
+
+const rating: Rating = {
+  ...sample,
+  Overall: { ...sample.Overall, Cited: 3, Named: 9, Recommended: 2, Searched: 14, ExternalShare: 0.82 },
+  Results: sample.Results.map((x, i) => ({
+    ...x,
+    Named: x.Mentioned,
+    Cited: i % 5 === 0,
+    Recommended: x.Position === 1,
+    Searched: i % 7 !== 0,
+    Missing: i === 3,
+    Brands: x.Mentioned ? null : ['River City Bicycles', 'Western Bikeworks'],
+    OwnURLs: i % 5 === 0 ? ['https://haldenbikes.com/fitting'] : null,
+  })),
+  ShareOfVoice: [
+    { Brand: 'River City Bicycles', Own: false, ByEngine: {}, Total: 24 },
+    { Brand: 'haldenbikes.com', Own: true, ByEngine: {}, Total: 9 },
+    { Brand: 'Western Bikeworks', Own: false, ByEngine: {}, Total: 7 },
+    { Brand: 'Sellwood Cycle Repair', Own: false, ByEngine: {}, Total: 4 },
+    { Brand: 'Bike Gallery', Own: false, ByEngine: {}, Total: 2 },
+  ],
+  Diagnoses: [
+    {
+      Query: q[1], Named: 0, Attempted: 4,
+      Winners: ['River City Bicycles'], Hosts: ['yelp.com', 'reddit.com'], Pages: ['https://yelp.com/biz/river-city'],
+      Why: "River City's fitting page states the price and the session length in its first paragraph; yours has no fitting page.",
+    },
+    { Query: q[3], Named: 0, Attempted: 4, Winners: ['Western Bikeworks'], Hosts: ['bikeportland.org'], Pages: null, Why: '' },
+  ],
+  Claims: [
+    { Engine: 'gemini', Query: q[2], Claim: 'Halden Bikes closed its Portland store in 2024', Correction: 'The shop has traded on SE Division since 2011.' },
+  ],
+  Artifacts: [
+    { Kind: 'faq_page', Title: 'Bike fitting FAQ, ready to paste', Lang: 'markdown', Content: '## How much does a bike fitting cost?\n\nA full fitting at Halden Bikes is $195 and takes about two hours.\n\n## Do I need an appointment?\n\nYes — fittings are booked one to two weeks out.' },
+  ],
+  Fixes: [...(sample.Fixes ?? [])].sort((a, b) => (b.Artifact ? 1 : 0) - (a.Artifact ? 1 : 0)).map((f, i) => ({
+    ...f,
+    Effort: (['S', 'M', 'L'] as const)[i % 3],
+    Bucket: (['create', 'refresh', 'technical'] as const)[i % 3],
+    Detail: f.Detail || 'Engines answered this question four times and cited a review site every time; nothing on your own domain answers it.',
+    Displaces: i === 0 ? 'River City Bicycles' : '',
+  })),
+}
+
+const noLosses: Rating = {
+  ...rating,
+  Results: rating.Results.map((x) => ({ ...x, Missing: false, Mentioned: true, Named: true })),
+}
+
+const doneFixes: Fixes = {
+  fixes: [{
+    key: 'faq',
+    marked_at: new Date(Date.now() - 3 * 86400000).toISOString(),
+    baseline: { queries: [q[1], q[3]], named: 1, score: 58, mentioned: 1, attempted: 24, at: '' },
+    now: { queries: [q[1], q[3]], named: 5, score: 63, mentioned: 5, attempted: 24, at: '' },
+    verified_at: new Date(Date.now() - 2 * 86400000).toISOString(),
+    verify_note: '',
+  }],
+  candidates: [],
+}
+
+const trend: TrendPoint[] = [
+  { id: 1, kind: 'weekly', at: '2026-08-25T00:00:00Z', score: 58, engines: { chatgpt: 60, gemini: 55 }, models: { chatgpt: 'gpt-5', gemini: 'gemini-2.5' } },
+  { id: 2, kind: 'weekly', at: '2026-09-01T00:00:00Z', score: 63, engines: { chatgpt: 66, gemini: 58 }, models: { chatgpt: 'gpt-5', gemini: 'gemini-3' } },
+]
+
+// The two endpoints the Overview loads after mount, answered locally so the
+// fixture never touches the API (and never a paid engine).
+function stub(state: string | null) {
+  const real = window.fetch
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+    if (url.includes('/api/site/trend')) return Response.json({ runs: trend })
+    if (url.includes('/api/site/fixes')) {
+      return Response.json(state === 'done' ? doneFixes : { fixes: [], candidates: [] })
+    }
+    return real(input, init)
+  }
+}
+
+export default function FixturePage() {
+  const state = new URLSearchParams(location.search).get('state')
+  stub(state)
+  return (
+    <div className="wk-app mx-auto min-w-0 max-w-[1280px] px-4 py-6 md:px-6">
+      <Dashboard
+        r={state === 'no-losses' ? noLosses : rating}
+        full="/r/fixture/full"
+        weekly={state !== 'first'}
+        ranAt="2026-09-19T09:00:00Z"
+      />
+    </div>
+  )
+}

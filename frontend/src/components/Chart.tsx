@@ -3,10 +3,14 @@ import { Box, Stack, Typography } from '@mui/material'
 import { useReducedMotion } from 'motion/react'
 import { easeCss, series, shadow, useTokens } from '../theme'
 import { BrandMark, tabular } from './ui'
+import { EngineLogo } from './EngineLogo'
 
 // `index` is the series' place in the legend, not a hue. Nothing here picks a
 // colour from it any more: see theme.ts for why the rainbow went.
-export type Line = { name: string; index: number; own?: boolean; values: (number | null)[] }
+// `engine` is the engine KEY when a series is an engine, so the legend and the
+// tooltip can show the vendor's own mark instead of naming it in plain text
+// with a line swatch. A brand series (the competitors board) has none.
+export type Line = { name: string; index: number; own?: boolean; values: (number | null)[]; engine?: string }
 
 // The viewBox width tracks the element's real width, so the plot fills its
 // panel instead of being letterboxed inside it. The SVG is `width: 100%` over
@@ -200,7 +204,9 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
           <Typography sx={{ fontSize: 12, color: t.tipFaint, mb: 0.75 }}>{labels[hover]}</Typography>
           {rows.map((l) => (
             <Stack key={l.name} direction="row" sx={{ alignItems: 'center', gap: 1, height: 22 }}>
-              <Box sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: l.own ? c.hero : t.tipFaint, flex: 'none' }} />
+              {l.engine
+                ? <EngineLogo engine={l.engine} size={13} onDark />
+                : <Box sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: l.own ? c.hero : t.tipFaint, flex: 'none' }} />}
               <Typography sx={{ flex: 1, fontSize: 13, color: 'inherit' }} noWrap>{l.name}</Typography>
               <Typography sx={{ fontSize: 13, fontWeight: 500, color: 'inherit', ...tabular }}>{l.values[hover]}{suffix}</Typography>
             </Stack>
@@ -244,7 +250,11 @@ export function Legend({ lines, focus, onFocus }: {
                 '&:hover': onFocus && !l.own ? { color: 'text.primary', bgcolor: t.sunken } : undefined,
               }}
             >
-              <Box component="span" sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: swatch, flex: 'none' }} />
+              {/* The mark is the identity; the swatch only stands in when
+                  there is no mark (Overall, and the brand series). */}
+              {l.engine
+                ? <EngineLogo engine={l.engine} size={13} />
+                : <Box component="span" sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: swatch, flex: 'none' }} />}
               {l.name}
             </Box>
           </Box>

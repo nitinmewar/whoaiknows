@@ -557,7 +557,7 @@ export function Figure({ label, value, unit, note, size = 56, tone }: {
         }}>
           {value}
         </Box>
-        {unit && <Box component="span" sx={{ fontSize: Math.round(size * 0.3), color: 'text.secondary', ...tabular }}>{unit}</Box>}
+        {unit && <Box component="span" sx={{ fontSize: Math.max(12, Math.round(size * 0.3)), color: 'text.secondary', ...tabular }}>{unit}</Box>}
       </Stack>
       {note && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{note}</Typography>}
     </Box>

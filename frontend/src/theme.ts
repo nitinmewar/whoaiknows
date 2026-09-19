@@ -71,7 +71,7 @@ export type Tone = 'neutral' | 'you' | 'good' | 'warn' | 'bad'
 // `link` is kept as a name so callers need not change, and points at ink.
 //
 // `good`/`warn`/`bad` are the three steps of the score band (api.band:
-// Recommended · Sometimes mentioned · Mostly invisible), generated the way the
+// Recommended · Sometimes named · Mostly invisible), generated the way the
 // system generates every hue: the same locked lightness step the brand's own
 // `you-10` and `error-10` sit on (L 46 light, L 71 dark), at the band's hue.
 // The recipe reproduces #93342C and #DE867B exactly, which is how we know it

@@ -31,6 +31,8 @@
 @source "./pages/Account.tsx";
 @source "./pages/Perception.tsx";
 @source "./pages/Auth.tsx";
+@source "./components/EngineLogo.tsx";
+@source "./components/Chart.tsx";
 @source "./AppLayout.tsx";
 
 /* The token bridge. Not one hex code lives here: every value is a `--wk-*`
@@ -110,6 +112,22 @@
   .wk-app :is(button, input, select, textarea):not(.wk-landing, .wk-landing *) {
     font: inherit;
     color: inherit;
+  }
+  /* Earned by a screenshot, not assumed: without these two the browser's own
+     button chrome came through on every shadcn trigger (a bordered grey box
+     around "The wrong claim"), and an <a> inside a Button rendered underlined.
+     Both are things full preflight would do globally and neither can reach
+     the landing here. MUI's own button and link styles are unlayered, so they
+     still outrank this and are unaffected. */
+  .wk-app :is(button, [type='button'], [type='submit'], [type='reset']):not(.wk-landing, .wk-landing *) {
+    background-color: transparent;
+    background-image: none;
+    border: 0;
+    text-align: inherit;
+  }
+  .wk-app a:not(.wk-landing *, .MuiLink-root, .MuiButtonBase-root) {
+    color: inherit;
+    text-decoration: inherit;
   }
   .wk-app hr:not(.wk-landing *) { border: 0; border-top: 1px solid var(--wk-border); margin: 0; }
 }
