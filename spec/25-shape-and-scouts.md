@@ -72,6 +72,7 @@ type Scout struct {
     Query    string
     Named    int      // engines naming the customer
     Brands   []string // rivals named, most engines first, capped at 5
+    Rivals   int      // engines whose answer named a rival: the crowd
     Engines  int      // engines that answered
     Searched int
 }

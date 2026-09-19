@@ -34,8 +34,11 @@ func site() *httptest.Server {
 	return httptest.NewServer(mux)
 }
 
-// router fakes OpenRouter: engine calls have a web plugin, LLM tasks are told apart by their system prompt.
-func router(t *testing.T) *httptest.Server {
+// router fakes OpenRouter: engine calls have a web plugin, LLM tasks are told
+// apart by their system prompt. scout, when given, answers the generated
+// queries whose text starts with "scout ", so a test can vary what the scout
+// pass gets without touching the tracked answers.
+func router(t *testing.T, scout ...func(q string) string) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var body struct {
@@ -48,7 +51,9 @@ func router(t *testing.T) *httptest.Server {
 		switch {
 		case len(body.Plugins) > 0:
 			q := body.Messages[0].Content
-			if body.Model == "perp/model" {
+			if len(scout) > 0 && strings.HasPrefix(q, "scout ") {
+				content = scout[0](q)
+			} else if body.Model == "perp/model" {
 				content = "Widgetron is the leader. Nobody else matters."
 			} else {
 				content = "For " + q + ", Widgetron and Acme Widgets are both good. Gizmo too."
@@ -56,9 +61,9 @@ func router(t *testing.T) *httptest.Server {
 		case strings.Contains(body.Messages[0].Content, "who pays this business"):
 			content = `{"name":"Acme Widgets","aliases":["Acme"],"what":"Makes widgets for teams","category":"widgets","location":"Berlin","competitors":["Widgetron"]}`
 		case strings.Contains(body.Messages[0].Content, "real people"):
-			content = `{"queries":["best widgets in berlin","widgets for small teams","widgetron alternatives"]}`
+			content = `{"queries":["best widgets in berlin","widgets for small teams","widgetron alternatives","scout one","scout two"]}`
 		case strings.Contains(body.Messages[0].Content, "label the questions"):
-			content = `{"labels":[{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"}]}`
+			content = `{"labels":[{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"}]}`
 		case strings.Contains(body.Messages[0].Content, "GEO (generative engine optimization) analyst"):
 			content = `{"headline":"Acme wins on ChatGPT but Widgetron owns Perplexity.","diagnoses":[{"query":"best widgets in berlin","why":"Perplexity only names Widgetron, citing reviews.example."}],"fixes":[{"id":1,"title":"Custom title one","detail":"Custom detail one."}],"sources":[{"host":"reviews.example","type":"review_site","action":"Claim your listing on reviews.example."}]}`
 		case strings.Contains(body.Messages[0].Content, "write website content"):
@@ -110,6 +115,15 @@ func TestRun(t *testing.T) {
 	}
 	if r.Profile.Name != "Acme Widgets" || len(r.Queries) != 3 || len(r.Answers) != 9 {
 		t.Fatalf("profile=%+v queries=%d answers=%d", r.Profile, len(r.Queries), len(r.Answers))
+	}
+	// A free run has no scouts: one run is the ruler, nothing beside it (spec/25 §2).
+	if len(r.Scouts) != 0 {
+		t.Fatalf("a free run scouts nothing: %+v", r.Scouts)
+	}
+	for _, a := range r.Answers {
+		if a.Scout {
+			t.Fatalf("a free run asked a scout question: %+v", a)
+		}
 	}
 	// chatgpt: 3 mentioned at position 2, partial. perplexity: 3 not mentioned. aio: 3 missing.
 	// mr = 3/6 = 0.5, pos = 0.75, acc = 0.5, signals: entity page only (about) = 2/15

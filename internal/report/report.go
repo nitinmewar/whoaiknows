@@ -294,6 +294,19 @@ func Weekly(now *rating.Rating, hist []*rating.Rating, dashboardURL string) (sub
 		}
 	}
 
+	// Scouts are the questions asked beside the list this week (spec/25 §2).
+	// The evidence is the crowd: promoting one is the customer's call.
+	if n := len(now.Scouts); n > 0 {
+		crowded := 0
+		for _, s := range now.Scouts {
+			if s.Rivals >= 3 {
+				crowded++
+			}
+		}
+		fmt.Fprintf(&b, "\n%s scouted; on %d of them rivals were named on 3 or more engines.\nTrack the ones you want measured: %s/queries\n",
+			plural(n, "new question"), crowded, dashboardURL)
+	}
+
 	fmt.Fprintf(&b, "\nSee everything, with the code to paste: %s\n\nYou get this once a week, after each run.\n", dashboardURL)
 	return subject, b.String()
 }
