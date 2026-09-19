@@ -66,13 +66,13 @@ export function DraftsPage() {
               <TableBody>
                 {drafts.map((d) => (
                   <TableRow key={d.id}>
-                    <TableCell sx={{ fontWeight: 600 }}>{name(d)}</TableCell>
+                    <TableCell sx={{ fontWeight: 500 }}>{name(d)}</TableCell>
                     <TableCell sx={{ color: 'text.secondary' }}>{draftKind(d)}</TableCell>
                     <TableCell sx={tabular}>{when(d.created_at)}</TableCell>
                     <TableCell sx={{ whiteSpace: 'normal', color: 'text.secondary' }}>
                       {d.error
-                        ? <Tag tone="red">{d.error}</Tag>
-                        : d.body ? summary(d.body) : <Tag tone="blue">Writing</Tag>}
+                        ? <Tag tone="bad">{d.error}</Tag>
+                        : d.body ? summary(d.body) : <Tag>Writing</Tag>}
                     </TableCell>
                     <TableCell align="right">
                       <Button component={RouterLink} to={`/app/drafts/${d.id}`} size="small" variant="text">Open</Button>
@@ -122,7 +122,7 @@ function Blocks({ body, jsonld }: { body: RewriteBody; jsonld?: string }) {
           <Stack sx={{ gap: 1.5 }}>
             {body.faq.map((f, i) => (
               <Box key={i}>
-                <Typography sx={{ fontWeight: 600 }}>{f.q}</Typography>
+                <Typography sx={{ fontWeight: 500 }}>{f.q}</Typography>
                 <Typography color="text.secondary">{f.a}</Typography>
               </Box>
             ))}

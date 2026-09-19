@@ -150,7 +150,7 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
           <TableBody>
             <TableRow sx={{ bgcolor: t.sunken }}>
               <TableCell sx={{ color: 'text.disabled', ...tabular }}>–</TableCell>
-              <TableCell sx={{ fontWeight: 600 }}>
+              <TableCell sx={{ fontWeight: 500 }}>
                 <BrandRow name={r.Profile.name || r.Domain} index={0} bold suffix={<Tag tone="green">you</Tag>} />
               </TableCell>
               <TableCell align="right">

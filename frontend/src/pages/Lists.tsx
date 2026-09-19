@@ -107,7 +107,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
             }}>
               <Typography variant="body2" color="text.disabled" sx={{ width: 20, ...tabular }}>{i + 1}</Typography>
               <Typography sx={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}>{x.text}</Typography>
-              {x.source === 'auto' && <Tag tone="grey">suggested</Tag>}
+              {x.source === 'auto' && <Tag>suggested</Tag>}
               <IconButtonSquare label={`Remove ${x.text}`} onClick={() => setItems(items.filter((_, j) => j !== i))}>
                 <CloseRoundedIcon />
               </IconButtonSquare>

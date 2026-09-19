@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, Link, Paper, Stack, Typography } from '@mui/material'
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded'
@@ -6,7 +6,7 @@ import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
 import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRounded'
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded'
 import NorthEastRoundedIcon from '@mui/icons-material/NorthEastRounded'
-import { mono, seriesColor, useTokens, type Tone } from '../theme'
+import { mono, useTokens, type Tone } from '../theme'
 import { pagePath, safeURL } from '../api'
 
 // General Sans has no `tnum` feature, so `tabular-nums` alone does nothing on
@@ -46,7 +46,7 @@ export function PageLink({ url, host }: { url: string; host: string }) {
   const path = pagePath(url)
   const inner = (
     <>
-      <Box component="span" sx={{ fontWeight: 600 }}>{host}</Box>
+      <Box component="span" sx={{ fontWeight: 500 }}>{host}</Box>
       {path !== 'home page' && <Box component="span" sx={{ color: 'text.secondary' }}>{path}</Box>}
     </>
   )
@@ -89,9 +89,12 @@ export function Eyebrow({ children }: { children: ReactNode }) {
   return <Typography variant="overline" component="p" color="text.secondary">{children}</Typography>
 }
 
-// Tag is the only coloured fill in the interface: source type, fix category,
-// verdict band, state. Never a border, never a call to action.
-export function Tag({ tone = 'grey', children }: { tone?: Tone; children: ReactNode }) {
+// Tag is the landing's name mark (`.nm`) as a component: a wash behind ink,
+// 2px, never a border and never a call to action. The tone changes the ink
+// only, and there are five of them — `you` and the three band steps mean
+// something; everything else is `neutral`. A label is not a measurement, so
+// a source type and a fix category no longer get a hue each.
+export function Tag({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
   const t = useTokens()
   const [bg, fg] = t.tag[tone]
   return (
@@ -121,25 +124,20 @@ export function Delta({ value, suffix = '', size = 12 }: { value: number | null 
   )
 }
 
-// MetricCell is the one way a number appears in a table. `kind` picks the
-// affordance: a series dot for a score, a hash for a position, a colour bar for
-// sentiment, nothing for a plain count.
-export function MetricCell({ value, delta, deltaSuffix, kind = 'plain', color, tone }: {
+// MetricCell is the one way a number appears in a table: the value, and the
+// move against the run before if there is one. It used to carry a `dot` in
+// that brand's series colour, which was the legend key back to the chart —
+// with the rainbow gone there is nothing for a dot to say, and the row
+// already opens with the brand's own mark.
+export function MetricCell({ value, delta, deltaSuffix, tone }: {
   value: ReactNode
   delta?: number | null
   deltaSuffix?: string
-  kind?: 'plain' | 'dot' | 'position' | 'bar'
-  color?: string
   tone?: string
 }) {
   return (
-    <Stack direction="row" component="span" sx={{ alignItems: 'center', gap: 1, whiteSpace: 'nowrap', ...tabular }}>
-      {kind === 'dot' && color && <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: color, flex: 'none' }} />}
-      {kind === 'bar' && color && <Box component="span" sx={{ width: 2, height: 12, borderRadius: 0.5, bgcolor: color, flex: 'none' }} />}
-      <Box component="span" sx={{ color: tone }}>
-        {kind === 'position' && <Box component="span" sx={{ color: 'text.disabled', mr: 0.25 }}>#</Box>}
-        {value}
-      </Box>
+    <Stack direction="row" component="span" sx={{ alignItems: 'center', gap: 1, whiteSpace: 'nowrap', justifyContent: 'flex-end', ...tabular }}>
+      <Box component="span" sx={{ color: tone }}>{value}</Box>
       {delta !== undefined && <Delta value={delta} suffix={deltaSuffix} />}
     </Stack>
   )
@@ -152,7 +150,7 @@ export function RankBadge({ label, rank, of, up }: { label: string; rank: number
   return (
     <Stack direction="row" component="span" sx={{ alignItems: 'center', gap: 0.75, fontSize: 13, whiteSpace: 'nowrap' }}>
       <Box component="span" sx={{ color: 'text.secondary' }}>{label}</Box>
-      <Box component="span" sx={{ fontWeight: 600, ...tabular }}>{rank}/{of}</Box>
+      <Box component="span" sx={{ fontWeight: 500, ...tabular }}>{rank}/{of}</Box>
       {up != null && <Icon sx={{ fontSize: 14, color: up ? 'success.main' : 'error.main' }} />}
     </Stack>
   )
@@ -165,7 +163,7 @@ export function Stat({ label, value, delta, deltaSuffix, tone }: {
     <Box sx={{ minWidth: 0 }}>
       <Typography variant="body2" color="text.secondary" noWrap>{label}</Typography>
       <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1, mt: 0.25 }}>
-        <Typography sx={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.1, color: tone ?? 'text.primary', ...tabular }}>
+        <Typography sx={{ fontSize: 24, fontWeight: 500, letterSpacing: '-0.02em', lineHeight: 1.1, color: tone ?? 'text.primary', ...tabular }}>
           {value}
         </Typography>
         {delta !== undefined && <Delta value={delta} suffix={deltaSuffix} />}
@@ -192,18 +190,21 @@ export function StatRow({ children }: { children: ReactNode }) {
 // BrandMark is a monogram, not a favicon. Real logos would mean sending every
 // competitor domain a customer tracks to a third-party icon service on page
 // load; a monogram leaks nothing and needs no CSP exception.
-export function BrandMark({ name, size = 20, index }: { name: string; size?: number; index?: number }) {
-  const { dark } = useTokens()
-  const slot = index ?? hash(name)
-  const letters = initials(name)
+//
+// It is the landing's `.mg` exactly: the wash behind ink for every brand, and
+// `.mg.you` — teal behind paper — for yours. It used to take a hue per brand
+// off a categorical ramp, which put eight unrelated colours in a table whose
+// own design system has one accent.
+export function BrandMark({ name, size = 20, own }: { name: string; size?: number; own?: boolean }) {
+  const t = useTokens()
   return (
     <Box aria-hidden sx={{
-      width: size, height: size, flex: 'none', borderRadius: '6px',
+      width: size, height: size, flex: 'none', borderRadius: '2px',
       display: 'grid', placeItems: 'center',
-      bgcolor: seriesColor(dark, slot), color: '#fff',
-      fontSize: size * 0.46, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1,
+      bgcolor: own ? t.you : t.sunken, color: own ? t.page : t.text,
+      fontSize: Math.round(size * 0.5), fontWeight: 500, letterSpacing: 0, lineHeight: 1,
     }}>
-      {letters}
+      {initials(name)}
     </Box>
   )
 }
@@ -216,17 +217,22 @@ function initials(name: string): string {
   return out || '?'
 }
 
-function hash(s: string): number {
-  let h = 0
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
-  return Math.abs(h)
-}
-
-export function BrandRow({ name, index, bold, size, suffix }: { name: string; index?: number; bold?: boolean; size?: number; suffix?: ReactNode }) {
+// `wrap` is for the one column that must never be abbreviated: the row's own
+// identifier. Truncating the brand name in the brand table is the table
+// failing at its only job, so the board passes `wrap` and the name breaks
+// over two lines instead of becoming "Sellwo…".
+export function BrandRow({ name, own, bold, size, suffix, wrap }: {
+  name: string; own?: boolean; bold?: boolean; size?: number; suffix?: ReactNode; wrap?: boolean
+}) {
   return (
     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
-      <BrandMark name={name} index={index} size={size} />
-      <Typography noWrap sx={{ fontWeight: bold ? 600 : 'inherit', fontSize: 'inherit' }}>{name}</Typography>
+      <BrandMark name={name} own={own} size={size} />
+      <Typography
+        noWrap={!wrap}
+        sx={{ fontWeight: bold ? 500 : 'inherit', fontSize: 'inherit', minWidth: 0, ...(wrap && { whiteSpace: 'normal' }) }}
+      >
+        {name}
+      </Typography>
       {suffix}
     </Stack>
   )
@@ -341,3 +347,141 @@ export function VerdictLine({ prefix, children, ranks }: { prefix: string; child
     </Stack>
   )
 }
+
+// ---------------------------------------------------------------------------
+// The three shapes every screen is built from.
+// ---------------------------------------------------------------------------
+
+// Group is the product's ONE list shape: a section title outside the
+// container, and inside it one bordered sheet whose rows are separated by
+// hairlines. Never a card per row. This is Netflix's "Manage profile and
+// preferences" and Polar's billing settings — the section label sits above
+// the container, and a group of one row still gets a container.
+//
+// The rule lives on the container (`& > * + *`), so a caller adds and removes
+// rows without maintaining `borderBottom: i < n - 1` by hand, which is what
+// every list here was doing separately.
+export function Group({ title, lead, action, children, inset = false }: {
+  title?: ReactNode
+  lead?: ReactNode
+  action?: ReactNode
+  children: ReactNode
+  // Inset dividers start at the text, not the container edge, for a list
+  // whose rows open with a mark. Full-bleed is the default.
+  inset?: boolean
+}) {
+  return (
+    <Box component="section" sx={{ minWidth: 0 }}>
+      {(title || action) && (
+        <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, mb: 1.25 }}>
+          <Box sx={{ minWidth: 0 }}>
+            {title && <Typography variant="h4" component="h2">{title}</Typography>}
+            {lead && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, maxWidth: '72ch' }}>{lead}</Typography>}
+          </Box>
+          {action}
+        </Stack>
+      )}
+      <Paper sx={{
+        minWidth: 0, overflow: 'hidden',
+        '& > * + *': { borderTop: 1, borderColor: 'divider', ...(inset && { marginLeft: '44px', paddingLeft: 0 }) },
+      }}>
+        {children}
+      </Paper>
+    </Box>
+  )
+}
+
+// A row inside a Group. Height is content-driven; the trailing slot is what a
+// settings row puts its value or its control in.
+export function Row({ children, trailing, sx }: { children: ReactNode; trailing?: ReactNode; sx?: object }) {
+  return (
+    <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, px: 2, minHeight: 52, py: 1.25, minWidth: 0, ...sx }}>
+      <Box sx={{ flex: 1, minWidth: 0 }}>{children}</Box>
+      {trailing}
+    </Stack>
+  )
+}
+
+// Figure is the number a screen exists to show. Size carries the hierarchy and
+// the weight does not: Mercury's Insights sets its headline at ~40px in a
+// regular weight over a 13px muted label, and the ratio between the two is the
+// whole design. General Sans ships 400 and 500 only, so that is the only way
+// this can work anyway.
+export function Figure({ label, value, unit, note, size = 56, tone }: {
+  label: ReactNode; value: ReactNode; unit?: ReactNode; note?: ReactNode; size?: number; tone?: string
+}) {
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Typography variant="overline" component="p" color="text.secondary">{label}</Typography>
+      <Stack direction="row" sx={{ alignItems: 'baseline', gap: 0.75, mt: 0.5 }}>
+        <Box component="span" sx={{
+          fontSize: size, fontWeight: 400, letterSpacing: '-0.035em', lineHeight: 1,
+          color: tone ?? 'text.primary', ...tabular,
+        }}>
+          {value}
+        </Box>
+        {unit && <Box component="span" sx={{ fontSize: Math.round(size * 0.3), color: 'text.secondary', ...tabular }}>{unit}</Box>}
+      </Stack>
+      {note && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{note}</Typography>}
+    </Box>
+  )
+}
+
+// A table too wide for its column scrolls inside this, and says so. A
+// scroller with no affordance is the bug: TAKES and TOGETHER were simply cut
+// off the competitors board with nothing on screen admitting it.
+//
+// Two signals, both driven by the real scroll position: the edge the content
+// continues past carries a fade, and a mono note under the table names the
+// hidden columns until the reader reaches them. Mercury's transactions table
+// does the first (the right-hand columns are deliberately clipped mid-word so
+// the cut edge is the signpost); the note is ours, because our hidden columns
+// are the point of the table rather than metadata.
+export function Scroller({ children, note }: { children: ReactNode; note?: string }) {
+  const t = useTokens()
+  const ref = useRef<HTMLDivElement>(null)
+  const [edge, setEdge] = useState({ left: false, right: false })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => setEdge({
+      left: el.scrollLeft > 1,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
+    })
+    read()
+    el.addEventListener('scroll', read, { passive: true })
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => { el.removeEventListener('scroll', read); ro.disconnect() }
+  }, [children])
+  const fade = (side: 'left' | 'right') => ({
+    content: '""', position: 'absolute' as const, top: 0, bottom: 0, [side]: 0, width: 32, pointerEvents: 'none' as const,
+    zIndex: 2, opacity: edge[side] ? 1 : 0, transition: 'opacity 150ms',
+    background: `linear-gradient(to ${side === 'left' ? 'right' : 'left'}, ${t.card}, ${t.card}00)`,
+  })
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Box sx={{ position: 'relative', minWidth: 0, '&::before': fade('left'), '&::after': fade('right') }}>
+        {/* tabIndex makes a scroll region reachable from the keyboard, which is
+            the other half of the affordance (WCAG 2.1.1). */}
+        <Box ref={ref} tabIndex={0} role="group" aria-label={note ?? 'Scrollable table'} sx={{ overflowX: 'auto', minWidth: 0 }}>
+          {children}
+        </Box>
+      </Box>
+      {note && edge.right && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ px: 2, py: 1, fontFamily: mono }}>
+          {note}
+        </Typography>
+      )}
+    </Box>
+  )
+}
+
+// The cells that stay put while the rest of a wide table scrolls under them.
+// The identifier is never the thing that scrolls away.
+export const frozen = (t: { card: string; border: string }, left = 0) => ({
+  position: 'sticky' as const, left, zIndex: 1, backgroundColor: t.card,
+  '&::after': {
+    content: '""', position: 'absolute', top: 0, bottom: 0, right: 0, width: '1px', backgroundColor: t.border,
+  },
+})

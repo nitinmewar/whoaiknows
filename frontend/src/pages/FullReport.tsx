@@ -46,7 +46,7 @@ function Signal({ ok, label, note, weight }: { ok: boolean; label: string; note:
       {ok ? <CheckRoundedIcon fontSize="small" color="success" /> : <CloseRoundedIcon fontSize="small" color="error" />}
       <Box sx={{ minWidth: 0 }}>
         <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
-          <Typography sx={{ fontWeight: 600 }}>{label}</Typography>
+          <Typography sx={{ fontWeight: 500 }}>{label}</Typography>
           {!ok && weight > 0 && (
             <Typography variant="caption" color="text.secondary" sx={tabular}>worth {weight}</Typography>
           )}
@@ -84,15 +84,15 @@ function AnswerBlock({ a, res }: { a: Answer; res?: Result }) {
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 1 }}>
         <Box sx={{ mr: 1 }}><EngineName engine={a.engine} size={16} bold /></Box>
         {a.err ? (
-          <Tag tone="grey">no result</Tag>
+          <Tag>no result</Tag>
         ) : res?.Mentioned ? (
           <>
-            <Tag tone="green">named, position {res.Position}</Tag>
-            {res.Sentiment && res.Sentiment !== 'neutral' && <Tag tone="grey">{res.Sentiment}</Tag>}
-            {res.Accuracy && res.Accuracy !== 'ok' && <Tag tone="orange">accuracy: {res.Accuracy}</Tag>}
+            <Tag tone="good">named, position {res.Position}</Tag>
+            {res.Sentiment && res.Sentiment !== 'neutral' && <Tag>{res.Sentiment}</Tag>}
+            {res.Accuracy && res.Accuracy !== 'ok' && <Tag tone="warn">accuracy: {res.Accuracy}</Tag>}
           </>
         ) : (
-          <Tag tone="red">not named</Tag>
+          <Tag tone="bad">not named</Tag>
         )}
       </Stack>
       {a.err ? (
@@ -184,13 +184,13 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
             {r.Diagnoses.map((d) => (
               <Paper key={d.Query} sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
                 <Stack direction="row" spacing={2} sx={{ alignItems: 'baseline', justifyContent: 'space-between' }}>
-                  <Typography sx={{ fontWeight: 600 }}>{d.Query}</Typography>
+                  <Typography sx={{ fontWeight: 500 }}>{d.Query}</Typography>
                   <Typography variant="body2" sx={{ whiteSpace: 'nowrap', color: d.Named ? 'warning.main' : 'error.main', ...tabular }}>{d.Named}/{d.Attempted} named</Typography>
                 </Stack>
                 <Typography variant="body2">{d.Why}</Typography>
                 <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
-                  {(d.Winners ?? []).map((w) => <Tag key={w} tone="violet">{w}</Tag>)}
-                  {(d.Hosts ?? []).map((h) => <Tag key={h} tone="grey">{h}</Tag>)}
+                  {(d.Winners ?? []).map((w) => <Tag key={w}>{w}</Tag>)}
+                  {(d.Hosts ?? []).map((h) => <Tag key={h}>{h}</Tag>)}
                 </Stack>
               </Paper>
             ))}
@@ -218,14 +218,14 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
                   <Box sx={{ minWidth: 0 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
                       <Typography variant="h4" component="h3" sx={{ fontSize: 16 }}>{f.Title}</Typography>
-                      <Tag tone="grey">{categoryLabel[f.Category] ?? f.Category}</Tag>
+                      <Tag>{categoryLabel[f.Category] ?? f.Category}</Tag>
                     </Stack>
                     <Typography sx={{ mt: 1, maxWidth: '75ch' }}>{f.Detail}</Typography>
                     {(f.Queries?.length || f.Sources?.length || f.Displaces) ? (
                       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 1.5 }}>
-                        {f.Displaces && <Tag tone="red">displaces {f.Displaces}</Tag>}
-                        {(f.Sources ?? []).map((s) => <Tag key={s} tone="blue">{s}</Tag>)}
-                        {(f.Queries ?? []).map((q) => <Tag key={q} tone="grey">{q}</Tag>)}
+                        {f.Displaces && <Tag tone="bad">displaces {f.Displaces}</Tag>}
+                        {(f.Sources ?? []).map((s) => <Tag key={s}>{s}</Tag>)}
+                        {(f.Queries ?? []).map((q) => <Tag key={q}>{q}</Tag>)}
                       </Stack>
                     ) : null}
                     {art && (
@@ -324,7 +324,7 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
                   <TableRow key={s.Host}>
                     <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: s.Own ? 600 : 400 }}>{s.Host}{s.Own ? ' (you)' : ''}</TableCell>
                     <TableCell align="right">{s.Count}</TableCell>
-                    <TableCell>{s.Own ? <Tag tone="green">Yours</Tag> : s.Type ? <Tag tone={s.Type === 'competitor' ? 'violet' : s.Type === 'forum' ? 'blue' : 'orange'}>{sourceTypeLabel[s.Type] ?? s.Type}</Tag> : null}</TableCell>
+                    <TableCell>{s.Own ? <Tag tone="you">Yours</Tag> : s.Type ? <Tag>{sourceTypeLabel[s.Type] ?? s.Type}</Tag> : null}</TableCell>
                     <TableCell sx={{ color: 'text.secondary' }}>{s.Own ? 'Already citing you. Keep those pages current.' : s.Action}</TableCell>
                   </TableRow>
                 ))}

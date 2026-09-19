@@ -8,18 +8,13 @@ import { useApp, useSiteRating } from '../AppLayout'
 import Chart, { Donut, Legend, type Line } from '../components/Chart'
 import { EngineLogo, EngineName } from '../components/EngineLogo'
 import {
-  BrandMark, BrandRow, Card, CardHead, FilterChip, IconButtonSquare, MetricCell, MetricTabs, OpenIcon,
-  RankBadge, Tag, VerdictLine, tabular,
+  BrandMark, BrandRow, Card, CardHead, Figure, FilterChip, IconButtonSquare, MetricTabs, OpenIcon,
+  Tag, tabular,
 } from '../components/ui'
-import { ApiError, band, buckets, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
-import { seriesColor, useTokens, type Tone } from '../theme'
+import { ApiError, band, bucketLabel, buckets, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
+import { rankColor, series, useTokens } from '../theme'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
-
-const sourceTone: Record<string, Tone> = {
-  review_site: 'orange', listicle: 'orange', news: 'orange', forum: 'blue', competitor: 'violet', docs: 'green', directory: 'grey', other: 'grey',
-}
-const categoryTone: Record<string, Tone> = { technical: 'grey', entity: 'grey', content: 'orange', presence: 'blue', accuracy: 'red' }
 
 // What a bucket holds, counted from the fix list. Earn is counted from the
 // opportunities instead (earnLine): the fix list is capped at eight and the
@@ -211,28 +206,35 @@ function trendLines(points: TrendPoint[]): { lines: Line[]; labels: string[] } {
   return { lines, labels: points.map((p) => shortDate(p.at)) }
 }
 
-// The facts beside the score. Being recommended and being the source are
-// different things: an answer can name you without reading your site, or
-// cite your pricing page under a rival's recommendation. Older ratings have
-// no split, and say nothing rather than a zero.
+// The facts the headline and the stat row do not already carry. "Named in 12
+// of 18 answers" was printed twice on this page — once as the headline and
+// again in the sentence directly under it — so the count now lives in the
+// stat row only, and this line keeps the two things nothing else says: whose
+// recommendation your page was cited under, and how many answers never read
+// the web at all. Neither true, and it renders nothing.
 function Counts({ r }: { r: Rating }) {
   const o = r.Overall
   if (o.Cited == null || o.Attempted === 0) return null
-  const named = r.Results.filter((x) => !x.Missing && x.Named).length
   const citedOnly = r.Results.filter((x) => !x.Missing && x.Cited && !x.Named).length
+  const fromMemory = o.Searched != null && o.Searched < o.Attempted ? o.Attempted - o.Searched : 0
+  if (!citedOnly && !fromMemory) return null
   return (
-    <Typography variant="body2" color="text.secondary" sx={{ mt: -0.5 }}>
-      Named in {named} of {o.Attempted} answers. Cited as a source in {o.Cited}.
-      {citedOnly > 0 && ` In ${citedOnly}, your page was cited under someone else's recommendation.`}
-      {o.Searched != null && o.Searched < o.Attempted && ` ${o.Attempted - o.Searched} answered from memory without reading the web.`}
+    <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+      {citedOnly > 0 && `In ${citedOnly} ${citedOnly === 1 ? 'answer' : 'answers'}, your page was cited under someone else's recommendation.`}
+      {citedOnly > 0 && fromMemory > 0 && ' '}
+      {fromMemory > 0 && `${fromMemory} answered from memory without reading the web.`}
     </Typography>
   )
 }
 
 function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly: boolean; ranAt?: string }) {
   const t = useTokens()
+  const c = series(t.dark)
   const [metric, setMetric] = useState<'score' | 'visibility'>('score')
   const [trend, setTrend] = useState<TrendPoint[]>([])
+  // Which engine the reader has asked to see against Overall. Null is the
+  // default and the honest one: Overall alone, with the engines as context.
+  const [focus, setFocus] = useState<string | null>(null)
   useEffect(() => {
     let cancelled = false
     getTrend().then((x) => { if (!cancelled) setTrend(x.runs) }).catch(() => {})
@@ -253,7 +255,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
   const types = [...byType.entries()].sort((a, c) => c[1] - a[1]).map(([type, n]) => ({
     type, n, pct: Math.round((100 * n) / typeTotal),
     label: type === 'yours' ? 'Yours' : sourceTypeLabel[type] ?? type,
-    tone: (type === 'yours' ? 'green' : sourceTone[type] ?? 'grey') as Tone,
+    own: type === 'yours',
   }))
   const ownCites = sources.filter((s) => s.Own).reduce((a, s) => a + s.Count, 0)
 
@@ -271,11 +273,13 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
     }))
     .filter(({ line }) => line)
 
+  const named = r.Results.filter((x) => !x.Missing && x.Named).length
+
   return (
-    <Stack sx={{ gap: 1 }}>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1.5, minHeight: 44, flexWrap: 'wrap' }}>
+    <Stack sx={{ gap: 2.5 }}>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1.5, minHeight: 36, flexWrap: 'wrap' }}>
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-          <FilterChip icon={<BrandMark name={r.Domain} index={0} size={16} />}>{r.Domain}</FilterChip>
+          <FilterChip icon={<BrandMark name={r.Domain} own size={16} />}>{r.Domain}</FilterChip>
           <FilterChip icon={<CalendarTodayRoundedIcon sx={{ fontSize: 15, color: 'text.secondary' }} />}>
             {weekly ? 'Latest run' : 'First rating'} · {when(ranAt)}
           </FilterChip>
@@ -293,29 +297,51 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
         </Stack>
       </Stack>
 
-      <VerdictLine
-        prefix="Overview"
-        ranks={
-          <>
-            <RankBadge label="Score" rank={r.Overall.Score} of={100} />
-            {ownRank > 0 && <RankBadge label="Share of voice" rank={ownRank} of={sov.length} />}
-            <Tag tone={bandTone[b.color]}>{b.label}</Tag>
-          </>
-        }
-      >
-        {r.Headline || `Named in ${r.Overall.Mentioned} of ${r.Overall.Attempted} answers across ${engines.length} engines.`}
-      </VerdictLine>
-      <Counts r={r} />
+      {/* The score leads. On a product called Who AI Knows it was 12px of
+          grey in the top-right corner, smaller than the card titles above
+          it. Mercury's Insights sets its headline number at ~40px in a
+          regular weight over a 13px muted label and lets the ratio between
+          the two do the hierarchy — no bold, no colour. That is this, at 64,
+          with the three facts that qualify it on the same baseline and a
+          hairline between each. */}
+      <Box component="section" sx={{
+        display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'auto minmax(0, 1fr)' },
+        gap: { xs: 2.5, md: 5 }, alignItems: 'start',
+        pb: 2.5, borderBottom: 1, borderColor: 'divider',
+      }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Figure label="Score" value={r.Overall.Score} unit="/100" size={64} />
+          <Box sx={{ mt: 1.5 }}><Tag tone={bandTone[b.color]}>{b.label}</Tag></Box>
+        </Box>
+        <Box sx={{ minWidth: 0 }}>
+          <Typography component="h1" sx={{ fontSize: { xs: 17, md: 20 }, lineHeight: 1.4, maxWidth: '46ch' }}>
+            {r.Headline || `Named in ${r.Overall.Mentioned} of ${r.Overall.Attempted} answers across ${engines.length} engines.`}
+          </Typography>
+          <Box sx={{
+            display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, minmax(0, 1fr))' },
+            gap: 2, mt: 2.5,
+            '& > * + *': { pl: 2.5, borderLeft: 1, borderColor: 'divider' },
+          }}>
+            <Figure label="Named in" value={named} unit={`of ${r.Overall.Attempted}`} size={24} />
+            <Figure label="Cited as a source" value={r.Overall.Cited ?? '–'} unit={r.Overall.Cited != null ? 'answers' : undefined} size={24} />
+            <Figure label="Share of voice" value={ownRank > 0 ? ownRank : '–'} unit={ownRank > 0 ? `of ${sov.length}` : undefined} size={24} />
+          </Box>
+          <Counts r={r} />
+        </Box>
+      </Box>
 
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 1.5 }}>
-        <Card sx={{ gridColumn: { lg: 'span 7' }, p: 2.5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 2 }}>
+        <Card sx={{ gridColumn: { lg: 'span 8' }, p: 2.5 }}>
           {hasTrend ? (() => {
             const { lines, labels } = trendLines(trend)
             return (
               <>
-                <CardHead title="Score over time" sub={`${trend.length} runs, overall and by engine`} />
-                <Chart lines={lines} labels={labels} />
-                <Legend lines={lines} />
+                <CardHead
+                  title="Score over time"
+                  sub={`${trend.length} runs. Overall leads; pick an engine to read it against.`}
+                />
+                <Chart lines={lines} labels={labels} focus={focus} />
+                <Legend lines={lines} focus={focus} onFocus={setFocus} />
                 {modelChanges(trend).map((line) => (
                   <Typography key={line} variant="caption" color="text.secondary" component="p" sx={{ mt: 0.5 }}>
                     Model changed {line}. Compare runs on either side with care.
@@ -333,11 +359,11 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
               const v = metric === 'score' ? e.Score : Math.round((100 * e.Mentioned) / e.Attempted)
               return (
                 <Stack key={e.Engine} direction="row" sx={{ alignItems: 'center', gap: 1.5 }}>
-                  <Box sx={{ width: 150, flex: 'none', fontSize: 13, fontWeight: 600 }}><EngineName engine={e.Engine} size={16} /></Box>
-                  <Box sx={{ flex: 1, height: 12, bgcolor: t.sunken, borderRadius: 0.5, overflow: 'hidden' }}>
-                    <Box sx={{ width: `${v}%`, height: 1, bgcolor: `${band(e.Score).color}.main`, borderRadius: 0.5, transition: 'width 500ms' }} />
+                  <Box sx={{ width: 150, flex: 'none', fontSize: 13, fontWeight: 500 }}><EngineName engine={e.Engine} size={16} /></Box>
+                  <Box sx={{ flex: 1, height: 8, bgcolor: t.sunken, borderRadius: '2px', overflow: 'hidden' }}>
+                    <Box sx={{ width: `${v}%`, height: 1, bgcolor: c.hero, borderRadius: '2px', transition: 'width 500ms' }} />
                   </Box>
-                  <Typography variant="body2" sx={{ width: 56, textAlign: 'right', fontWeight: 600, ...tabular }}>
+                  <Typography variant="body2" sx={{ width: 56, textAlign: 'right', fontWeight: 500, ...tabular }}>
                     {metric === 'score' ? v : `${e.Mentioned}/${e.Attempted}`}
                   </Typography>
                 </Stack>
@@ -350,7 +376,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           </>)}
         </Card>
 
-        <Card sx={{ gridColumn: { lg: 'span 5' } }}>
+        <Card sx={{ gridColumn: { lg: 'span 4' } }}>
           <CardHead title="Share of voice" sub="Answers that name each brand, across every engine" action={<IconButtonSquare label="Open in the full report" href={`${full}#competitors`}><OpenIcon /></IconButtonSquare>} />
           {sov.length ? (
             <Table size="small">
@@ -366,12 +392,10 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
                 {sov.slice(0, 6).map((row, i) => (
                   <TableRow key={row.Brand} sx={row.Own ? { bgcolor: t.sunken } : undefined}>
                     <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                    <TableCell sx={{ fontWeight: row.Own ? 600 : 400, maxWidth: 0 }}>
-                      <BrandRow name={row.Brand} index={row.Own ? 0 : i + 1} suffix={row.Own ? <Tag tone="green">you</Tag> : undefined} />
+                    <TableCell sx={{ maxWidth: 0 }}>
+                      <BrandRow name={row.Brand} own={row.Own} bold={row.Own} suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
                     </TableCell>
-                    <TableCell align="right">
-                      <MetricCell kind="dot" color={seriesColor(t.dark, row.Own ? 0 : i + 1)} value={row.Total} />
-                    </TableCell>
+                    <TableCell align="right" sx={tabular}>{row.Total}</TableCell>
                     <TableCell align="right" sx={tabular}>{Math.round((100 * row.Total) / sovTotal)}%</TableCell>
                   </TableRow>
                 ))}
@@ -382,7 +406,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           )}
         </Card>
 
-        <Card sx={{ gridColumn: { lg: 'span 7' } }}>
+        <Card sx={{ gridColumn: { lg: 'span 8' } }}>
           <CardHead title="Where engines get their answers" sub="Every site cited, most cited first" action={<IconButtonSquare label="Open in the full report" href={`${full}#sources`}><OpenIcon /></IconButtonSquare>} />
           {sources.length ? (
             <Table size="small">
@@ -398,8 +422,8 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
                 {sources.slice(0, 6).map((s, i) => (
                   <TableRow key={s.Host} sx={s.Own ? { bgcolor: t.sunken } : undefined}>
                     <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                    <TableCell sx={{ fontWeight: s.Own ? 600 : 400, maxWidth: 0 }}><BrandRow name={s.Host} index={s.Own ? 0 : i + 3} /></TableCell>
-                    <TableCell><Tag tone={s.Own ? 'green' : sourceTone[s.Type] ?? 'grey'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
+                    <TableCell sx={{ maxWidth: 0 }}><BrandRow name={s.Host} own={s.Own} bold={s.Own} /></TableCell>
+                    <TableCell><Tag tone={s.Own ? 'you' : 'neutral'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
                     <TableCell align="right" sx={tabular}>{s.Count}</TableCell>
                   </TableRow>
                 ))}
@@ -410,24 +434,24 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           )}
         </Card>
 
-        <Card sx={{ gridColumn: { lg: 'span 5' } }}>
+        <Card sx={{ gridColumn: { lg: 'span 4' } }}>
           <CardHead title="Sources by type" sub="What kind of page engines read about your category" />
           {types.length ? (
             <Stack direction="row" sx={{ alignItems: 'center', gap: 2.5, mt: 1 }}>
               <Donut
-                parts={types.map((x) => ({ label: x.label, value: x.n, color: t.tag[x.tone][1] }))}
+                parts={types.map((x, i) => ({ label: x.label, value: x.n, color: rankColor(t.dark, i, x.own) }))}
                 centre={`${Math.round((100 * ownCites) / typeTotal)}%`}
                 note="cite you"
                 size={140}
               />
               <Stack sx={{ gap: 1, flex: 1, minWidth: 0 }}>
-                {types.map((x) => (
+                {types.map((x, i) => (
                   <Stack key={x.type} direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
-                      <Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: t.tag[x.tone][1], flex: 'none' }} />
+                      <Box sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: rankColor(t.dark, i, x.own), flex: 'none' }} />
                       <Typography variant="body2" noWrap>{x.label}</Typography>
                     </Stack>
-                    <Typography variant="body2" sx={{ fontWeight: 600, ...tabular }}>{x.pct}%</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 500, ...tabular }}>{x.pct}%</Typography>
                   </Stack>
                 ))}
               </Stack>
@@ -448,10 +472,10 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
               {fixes.map((f) => (
                 <Stack key={f.ID} sx={{ gap: 1, p: 1.75, border: 1, borderColor: 'divider', borderRadius: '6px' }}>
                   <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-                    <Tag tone={categoryTone[f.Category] ?? 'grey'}>{categoryLabel[f.Category] ?? f.Category}</Tag>
-                    <Typography variant="body2" sx={{ fontWeight: 600, color: 'success.main', ...tabular }}>+{f.EstGain || 0} pts</Typography>
+                    <Tag>{categoryLabel[f.Category] ?? f.Category}</Tag>
+                    <Typography variant="body2" sx={{ fontWeight: 500, ...tabular }}>+{f.EstGain || 0} pts</Typography>
                   </Stack>
-                  <Typography sx={{ fontWeight: 600, lineHeight: 1.35 }}>{f.Title}</Typography>
+                  <Typography sx={{ fontWeight: 500, lineHeight: 1.35 }}>{f.Title}</Typography>
                   {f.Queries?.length ? (
                     <Typography variant="body2" color="text.secondary">
                       Affects {f.Queries.length} {f.Queries.length === 1 ? 'query' : 'queries'}. Detail and code are in the full report.
@@ -467,8 +491,8 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
             <Stack sx={{ gap: 0.5, mt: 1.5 }}>
               {others.map(({ b, line }) => (
                 <Typography key={b} variant="body2" color="text.secondary">
-                  <Box component="span" sx={{ fontWeight: 600, color: 'text.primary' }}>{b}</Box>
-                  {': '}{line}
+                  <Box component="span" sx={{ fontWeight: 500, color: 'text.primary' }}>{bucketLabel[b]}</Box>
+                  {' · '}{line}
                 </Typography>
               ))}
             </Stack>

@@ -5,7 +5,7 @@ import { Card, Tag } from '../components/ui'
 import { ApiError, billingCheckout, billingPortal, createAPIToken, historyCSVHref, revokeAPIToken } from '../api'
 import type { Tone } from '../theme'
 
-const planTone: Record<string, Tone> = { active: 'green', past_due: 'orange', canceled: 'grey', none: 'grey' }
+const planTone: Record<string, Tone> = { active: 'good', past_due: 'warn', canceled: 'neutral', none: 'neutral' }
 const planLabel: Record<string, string> = { active: 'Active', past_due: 'Payment failed', canceled: 'Ended', none: 'No plan' }
 
 const when = (iso: string | null) =>

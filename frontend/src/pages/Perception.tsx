@@ -60,7 +60,7 @@ export default function PerceptionPage() {
                   <TableBody>
                     {tone.map(([engine, x]) => (
                       <TableRow key={engine}>
-                        <TableCell sx={{ fontWeight: 600 }}><EngineName engine={engine} size={16} bold /></TableCell>
+                        <TableCell sx={{ fontWeight: 500 }}><EngineName engine={engine} size={16} bold /></TableCell>
                         <TableCell align="right" sx={tabular}>{x.named}</TableCell>
                         <TableCell align="right" sx={{ color: 'success.main', ...tabular }}>{x.positive}</TableCell>
                         <TableCell align="right" sx={tabular}>{x.neutral}</TableCell>
@@ -99,7 +99,7 @@ export default function PerceptionPage() {
                 </Stack>
               ) : (
                 <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-                  <Tag tone="green">Accurate</Tag>
+                  <Tag tone="good">Accurate</Tag>
                   <Typography color="text.secondary">Nothing an engine said about you contradicted your site.</Typography>
                 </Stack>
               )}
@@ -112,7 +112,7 @@ export default function PerceptionPage() {
                   {lost.map((d, i) => (
                     <Box key={d.Query} sx={{ py: 1.5, borderBottom: i < lost.length - 1 ? 1 : 0, borderColor: 'divider' }}>
                       <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 2 }}>
-                        <Typography sx={{ fontWeight: 600 }}>{d.Query}</Typography>
+                        <Typography sx={{ fontWeight: 500 }}>{d.Query}</Typography>
                         <Typography variant="body2" sx={{ whiteSpace: 'nowrap', color: d.Named ? 'warning.main' : 'error.main', ...tabular }}>
                           {d.Named}/{d.Attempted} named you
                         </Typography>
@@ -120,8 +120,8 @@ export default function PerceptionPage() {
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{d.Why}</Typography>
                       {(d.Winners?.length || d.Hosts?.length) ? (
                         <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 1 }}>
-                          {(d.Winners ?? []).map((w) => <Tag key={w} tone="violet">{w}</Tag>)}
-                          {(d.Hosts ?? []).map((h) => <Tag key={h} tone="grey">{h}</Tag>)}
+                          {(d.Winners ?? []).map((w) => <Tag key={w}>{w}</Tag>)}
+                          {(d.Hosts ?? []).map((h) => <Tag key={h}>{h}</Tag>)}
                         </Stack>
                       ) : null}
                     </Box>

@@ -150,8 +150,8 @@ function ReadPage({ page: pg, you }: { page: PageNote; you: string }) {
     <Box sx={{ mt: 1.25, ml: 3.5, pl: 1.5, borderLeft: 2, borderColor: t.border, whiteSpace: 'normal' }}>
       <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
         {href
-          ? <Link href={href} target="_blank" rel="noopener noreferrer nofollow" variant="body2" sx={{ fontWeight: 600 }}>{pg.Title || pagePath(pg.URL)}</Link>
-          : <Typography variant="body2" sx={{ fontWeight: 600 }}>{pg.Title || pg.URL}</Typography>}
+          ? <Link href={href} target="_blank" rel="noopener noreferrer nofollow" variant="body2" sx={{ fontWeight: 500 }}>{pg.Title || pagePath(pg.URL)}</Link>
+          : <Typography variant="body2" sx={{ fontWeight: 500 }}>{pg.Title || pg.URL}</Typography>}
         {pg.Move && <Tag tone={moveTone[pg.Move] ?? 'grey'}>{moveLabel[pg.Move] ?? pg.Move}</Tag>}
         <Typography variant="caption" color="text.secondary" sx={tabular}>cited in {pg.Count}</Typography>
       </Stack>
@@ -164,7 +164,7 @@ function ReadPage({ page: pg, you }: { page: PageNote; you: string }) {
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
             {brands.length ? `Recommends ${brands.slice(0, 6).join(', ')}${brands.length > 6 ? ` and ${brands.length - 6} more` : ''}` : 'Names no brand we track'}
             {' \u00b7 '}
-            {pg.NamesUs ? <Box component="span" sx={{ color: 'success.main', fontWeight: 600 }}>you: #{pg.OurPlace}</Box> : <Box component="span" sx={{ color: 'error.main', fontWeight: 600 }}>you: not named</Box>}
+            {pg.NamesUs ? <Box component="span" sx={{ color: 'success.main', fontWeight: 500 }}>you: #{pg.OurPlace}</Box> : <Box component="span" sx={{ color: 'error.main', fontWeight: 500 }}>you: not named</Box>}
             {facts.length ? ` \u00b7 ${facts.join(', ')}` : ''}
           </Typography>
           {(pg.What || pg.Why || pg.Do) ? (

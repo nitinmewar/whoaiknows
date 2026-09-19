@@ -1,23 +1,38 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Box, Stack, Typography } from '@mui/material'
 import { useReducedMotion } from 'motion/react'
-import { easeCss, seriesColor, shadow, useTokens } from '../theme'
+import { easeCss, series, shadow, useTokens } from '../theme'
 import { BrandMark, tabular } from './ui'
 
+// `index` is the series' place in the legend, not a hue. Nothing here picks a
+// colour from it any more: see theme.ts for why the rainbow went.
 export type Line = { name: string; index: number; own?: boolean; values: (number | null)[] }
 
 const W = 640
 const H = 240
 const PAD = { l: 30, r: 12, t: 12, b: 28 }
 
-// One scale, four gridlines, no area fill, an endpoint dot on the customer's
-// own line only. Everything else is recessive so the lines read first.
-export default function Chart({ lines, labels, max = 100, suffix = '', height = 240 }: {
+// One scale, four gridlines, no area fill. Seven saturated lines crossing each
+// other is not a chart, it is a plaid: with Overall plus six engines on one
+// axis the line that matters was the one you could not find.
+//
+// So there is a hero and there is a field. The customer's own series is drawn
+// in the teal that means "you" everywhere else, at 2.5px, with the endpoint
+// dot; every other series is one neutral at 1.25px. Identification is on
+// demand — hover the chart for the crosshair's full readout, or focus a
+// legend entry to promote that one series to ink and drop the rest back.
+// This is Dub's analytics panel (the legend IS the switch) crossed with
+// Fingerprint's period comparison (2px accent against 1px grey, no second
+// hue anywhere).
+export default function Chart({ lines, labels, max = 100, suffix = '', height = 240, focus = null }: {
   lines: Line[]
   labels: string[]
   max?: number
   suffix?: string
   height?: number
+  // The legend's selection, owned by the caller so the legend can live
+  // outside the plot.
+  focus?: string | null
 }) {
   const t = useTokens()
   const reduce = useReducedMotion()
@@ -46,6 +61,12 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
   }, [labels.length])
 
   const own = lines.find((l) => l.own)
+  const c = series(t.dark)
+  // Three states and no more: the hero, the one the reader asked for, and the
+  // field. A focused series wins ink; while one is focused the rest step back
+  // to `dim` so the answer is unmistakable.
+  const stroke = (l: Line) => (l.own ? c.hero : l.name === focus ? c.focus : focus ? c.dim : c.context)
+  const weight = (l: Line) => (l.own ? 2.5 : l.name === focus ? 2 : 1.25)
 
   const path = (values: (number | null)[]) =>
     values.map((v, i) => (v == null ? '' : `${i === 0 || values[i - 1] == null ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join(' ')
@@ -95,23 +116,23 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
           </clipPath>
         </defs>
         <g clipPath={`url(#${clipId})`}>
-          {lines.map((l) => (
+          {[...lines].sort((a, b) => Number(!!a.own || a.name === focus) - Number(!!b.own || b.name === focus)).map((l) => (
             <path
               key={l.name}
               d={path(l.values)}
               fill="none"
-              stroke={seriesColor(t.dark, l.index)}
-              strokeWidth={l.own ? 3 : 2}
+              stroke={stroke(l)}
+              strokeWidth={weight(l)}
               strokeLinejoin="round"
               strokeLinecap="round"
             />
           ))}
         </g>
         {own && own.values[n - 1] != null && (
-          <circle cx={x(n - 1)} cy={y(own.values[n - 1] as number)} r="4" fill={seriesColor(t.dark, own.index)} stroke={t.card} strokeWidth="2" />
+          <circle cx={x(n - 1)} cy={y(own.values[n - 1] as number)} r="4" fill={c.hero} stroke={t.card} strokeWidth="2" />
         )}
         {hover != null && lines.map((l) => l.values[hover] == null ? null : (
-          <circle key={l.name} cx={x(hover)} cy={y(l.values[hover] as number)} r="3.5" fill={seriesColor(t.dark, l.index)} stroke={t.card} strokeWidth="2" />
+          <circle key={l.name} cx={x(hover)} cy={y(l.values[hover] as number)} r="3.5" fill={stroke(l)} stroke={t.card} strokeWidth="2" />
         ))}
       </Box>
 
@@ -125,9 +146,9 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
           <Typography sx={{ fontSize: 12, color: t.tipFaint, mb: 0.75 }}>{labels[hover]}</Typography>
           {rows.map((l) => (
             <Stack key={l.name} direction="row" sx={{ alignItems: 'center', gap: 1, height: 22 }}>
-              <Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: seriesColor(t.dark, l.index), flex: 'none' }} />
+              <Box sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: l.own ? c.hero : t.tipFaint, flex: 'none' }} />
               <Typography sx={{ flex: 1, fontSize: 13, color: 'inherit' }} noWrap>{l.name}</Typography>
-              <Typography sx={{ fontSize: 13, fontWeight: 600, color: 'inherit', ...tabular }}>{l.values[hover]}{suffix}</Typography>
+              <Typography sx={{ fontSize: 13, fontWeight: 500, color: 'inherit', ...tabular }}>{l.values[hover]}{suffix}</Typography>
             </Stack>
           ))}
         </Box>
@@ -136,22 +157,53 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
   )
 }
 
-export function Legend({ lines }: { lines: Line[] }) {
-  const { dark } = useTokens()
+// The legend is the control, not a key: Dub's analytics panel makes the metric
+// strip itself the switch, so only the series you asked for is ever drawn
+// loud. Clicking an entry focuses that line and clicking it again lets go.
+// Real buttons, so it works from the keyboard and announces its state.
+export function Legend({ lines, focus, onFocus }: {
+  lines: Line[]
+  focus?: string | null
+  onFocus?: (name: string | null) => void
+}) {
+  const t = useTokens()
+  const c = series(t.dark)
   return (
-    <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap', mt: 1.25 }}>
-      {lines.map((l) => (
-        <Stack key={l.name} direction="row" sx={{ alignItems: 'center', gap: 0.75 }}>
-          <Box sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: 1, bgcolor: seriesColor(dark, l.index) }} />
-          <Typography variant="caption" color="text.secondary">{l.name}</Typography>
-        </Stack>
-      ))}
+    <Stack direction="row" component="ul" sx={{ gap: 0.5, flexWrap: 'wrap', mt: 1.25, p: 0, listStyle: 'none' }}>
+      {lines.map((l) => {
+        const on = l.name === focus
+        const swatch = l.own ? c.hero : on ? c.focus : focus ? c.dim : c.context
+        return (
+          <Box component="li" key={l.name} sx={{ display: 'flex' }}>
+            <Box
+              component={onFocus && !l.own ? 'button' : 'div'}
+              type={onFocus && !l.own ? 'button' : undefined}
+              aria-pressed={onFocus && !l.own ? on : undefined}
+              onClick={onFocus && !l.own ? () => onFocus(on ? null : l.name) : undefined}
+              sx={{
+                display: 'inline-flex', alignItems: 'center', gap: 0.75, height: 26, px: 1, borderRadius: '4px',
+                border: 1, borderColor: on ? 'divider' : 'transparent',
+                bgcolor: on ? t.sunken : 'transparent',
+                color: on || l.own ? 'text.primary' : 'text.secondary',
+                font: 'inherit', fontSize: 12, cursor: onFocus && !l.own ? 'pointer' : 'default',
+                whiteSpace: 'nowrap', transition: 'background 150ms, color 150ms',
+                '&:hover': onFocus && !l.own ? { color: 'text.primary', bgcolor: t.sunken } : undefined,
+              }}
+            >
+              <Box component="span" sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: swatch, flex: 'none' }} />
+              {l.name}
+            </Box>
+          </Box>
+        )
+      })}
     </Stack>
   )
 }
 
 // A donut needs no library either: five arcs on one circle with a 2px surface
-// gap between segments.
+// gap between segments. The slices are ordered by share, so their colour is
+// the sand ramp stepped by that rank — one hue, and position in it is itself
+// the datum. Yours takes the teal, wherever it lands.
 export function Donut({ parts, centre, note, size = 150 }: {
   parts: { label: string; value: number; color: string }[]
   centre: string
@@ -176,20 +228,20 @@ export function Donut({ parts, centre, note, size = 150 }: {
           transform="rotate(-90 60 60)"
         />
       ))}
-      <text x="60" y="57" textAnchor="middle" fontSize="20" fontWeight="600" letterSpacing="-0.02em" fill="currentColor">{centre}</text>
+      <text x="60" y="57" textAnchor="middle" fontSize="20" fontWeight="500" letterSpacing="-0.02em" fill="currentColor">{centre}</text>
       <text x="60" y="72" textAnchor="middle" fontSize="10" fill="currentColor" opacity="0.6">{note}</text>
     </Box>
   )
 }
 
-export function BrandLegendRow({ name, index, value }: { name: string; index: number; value: string }) {
+export function BrandLegendRow({ name, own, value }: { name: string; own?: boolean; value: string }) {
   return (
     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, justifyContent: 'space-between' }}>
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
-        <BrandMark name={name} index={index} size={16} />
+        <BrandMark name={name} own={own} size={16} />
         <Typography variant="body2" noWrap>{name}</Typography>
       </Stack>
-      <Typography variant="body2" sx={{ fontWeight: 600, ...tabular }}>{value}</Typography>
+      <Typography variant="body2" sx={{ fontWeight: 500, ...tabular }}>{value}</Typography>
     </Stack>
   )
 }
