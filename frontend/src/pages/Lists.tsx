@@ -1,12 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, MenuItem, Skeleton, Stack, TextField, Typography } from '@mui/material'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
-import { useApp } from '../AppLayout'
+import { useApp, useSiteRating } from '../AppLayout'
 import { Card, Group, IconButtonSquare, Row, Tag, tabular } from '../components/ui'
 import {
   ApiError, MAX_COMPETITORS, MAX_QUERIES, getCompetitors, getQueries, setCompetitors, setMarket, setQueries,
-  type RetiredQuery,
+  type RetiredQuery, type Scout,
 } from '../api'
 
 // One measure for every settings surface, so two sections stacked on a page
@@ -20,7 +20,7 @@ const same = (a: Item[], b: Item[]) => a.length === b.length && a.every((x, i) =
 
 // One editor for both lists. The whole list is sent on save and the stored
 // list comes back, so what is on screen after saving is what the server has.
-function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page', refresh, load, save }: {
+function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page', refresh, load, save, extra }: {
   title: string
   lead: string
   max: number
@@ -36,6 +36,9 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
   refresh?: number
   load: () => Promise<Lists>
   save: (texts: string[]) => Promise<Lists>
+  // A section under the list that can put a row into it. The editor owns the
+  // draft list, so anything that adds to it goes through here.
+  extra?: (list: { add: (text: string) => void; has: (text: string) => boolean; full: boolean }) => ReactNode
 }) {
   const [items, setItems] = useState<Item[] | null>(null)
   const [saved, setSaved] = useState<Item[]>([])
@@ -163,6 +166,12 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
           </Group>
         </Box>
       )}
+
+      {extra?.({
+        add: (text) => setItems((cur) => (cur!.some((x) => x.text.toLowerCase() === text.toLowerCase()) ? cur : [...cur!, { text, source: 'user' }])),
+        has: (text) => items.some((x) => x.text.toLowerCase() === text.toLowerCase()),
+        full,
+      })}
     </Stack>
   )
 }
@@ -278,6 +287,52 @@ function MarketCard() {
   )
 }
 
+// One scout's evidence: how crowded the question is, who is on it, and
+// whether we were there at all.
+function scoutLine(s: Scout): string {
+  const parts = [`Rivals named on ${s.Rivals} of ${s.Engines} engines`]
+  const top = (s.Brands ?? []).slice(0, 2)
+  if (top.length > 0) parts.push(top.join(', '))
+  if (s.Named > 0) parts.push(`you were named on ${s.Named}`)
+  return parts.join(' · ')
+}
+
+// Worth tracking: the questions the last run asked beside the list (spec/25
+// §2). They never touch the score; tracking one is the customer's call, and
+// the row joins the list above, where Save changes sends it.
+function WorthTracking({ add, has, full }: { add: (text: string) => void; has: (text: string) => boolean; full: boolean }) {
+  const { row } = useSiteRating()
+  const scouts = row?.rating?.Scouts ?? []
+  return (
+    <Box sx={{ mt: 2 }}>
+      <Typography variant="h4" component="h2">Worth tracking</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.5, maxWidth: '62ch' }}>
+        Fresh questions the last run asked beside your list, to show you what the engines do with them. They are never in your score. Track one and it is measured from the next run.
+      </Typography>
+      {scouts.length === 0 ? (
+        <Typography color="text.secondary">No scouts yet; they arrive with the next weekly run.</Typography>
+      ) : (
+        <Card sx={{ p: 0, overflow: 'hidden' }}>
+          {scouts.map((s, i) => (
+            <Stack key={s.Query} direction="row" sx={{
+              alignItems: 'center', gap: 1.5, px: 2, py: 1.25,
+              borderBottom: i < scouts.length - 1 ? 1 : 0, borderColor: 'divider',
+            }}>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography sx={{ wordBreak: 'break-word' }}>{s.Query}</Typography>
+                <Typography variant="caption" color="text.disabled">{scoutLine(s)}</Typography>
+              </Box>
+              <Button size="small" variant="outlined" disabled={full || has(s.Query)} onClick={() => add(s.Query)}>
+                {has(s.Query) ? 'Tracked' : 'Track'}
+              </Button>
+            </Stack>
+          ))}
+        </Card>
+      )}
+    </Box>
+  )
+}
+
 export function QueriesPage() {
   const { me } = useApp()
   if (!me.site) return <NoSite />
@@ -292,6 +347,7 @@ export function QueriesPage() {
         noun="query"
         load={loadQueries}
         save={saveQueries}
+        extra={(list) => <WorthTracking {...list} />}
       />
       {/* Below the list, so the page's h1 comes before this section's h2. */}
       <MarketCard />

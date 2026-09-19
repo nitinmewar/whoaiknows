@@ -1043,3 +1043,37 @@ func TestQueriesSurviveALabellerThatFails(t *testing.T) {
 		t.Fatalf("one label for two questions is an error, got %v", labels)
 	}
 }
+
+// Scouts are generated with the top-up in one call, and last week's scouts
+// ride in the avoid list, so the same question is never scouted twice
+// (spec/25 §2). The generation asks for the tracked shortfall plus the
+// scouts, over-asked as always.
+func TestTheTopUpAvoidsLastWeeksScouts(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
+		if strings.Contains(msgs(body), "label the questions") {
+			return `{"labels":[]}`
+		}
+		return `{"queries":["q1","q2","q3","q4","q5","q6","q7","q8","q9"]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	avoid := []string{"how do i oil a widget", "which widget rental fits a weekend job"}
+	qs, err := c.Queries(context.Background(), Profile{Name: "Acme"}, 8, nil, avoid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(qs) != 8 {
+		t.Fatalf("three tracked plus five scouts: %v", qs)
+	}
+	user := userMsg(calls[0])
+	if !strings.Contains(msgs(calls[0]), "Write exactly 24 queries") {
+		t.Fatalf("the top-up and the scouts are over-asked in one call:\n%s", user)
+	}
+	for _, a := range avoid {
+		if !strings.Contains(user, a) {
+			t.Fatalf("last week's scout %q must be in the avoid block:\n%s", a, user)
+		}
+	}
+}

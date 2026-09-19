@@ -28,6 +28,9 @@ type Answer struct {
 	// Model is what actually answered, so a trend can say when it changed.
 	// When the model changes the line breaks, like a core update.
 	Model string `json:"model"`
+	// Scout marks an answer to a question asked beside the tracked list and
+	// never counted in the score (spec/25 §2).
+	Scout bool `json:"scout,omitempty"`
 }
 
 // Market is where the buyer is and what they read in: ISO 3166-1 alpha-2 and

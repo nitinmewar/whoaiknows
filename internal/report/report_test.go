@@ -244,3 +244,27 @@ func TestVerdict(t *testing.T) {
 		t.Fatalf("wrong facts: %q", got)
 	}
 }
+
+// Scouts are a line, not a section: how many fresh questions the run asked
+// beside the list, how many of them the rivals are crowding, and where to go
+// (spec/25 §2). A run without scouts says nothing about them.
+func TestWeeklyScoutLineOnlyWhenScoutsRan(t *testing.T) {
+	now := sample(58, map[string]int{"chatgpt": 71})
+	if _, body := Weekly(now, nil, "https://app.example/app"); strings.Contains(body, "scouted") {
+		t.Fatalf("no scouts, no line:\n%s", body)
+	}
+	now.Scouts = []rating.Scout{
+		{Query: "a", Rivals: 4}, {Query: "b", Rivals: 3}, {Query: "c", Rivals: 2},
+		{Query: "d", Rivals: 0}, {Query: "e", Rivals: 3},
+	}
+	_, body := Weekly(now, nil, "https://app.example/app")
+	for _, want := range []string{
+		"5 new questions scouted",
+		"on 3 of them rivals were named on 3 or more engines",
+		"https://app.example/app/queries",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q:\n%s", want, body)
+		}
+	}
+}

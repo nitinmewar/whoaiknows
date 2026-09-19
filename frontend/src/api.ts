@@ -109,6 +109,17 @@ export type BotAudit = {
   requests: number
 }
 
+// rating.Scout in Go: no json tags, so Go field names. A fresh question the
+// run asked beside the tracked list; nothing here touches the score.
+export type Scout = {
+  Query: string
+  Named: number // engines that named you
+  Brands: string[] | null // rivals named, most engines first
+  Rivals: number // engines whose answer named a rival
+  Engines: number // engines that answered
+  Searched: number
+}
+
 export type Rating = {
   Domain: string
   // Go json tags are lowercase here. The buyer fields (spec 24) are absent
@@ -133,6 +144,7 @@ export type Rating = {
   ShareOfVoice: SOVRow[] | null
   Rivals: Rival[] | null
   Pages?: PageNote[] | null // tracked runs made after spec 16
+  Scouts?: Scout[] | null // weekly runs made after spec 25
   BotAudit?: BotAudit | null // claimed sites only; never on a free rating
   Signals: Signals
   Detail: SignalDetail

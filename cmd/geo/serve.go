@@ -503,6 +503,11 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	var good, avoid []string
 	if prev != nil {
 		good = rating.GoodQueries(prev, 5)
+		// Last week's scouts join the avoid list: a question is scouted once,
+		// then it is either tracked or gone (spec/25 §2).
+		for _, sc := range prev.Scouts {
+			avoid = append(avoid, sc.Query)
+		}
 	}
 	if rs, err := d.RetiredQueries(jctx, site.ID); err == nil {
 		for _, q := range rs {
@@ -525,6 +530,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	}
 	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
 		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap, Good: good, Avoid: avoid,
+		Scouts:    envInt("GEO_SCOUTS", 5),
 		Market:    engine.Market{Country: site.Country, Language: site.Language},
 		ReadPages: true, KnownPages: known, BotAudit: audit,
 	})

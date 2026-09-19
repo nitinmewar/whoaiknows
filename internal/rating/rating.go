@@ -39,6 +39,10 @@ type Options struct {
 	// MaxUSD stops the engine calls once the run has spent this much; zero
 	// means no cap. Free ratings run uncapped because their size is fixed.
 	MaxUSD float64
+	// Scouts is how many fresh questions are asked beside the tracked list,
+	// after it and out of what is left of the budget (spec/25 §2). Weekly
+	// runs only: zero, the free rating's value, asks none.
+	Scouts int
 
 	// Market is the country and language the buyer is in. Zero is US English,
 	// which is what the free rating always uses.
@@ -62,9 +66,10 @@ type Options struct {
 }
 
 // BudgetHit reports whether the run stopped asking engines at its cost cap.
+// Scouts are what the cap drops first, so losing them is not a failed run.
 func BudgetHit(r *Rating) bool {
 	for _, a := range r.Answers {
-		if a.Err == engine.BudgetExceeded {
+		if a.Err == engine.BudgetExceeded && !a.Scout {
 			return true
 		}
 	}
@@ -145,6 +150,7 @@ type Rating struct {
 	Profile      llm.Profile
 	Queries      []string
 	Answers      []engine.Answer
+	Scouts       []Scout // asked beside the tracked list, never in Results
 	Results      []Result
 	Overall      score.Breakdown
 	PerEngine    []EngineScore
@@ -182,6 +188,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	if o.Pages == 0 {
 		o.Pages = 11
 	}
+	o.Scouts = max(o.Scouts, 0) // a nonsense env must not shrink the tracked ask
 	r := &Rating{Domain: domain, BotAudit: o.BotAudit}
 	prog := Progress{Stage: "crawl"}
 	report := func() {
@@ -212,7 +219,8 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	r.Detail = site.Detail
 	prog.Stage, prog.Name, prog.What = "queries", r.Profile.Name, r.Profile.What
 	report()
-	if r.Queries, err = queries(ctx, d, r.Profile, o); err != nil {
+	var scoutQs []string
+	if r.Queries, scoutQs, err = queries(ctx, d, r.Profile, o); err != nil {
 		return nil, fmt.Errorf("queries: %w", err)
 	}
 
@@ -297,6 +305,15 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		} else {
 			res.Accuracy, res.Claims = "", nil
 		}
+	}
+
+	// After the tracked queries, on what is left of the budget, and judged on
+	// their own: no scout answer is ever in Results (spec/25 §2).
+	var scoutAnswers []engine.Answer
+	if len(scoutQs) > 0 {
+		var cost float64
+		r.Scouts, scoutAnswers, cost = askScouts(ctx, d, r.Profile, scoutQs, o, m, r.CostUSD)
+		r.CostUSD += cost
 	}
 
 	r.Overall = score.Compute(toScore(r.Results, ""), r.Signals)
@@ -395,6 +412,9 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 			applyPageNotes(r, notes)
 		}
 	}
+	// Last, so nothing in the run above can read a scout by walking Answers:
+	// every index into Answers is a Results index until here.
+	r.Answers = append(r.Answers, scoutAnswers...)
 	r.Duration = time.Since(start)
 	return r, nil
 }
@@ -414,7 +434,9 @@ func fallbackHeadline(r *Rating) string {
 // shortfall. Generated queries that share an intent with the customer's own,
 // with a retired one, or with each other are dropped; the customer's rows
 // are never dropped.
-func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, error) {
+// Scouts, when asked for, come out of the same generation as the top-up:
+// the survivors past the tracked list are the ones nobody is measuring yet.
+func queries(ctx context.Context, d Deps, p llm.Profile, o Options) (qs, scouts []string, err error) {
 	seen := map[string]bool{}
 	var out []string
 	add := func(q string) {
@@ -427,24 +449,29 @@ func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, e
 	for _, q := range o.Fixed {
 		add(q)
 	}
-	need := o.Queries - len(out)
-	if need <= 0 {
-		return out, nil
+	need := max(o.Queries-len(out), 0)
+	if need+o.Scouts == 0 {
+		return out, nil, nil
 	}
-	gen, err := d.LLM.Queries(ctx, p, need, o.Good, o.Avoid)
+	gen, err := d.LLM.Queries(ctx, p, need+o.Scouts, o.Good, o.Avoid)
 	if err != nil {
 		// A tracked run still has the customer's own list; only a run with
 		// nothing to ask is a failure.
 		if len(out) > 0 {
 			log.Printf("rating %s: query top-up: %v", p.Domain, err)
-			return out, nil
+			return out, nil, nil
 		}
-		return nil, err
+		return nil, nil, err
 	}
+	// The tracked list is filled first: the ruler before anything beside it.
 	for _, q := range Dedupe(gen, append(append([]string{}, out...), o.Avoid...)) {
-		add(q)
+		if len(out) < o.Queries {
+			add(q)
+		} else if len(scouts) < o.Scouts {
+			scouts = append(scouts, strings.TrimSpace(q))
+		}
 	}
-	return out, nil
+	return out, scouts, nil
 }
 
 // pinCompetitors puts the tracked names first, keeping their measured counts,
