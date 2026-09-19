@@ -84,6 +84,15 @@ export function useTokens(): Tokens & { dark: boolean } {
 // floats a surface — the chart tooltip — does not need editing.
 export const shadow = (_isDark: boolean) => 'none'
 
+// The design's container, and the only one in the product: 84rem between
+// clamped gutters, which is what the landing's `.box` computes to — 1344px of
+// content at 1440. The app sat at 1232 and the public shell at 1072, so the
+// landing's chrome and the page under it did not share an edge.
+export const boxSx = {
+  width: 'min(84rem, 100% - 2 * clamp(1rem, 3.4vw, 3rem))',
+  marginInline: 'auto',
+} as const
+
 export function makeTheme(isDark: boolean) {
   const c = tokens(isDark)
   return createTheme({
@@ -175,7 +184,18 @@ export function makeTheme(isDark: boolean) {
             '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: c.faint },
             '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: c.text, borderWidth: 1 },
           },
-          input: { height: 40, paddingBlock: 0, boxSizing: 'border-box' },
+          // `minHeight`, not `height`: a `select` renders its value in a div,
+          // not an input, and a fixed height did not apply to it while
+          // `paddingBlock: 0` did — every Select collapsed to a 20px strip with
+          // its label struck through by the outline (true on origin/main too).
+          input: {
+            minHeight: 40, paddingBlock: 0, boxSizing: 'border-box', display: 'flex', alignItems: 'center',
+            // MUI's own `MuiSelect-select` sets `min-height: 1.4375em`, which
+            // outranks a single-class override, so a Select collapsed to a 20px
+            // strip with its label struck through by the outline (true on
+            // origin/main too). The compound selector wins it back.
+            '&.MuiSelect-select': { minHeight: 40 },
+          },
           notchedOutline: { borderColor: c.border, transition: `border-color 150ms ${easeCss}` },
         },
       },
