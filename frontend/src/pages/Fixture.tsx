@@ -1,4 +1,5 @@
 import { Dashboard } from './Overview'
+import { FixesPage } from './RatingPages'
 import { sample } from '../sample'
 import type { Fixes, Me, Rating, TrendPoint } from '../api'
 
@@ -90,33 +91,48 @@ const account: Me = {
   },
 }
 
-// The endpoints the shell and the Overview load after mount, answered locally
-// so the fixture never touches the API and never a paid engine.
+// The fixture's answer to one API call, or null to let the real fetch have it.
 //
-// Installed at module load rather than on render, because AppLayout is the
-// PARENT route and fetches the account before this component mounts — that is
-// the whole reason the fixture can exercise the rail at all. It is inert
-// anywhere else: every call whose path is not the fixture's falls straight
-// through to the real fetch, and the module is dev-only besides.
-const FIXTURE_PATH = '/app/__fixture'
-
-if (import.meta.env.DEV) {
-  const real = window.fetch
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (location.pathname !== FIXTURE_PATH) return real(input, init)
-    const url = String(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
-    const state = new URLSearchParams(location.search).get('state')
-    if (url.includes('/api/me')) return Response.json(account)
-    if (url.includes('/api/site/trend')) return Response.json({ runs: trend })
-    if (url.includes('/api/site/fixes')) {
-      return Response.json(state === 'done' ? doneFixes : { fixes: [], candidates: [] })
-    }
-    return real(input, init)
+// Exported rather than self-installing: the stub has to be in place BEFORE
+// AppLayout asks for /api/me, and AppLayout is the parent route that renders
+// while this module is still being fetched. main.tsx installs a DEV-only shim
+// that imports this lazily on the first fixture-path call, so the data stays
+// out of the production bundle (scripts/no-fixture.mjs asserts that).
+//
+// An /api call this does not recognise is answered 404, NOT passed through.
+// `call` in api.ts sends the whole window to /login on any 401 (api.ts:201),
+// so one unstubbed endpoint on a fixture page bounces the fixture to the login
+// screen — which is exactly what BotMatrix's /api/site/audit and Earn's
+// /api/site/opportunities did on the Fixes page. Answering 404 keeps that
+// whole class from recurring the next time a page grows a call, and 404 is
+// the "nothing here yet" path these callers already handle.
+export function fixtureAnswer(url: string): Response | null {
+  const state = new URLSearchParams(location.search).get('state')
+  if (url.includes('/api/me')) return Response.json(account)
+  if (url.includes('/api/site/trend')) return Response.json({ runs: trend })
+  if (url.includes('/api/site/latest')) {
+    return Response.json({
+      slug: 'fixture', domain: rating.Domain, status: 'done', kind: 'weekly', id: 2,
+      created_at: '2026-09-19T09:00:00Z', rating: state === 'no-losses' ? noLosses : rating,
+    })
   }
+  if (url.includes('/api/site/fixes')) {
+    return Response.json(state === 'done' ? doneFixes : { fixes: [], candidates: [] })
+  }
+  if (url.includes('/api/site/audit')) return Response.json({ bot_audit: null, bot_audit_at: null })
+  if (url.includes('/api/site/opportunities')) return Response.json({ items: [], total: 0 })
+  if (url.includes('/api/')) {
+    return Response.json({ error: 'not in the fixture' }, { status: 404 })
+  }
+  return null
 }
 
+// One route, `?page=` choosing the screen: a nested dev route is a second
+// thing to keep in step with the real router for no gain.
 export default function FixturePage() {
-  const state = new URLSearchParams(location.search).get('state')
+  const q = new URLSearchParams(location.search)
+  const state = q.get('state')
+  if (q.get('page') === 'fixes') return <FixesPage />
   return (
     <Dashboard
       r={state === 'no-losses' ? noLosses : rating}

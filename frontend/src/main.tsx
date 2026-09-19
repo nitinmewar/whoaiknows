@@ -12,6 +12,20 @@ import './pages/fonts.css'
 import './tw.css'
 import App from './App'
 
+// The dev fixture's API stub, installed before React mounts because AppLayout
+// asks for /api/me as soon as it renders. Inert on every path but the
+// fixture's, and `import.meta.env.DEV` is a literal false in a production
+// build, so neither this block nor the module it reaches for survives one.
+if (import.meta.env.DEV) {
+  const real = window.fetch
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!location.pathname.startsWith('/app/__fixture')) return real(input, init)
+    const url = String(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+    const { fixtureAnswer } = await import('./pages/Fixture')
+    return fixtureAnswer(url) ?? real(input, init)
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
