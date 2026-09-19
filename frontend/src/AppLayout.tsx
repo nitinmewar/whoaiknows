@@ -14,7 +14,8 @@ import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined'
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded'
 import MenuRoundedIcon from '@mui/icons-material/MenuRounded'
-import { ApiError, fullHref, getLatest, me as fetchMe, type Latest, type Me } from './api'
+import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded'
+import { ApiError, fullHref, getLatest, logout, me as fetchMe, type Latest, type Me } from './api'
 import { SiteMark } from './components/ui'
 import { useThemeMode, useTokens } from './theme'
 
@@ -139,6 +140,25 @@ function RailBands({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
   const { dark, toggle } = useThemeMode()
   const billing = useLocation().pathname === '/app/billing'
   const admin = useLocation().pathname === '/app/admin'
+  const [leaving, setLeaving] = useState(false)
+
+  // `logout` has existed in api.ts since the endpoint was written and was
+  // called from nowhere, so a signed-in customer had no way to end their
+  // session. A full page load rather than a client navigation: it is the one
+  // step that drops every cached account object at once — this layout's `me`
+  // and the public shell's session — so nothing can go on rendering as
+  // signed-in against a cookie the server has already cleared.
+  async function signOut() {
+    setLeaving(true)
+    try {
+      await logout()
+    } catch {
+      // An expired or already-dead cookie is not a failure to sign out; the
+      // user asked to leave and leaving is what happens either way.
+    }
+    window.location.assign('/')
+  }
+
   return (
     <>
       {/* Identity. One site per account, so this is static identity and not a
@@ -191,11 +211,29 @@ function RailBands({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
           background: `linear-gradient(to top, ${t.card}, ${t.card}00)`,
         }} />
         <Stack direction="row" sx={{
-          alignItems: 'center', gap: 1, px: 2, height: 44, minWidth: 0,
+          alignItems: 'center', gap: 1, px: 1.5, height: 44, minWidth: 0,
           borderTop: 1, borderColor: 'divider', color: 'text.secondary',
         }}>
           <PersonOutlineRoundedIcon sx={{ fontSize: 16, flex: 'none' }} />
-          <Typography noWrap sx={{ fontSize: 13, minWidth: 0 }} title={me.user.email}>{me.user.email}</Typography>
+          <Typography noWrap sx={{ fontSize: 13, minWidth: 0, flex: 1 }} title={me.user.email}>{me.user.email}</Typography>
+          {/* Named, not an icon on its own: this is the one control in the
+              product that ends the session, and "Sign out" is the pair to the
+              "Sign in" the auth screen leads with. */}
+          <Box
+            component="button"
+            type="button"
+            onClick={signOut}
+            disabled={leaving}
+            sx={{
+              flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 0.5,
+              height: 28, px: 0.75, border: 0, borderRadius: '6px', bgcolor: 'transparent',
+              color: 'text.secondary', font: 'inherit', fontSize: 12, cursor: 'pointer',
+              '&:hover': { color: 'text.primary', bgcolor: t.sunken },
+              '& svg': { fontSize: 15 },
+            }}
+          >
+            <LogoutRoundedIcon />{leaving ? 'Signing out' : 'Sign out'}
+          </Box>
         </Stack>
         <Box sx={{ display: 'flex', borderTop: 1, borderColor: 'divider' }}>
           <Cell label="Billing" to="/app/billing" active={billing}><CreditCardRoundedIcon />Billing</Cell>
@@ -223,7 +261,18 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
       setMe(await fetchMe())
     } catch (x) {
       if (x instanceof ApiError && x.status === 401) {
-        navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true })
+        // Never fold /login back into its own `next`. The loader can fire
+        // twice (StrictMode double-invokes the effect in dev), and the second
+        // 401 reads the location the first one already replaced — which
+        // produced /login?next=/login?next=/app and sent a signed-out
+        // customer back to the login screen after logging in.
+        // Already sitting on /login means the first pass has been here and
+        // has already captured where we came from — so re-use that URL whole
+        // rather than wrapping it again. Wrapping produced
+        // /login?next=/login?next=/app; replacing it with a bare /login threw
+        // the destination away instead.
+        const here = location.pathname + location.search
+        navigate(here.startsWith('/login') ? here : `/login?next=${encodeURIComponent(here)}`, { replace: true })
         return
       }
       setFailed(true)
