@@ -76,11 +76,24 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
   // grey smear. Draw at most eight, evenly spaced, first and last always.
   const shown = useMemo(() => {
     const keep = new Set<number>()
-    const step = Math.max(1, Math.ceil((labels.length - 1) / 7))
+    // How many labels FIT, not a fixed eight. The viewBox is real pixels now,
+    // so 11px text no longer shrinks with the plot the way it did while the
+    // chart was letterboxed — eight dates in a 290px phone chart printed on
+    // top of each other.
+    const span = W - PAD.l - PAD.r
+    const fit = Math.max(2, Math.floor(span / 58))
+    const last = labels.length - 1
+    const step = Math.max(1, Math.ceil(last / (fit - 1)))
     for (let i = 0; i < labels.length; i += step) keep.add(i)
-    keep.add(labels.length - 1)
+    // The last date is always drawn, so drop whatever the even spacing left
+    // sitting right beside it — with 11 runs the step lands on 9 and then 10
+    // goes in next to it, which is the one pair that still collided.
+    const gap = span / Math.max(1, last)
+    const prev = Math.max(...keep)
+    if (prev !== last && (last - prev) * gap < 58) keep.delete(prev)
+    keep.add(last)
     return keep
-  }, [labels.length])
+  }, [labels.length, W])
 
   const own = lines.find((l) => l.own)
   const c = series(t.dark)
