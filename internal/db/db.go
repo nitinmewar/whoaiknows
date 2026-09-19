@@ -147,9 +147,20 @@ func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash string, lim
 }
 
 func (d *DB) Rating(ctx context.Context, slug string) (RatingRow, error) {
+	return d.ratingWhere(ctx, "slug = $1", slug)
+}
+
+// RatingByID is the same row by id, for the jobs that carry one.
+func (d *DB) RatingByID(ctx context.Context, id int64) (RatingRow, error) {
+	return d.ratingWhere(ctx, "id = $1", id)
+}
+
+// ratingWhere is the one SELECT behind both lookups; where is a literal
+// from this file, never input.
+func (d *DB) ratingWhere(ctx context.Context, where string, arg any) (RatingRow, error) {
 	var r RatingRow
 	var errText *string
-	err := d.QueryRow(ctx, "SELECT id, slug, domain, email, status, result, progress, error, created_at, finished_at FROM free_ratings WHERE slug = $1", slug).
+	err := d.QueryRow(ctx, "SELECT id, slug, domain, email, status, result, progress, error, created_at, finished_at FROM free_ratings WHERE "+where, arg).
 		Scan(&r.ID, &r.Slug, &r.Domain, &r.Email, &r.Status, &r.Result, &r.Progress, &errText, &r.CreatedAt, &r.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
@@ -185,6 +196,7 @@ type Payload struct {
 	RunID    int64  `json:"run_id,omitempty"`
 	FixKey   string `json:"fix_key,omitempty"`  // verify
 	DraftID  int64  `json:"draft_id,omitempty"` // rewrite
+	Step     int    `json:"step,omitempty"`     // lead_mail
 }
 
 type Job struct {
