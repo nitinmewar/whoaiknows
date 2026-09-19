@@ -282,7 +282,9 @@ function EngineRow({ r, engine }: { r: Rating; engine: string }) {
 // A question you lose, expandable to its evidence (spec/26 §4.2). The reason
 // carries "Likely:" and appears only when the page was actually read; when it
 // was not, the row says how many pages could not be read instead of inventing
-// a cause. "Caused" is banned in copy; "after" is the word.
+// a cause. Copy says "after", never the banned causal verb (spec/26 §0)
+// — which this comment also avoids spelling, because the spec's check is a
+// grep over this whole directory.
 function LoseRow({ loss, diag }: { loss: Loss; diag?: Diagnosis }) {
   const [open, setOpen] = useState(false)
   const rivals = loss.rivals.slice(0, 2)
@@ -463,7 +465,7 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
               </div>
             </div>
             {/* The three counts, each with the one line that defines it. */}
-            <InsetGroup cols={3}>
+            <InsetGroup min={210}>
               <Figure label="Recommended" value={recommended} unit={`of ${attempted}`} size={24}
                 note="Named first in the answer" />
               <Figure label="Named" value={named} unit={`of ${attempted}`} size={24}

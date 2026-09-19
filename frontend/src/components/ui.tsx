@@ -211,26 +211,23 @@ export function StatRow({ children }: { children: ReactNode }) {
 // the content it introduces. Both are returned as siblings so the band's
 // sticky containing block is the page's own stack, not a wrapper the height of
 // the header.
-export function PageHead({ title, lead, action, top = 0 }: {
-  title: ReactNode; lead?: ReactNode; action?: ReactNode; top?: number
+// The page's own header band: the page's name and the one control that scopes
+// it, staying put while the page scrolls under it. On a phone it sticks under
+// the 52px top bar (plus its rule); on a desktop the rail is beside it and the
+// band sits at the top of the viewport. No caller has ever passed `top`.
+export function PageHead({ title, lead, action }: {
+  title: ReactNode; lead?: ReactNode; action?: ReactNode
 }) {
-  const t = useTokens()
   return (
     <>
-      <Box
+      <header
         data-pagehead="1"
-        component="header"
-        sx={{
-          position: 'sticky', top: { xs: 53, md: top }, zIndex: 3,
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          gap: 1.5, flexWrap: 'wrap', minHeight: 56, py: 1,
-          borderBottom: 1, borderColor: 'divider', bgcolor: t.page, minWidth: 0,
-        }}
+        className="sticky top-[53px] z-[3] flex min-h-14 min-w-0 flex-wrap items-center justify-between gap-3 border-b border-rule bg-background py-2 md:top-0"
       >
-        <Typography variant="h3" component="h1" sx={{ minWidth: 0 }}>{title}</Typography>
-        {action && <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>{action}</Stack>}
-      </Box>
-      {lead && <Typography variant="body2" color="text.secondary" sx={{ mt: -1, maxWidth: '64ch' }}>{lead}</Typography>}
+        <h1 className="min-w-0 text-xl font-medium leading-snug tracking-[-0.005em]">{title}</h1>
+        {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
+      </header>
+      {lead && <p className="-mt-2 max-w-[64ch] text-sm text-muted-foreground">{lead}</p>}
     </>
   )
 }

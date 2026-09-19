@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { CheckIcon, ChevronDownIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { cn } from '@/lib/utils'
 import {
-  bucketLabel, categoryLabel, markFixDone, unmarkFix,
+  ApiError, bucketLabel, categoryLabel, markFixDone, requestRewrite, unmarkFix,
   type Artifact, type Diagnosis, type Fix, type FixDone, type Fixes,
 } from '../../api'
 
@@ -26,8 +26,18 @@ const shortDate = (iso: string) =>
 // the Monday brief can read it too; until that PR lands it lives here, which
 // is the whole of what the frontend needs and none of what it does not.
 // ponytail: duplicated in Go when the brief ships — move it, do not copy it.
+//
+// `unverifiable` is carried over verbatim from the Fixes page this card
+// replaced: three kinds of fix cannot be checked by re-reading the customer's
+// own site, and saying "we re-read it within a day" about them would be a
+// promise the worker never keeps.
+const unverifiable = (key: string) => key === 'comparison' || key === 'accuracy' || key.startsWith('presence:')
+
 const verifyLine = (f: Fix, page: string): string => {
   const where = page ? page.replace(/^https?:\/\//, '') : 'the page'
+  if (unverifiable(f.Key)) {
+    return 'We cannot check this from your site, so the Monday runs are the proof: we watch whether the engines start naming you on its questions.'
+  }
   switch (f.Category) {
     case 'technical':
       return `We re-read ${where} within a day and check the setting is live; then we re-ask its ${count(f, 'question')}.`
@@ -74,6 +84,36 @@ function artifactBody(f: Fix, artifacts: Artifact[] | null | undefined): { title
   if (f.Key.startsWith('rewrite:')) return null
   const a = artifacts?.find((x) => x.Kind === f.Artifact)
   return a ? { title: a.Title || 'Ready to paste', body: a.Content } : null
+}
+
+// One click costs one model call, so the button holds while the job is queued
+// and then opens the draft, which waits for the worker on its own.
+function Rewrite({ fix, url }: { fix: Fix; url: string }) {
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          setErr(null)
+          try {
+            navigate(`/app/drafts/${(await requestRewrite(url, fix.Key)).id}`)
+          } catch (x) {
+            setErr(x instanceof ApiError ? x.message : 'Could not start that rewrite.')
+            setBusy(false)
+          }
+        }}
+      >
+        {busy ? 'Reading the page\u2026' : 'Rewrite this page'}
+      </Button>
+      {err && <p className="mt-1 w-full text-sm text-bad">{err}</p>}
+    </>
+  )
 }
 
 function CopyLine({ text }: { text: string }) {
@@ -193,11 +233,14 @@ export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, ran
             <span className="text-muted-foreground">A new page.</span>
           )}
         </p>
-        {f.Key.startsWith('rewrite:') && f.Artifact && (
-          <Button asChild variant="outline" size="sm" className="mt-2">
-            <RouterLink to={`/app/drafts/${f.Artifact}`}>Open the draft</RouterLink>
-          </Button>
-        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {f.Key.startsWith('rewrite:') && f.Artifact && (
+            <Button asChild variant="outline" size="sm">
+              <RouterLink to={`/app/drafts/${f.Artifact}`}>Open the draft</RouterLink>
+            </Button>
+          )}
+          {target && !f.Key.startsWith('rewrite:') && <Rewrite fix={f} url={target} />}
+        </div>
         {art && (
           <Collapsible open={open} onOpenChange={setOpen} className="mt-2">
             <div className="flex flex-wrap items-center gap-2">

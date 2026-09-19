@@ -133,19 +133,22 @@ export function Figure({ label, value, unit, note, size = 56, className }: {
 // hairlines between the cells — never a card per stat. The hairline is a
 // 0.5px spread shadow rather than a border per cell, which is what keeps a
 // shared edge one pixel instead of two (openpanel's billing usage grid).
-export function InsetGroup({ children, cols = 3, className }: {
-  children: ReactNode; cols?: 2 | 3 | 4; className?: string
+export function InsetGroup({ children, min = 200, className }: {
+  children: ReactNode; min?: number; className?: string
 }) {
-  // Written out rather than interpolated: Tailwind scans source text, so a
-  // class built at runtime (`sm:grid-cols-${n}`) is never emitted.
-  const at = { 2: 'sm:grid-cols-2', 3: 'sm:grid-cols-3', 4: 'sm:grid-cols-4' }[cols]
+  // auto-fit rather than a breakpoint: three cells in a two-column phone grid
+  // leave a hanging empty half-cell with a hairline down one side of it, which
+  // reads as a missing thing. This fits as many whole tracks as the container
+  // can hold and collapses the rest, so three cells are three-up on a desktop
+  // panel and stacked on a phone with nothing left over — at any cell count,
+  // which is why the `cols` prop is gone.
   return (
     <div
       className={cn(
-        'grid min-w-0 grid-cols-2 [&>*]:min-w-0 [&>*]:px-4 [&>*]:py-3.5 [&>*]:shadow-[0_0_0_0.5px_var(--wk-border)]',
-        at,
+        'grid min-w-0 [&>*]:min-w-0 [&>*]:px-4 [&>*]:py-3.5 [&>*]:shadow-[0_0_0_0.5px_var(--wk-border)]',
         className
       )}
+      style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${min}px), 1fr))` }}
     >
       {children}
     </div>
