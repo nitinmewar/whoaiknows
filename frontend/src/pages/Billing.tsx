@@ -33,7 +33,10 @@ export default function BillingPage() {
   }
 
   return (
-    <Stack sx={{ gap: 2.5, maxWidth: 820 }}>
+    // The header band heads the page, so it runs the full width of the
+    // column; everything under it keeps the settings measure. A rule that
+    // stops two thirds of the way across reads as unfinished.
+    <Stack sx={{ gap: 2.5, '& > *': { maxWidth: 820 }, '& > header': { maxWidth: 'none' } }}>
       <PageHead
         title="Billing"
         lead="One plan: fifty tracked queries, five competitors, five engines, a run every Monday plus up to three you start yourself each week, one a day, the full fix list. $129 a month, cancel any time."

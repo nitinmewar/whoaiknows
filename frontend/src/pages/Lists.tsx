@@ -92,7 +92,10 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
   }
 
   return (
-    <Stack sx={{ gap: 2, maxWidth: SETTINGS_W }}>
+    <Stack sx={level === 'page'
+      // Same rule as Billing: the band spans the column, the body does not.
+      ? { gap: 2, '& > *': { maxWidth: SETTINGS_W }, '& > header': { maxWidth: 'none' } }
+      : { gap: 2, maxWidth: SETTINGS_W }}>
       {/* At page level this is the page's own header band; demoted into
           another page it stays an ordinary section heading. */}
       {level === 'page' ? (
@@ -352,7 +355,7 @@ export function QueriesPage() {
   const { me } = useApp()
   if (!me.site) return <NoSite />
   return (
-    <Stack sx={{ gap: 3, maxWidth: SETTINGS_W }}>
+    <Stack sx={{ gap: 3 }}>
       <ListEditor
         title="Queries"
         lead="What a buyer types into an AI assistant, in their own words and with their situation. Every weekly run asks each of these on every engine. Suggested ones came from your rating or a run's top-up; edit freely."
@@ -365,7 +368,7 @@ export function QueriesPage() {
         extra={(list) => <WorthTracking {...list} />}
       />
       {/* Below the list, so the page's h1 comes before this section's h2. */}
-      <MarketCard />
+      <Box sx={{ maxWidth: SETTINGS_W }}><MarketCard /></Box>
     </Stack>
   )
 }
