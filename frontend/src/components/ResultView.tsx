@@ -11,7 +11,7 @@ import { Card, MetricCell, Stat, StatRow, Tag, tabular } from './ui'
 import { EarnTeaser } from './Earn'
 import type { Tone } from '../theme'
 
-export const bandTone: Record<string, Tone> = { success: 'green', warning: 'orange', error: 'red' }
+export const bandTone: Record<string, Tone> = { success: 'good', warning: 'warn', error: 'bad' }
 
 // The score ring fills once on load: the page's single state transition, and
 // the only place mono type appears outside code.
@@ -38,7 +38,7 @@ export function ScoreRing({ value, size = 128 }: { value: number; size?: number 
         <motion.circle cx="50" cy="50" r={r} fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeDasharray={circ} style={{ strokeDashoffset: dash }} />
       </svg>
       <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
-        <motion.span style={{ fontFamily: mono, fontSize: size * 0.34, fontWeight: 600, letterSpacing: '-0.04em', lineHeight: 1 }}>{text}</motion.span>
+        <motion.span style={{ fontFamily: mono, fontSize: size * 0.34, fontWeight: 500, letterSpacing: '-0.04em', lineHeight: 1 }}>{text}</motion.span>
       </Box>
     </Box>
   )
@@ -104,11 +104,23 @@ export function EngineStrip({ r }: { r: Rating }) {
   )
 }
 
+// The ONE way a gain is rendered. Two hand-rolled copies of this shape used
+// to exist — one in Overview's "what do I change" row, one in the Fixes
+// bucket header — which is why the ink rule reached only some of them and a
+// fixed 56px column reached none.
+//
+// `pts` never leaves its number: the pair is one unbreakable token, and the
+// box reserves `8ch` of the mono face so "+8", "+11" and "+100" all occupy
+// the same column and the rows keep a shared baseline. `ch` is exact here
+// because `tabular` sets the monospace face, where every glyph is one advance.
+//
+// Ink, always. `+11 pts` is a measurement, not good news — green made it the
+// third unrelated hue on a page whose system has one accent.
 export function Gain({ points, size = 'md' }: { points: number; size?: 'sm' | 'md' }) {
   return (
     <Box component="span" sx={{
-      fontWeight: 600, fontSize: size === 'sm' ? 12 : 13, whiteSpace: 'nowrap',
-      color: points >= 8 ? 'success.main' : 'text.primary', ...tabular,
+      display: 'inline-block', minWidth: '8ch', whiteSpace: 'nowrap',
+      fontWeight: 500, fontSize: size === 'sm' ? 12 : 13, ...tabular,
     }}>
       +{points || 0} pts
     </Box>
@@ -215,7 +227,7 @@ export default function ResultView({ r, compact = false, fullHref, opportunities
             {r.Fixes.slice(0, 3).map((f) => (
               <Card key={f.ID} sx={{ p: compact ? 1.5 : 2, display: 'flex', gap: 2, alignItems: 'flex-start' }}>
                 <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography sx={{ fontWeight: 600, fontSize: compact ? 14 : 15, lineHeight: 1.35 }}>{f.Title}</Typography>
+                  <Typography sx={{ fontWeight: 500, fontSize: compact ? 14 : 15, lineHeight: 1.35 }}>{f.Title}</Typography>
                   {!compact && (
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                       {f.Queries?.length ? `Affects ${f.Queries.length} ${f.Queries.length === 1 ? 'query' : 'queries'}. ` : ''}
@@ -269,7 +281,7 @@ export default function ResultView({ r, compact = false, fullHref, opportunities
                   }}>
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
                       <Typography noWrap>{s.Host}</Typography>
-                      {s.Own && <Tag tone="green">yours</Tag>}
+                      {s.Own && <Tag tone="you">yours</Tag>}
                     </Stack>
                     <Typography variant="body2" color="text.secondary" sx={tabular}>{s.Count}</Typography>
                   </Stack>

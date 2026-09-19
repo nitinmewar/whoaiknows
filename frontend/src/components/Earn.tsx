@@ -9,7 +9,7 @@ import {
 import type { Tone } from '../theme'
 
 const kindTone: Record<string, Tone> = {
-  community: 'blue', video: 'violet', review: 'orange', listicle: 'orange', other: 'grey',
+  community: 'neutral', video: 'neutral', review: 'neutral', listicle: 'neutral', other: 'neutral',
 }
 
 function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) => void }) {
@@ -34,8 +34,8 @@ function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) =
     <Card sx={{ display: 'grid', gap: 1, minWidth: 0 }}>
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
         <PageLink url={o.URL} host={o.Host} />
-        <Tag tone={kindTone[o.Kind] ?? 'grey'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
-        {status && <Tag tone={o.Status === 'won' ? 'green' : 'grey'}>{status}</Tag>}
+        <Tag tone={kindTone[o.Kind] ?? 'neutral'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
+        {status && <Tag tone={o.Status === 'won' ? 'good' : 'neutral'}>{status}</Tag>}
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ ...tabular, minWidth: 0 }}>
         {citedIn(o.Answers, o.Queries?.length ?? 0)}
@@ -98,7 +98,7 @@ export function EarnTeaser({ list, total }: { list: Opportunity[]; total: number
         {list.map((o) => (
           <Card key={o.URL} sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
             <PageLink url={o.URL} host={o.Host} />
-            <Tag tone={kindTone[o.Kind] ?? 'grey'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
+            <Tag tone={kindTone[o.Kind] ?? 'neutral'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
             <Typography variant="body2" color="text.secondary" sx={{ ...tabular, ml: 'auto' }}>{citedIn(o.Answers)}</Typography>
           </Card>
         ))}

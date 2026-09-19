@@ -133,7 +133,7 @@ function SiteCard({ p, domain }: { p: Progress; domain: string }) {
       <CardHead title={`What we found on ${domain}`} sub={`${p.pages} ${p.pages === 1 ? 'page' : 'pages'} read. ${ok} of ${shown.length} AI-readability checks pass.`} />
       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
         {shown.map(([k, label]) => (
-          <Tag key={k} tone={s[k] ? 'green' : 'red'}>
+          <Tag key={k} tone={s[k] ? 'good' : 'bad'}>
             {s[k] ? <CheckRoundedIcon sx={{ fontSize: 13, mr: 0.5 }} /> : <CloseRoundedIcon sx={{ fontSize: 13, mr: 0.5 }} />}
             {label}
           </Tag>
@@ -147,7 +147,7 @@ function BusinessCard({ p }: { p: Progress }) {
   return (
     <Card sx={{ animation: `${rise} 400ms ${easeCss} both` }}>
       <CardHead title="Who you are, as far as the engines can tell" />
-      <Typography sx={{ fontSize: 16, fontWeight: 600, lineHeight: 1.4 }}>{p.name}</Typography>
+      <Typography sx={{ fontSize: 16, fontWeight: 500, lineHeight: 1.4 }}>{p.name}</Typography>
       {p.what && <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '70ch' }}>{p.what}</Typography>}
     </Card>
   )

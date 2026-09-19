@@ -86,21 +86,56 @@ function PlanBanner({ me }: { me: Me }) {
 }
 
 const itemSx = {
-  display: 'flex', alignItems: 'center', gap: 1, height: 32, px: 1, borderRadius: '6px',
+  display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 34, px: 1, borderRadius: '6px',
   border: 1, borderColor: 'transparent', color: 'text.secondary', fontSize: 14, whiteSpace: 'nowrap',
   '& svg': { fontSize: 16 },
 }
 
-function Sidebar({ me }: { me: Me }) {
+// The account foot: who is signed in, and the one preference the app keeps.
+// "Dark" used to sit in the nav list between Billing and Admin as though it
+// were a page you could open, and the only sign of a user anywhere was the
+// monogram at the top — which is the site's, not theirs.
+function Account({ me }: { me: Me }) {
   const t = useTokens()
   const { dark, toggle } = useThemeMode()
+  return (
+    <Box sx={{
+      mt: { md: 2 }, pt: { md: 1.5 }, borderTop: { md: 1 }, borderColor: { md: 'divider' },
+      display: 'flex', alignItems: 'center', gap: 1, minWidth: 0,
+    }}>
+      <Box sx={{ minWidth: 0, flex: 1, display: { xs: 'none', md: 'block' } }}>
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ lineHeight: 1.3 }}>Signed in</Typography>
+        <Typography noWrap sx={{ fontSize: 13, lineHeight: 1.3 }} title={me.user.email}>{me.user.email}</Typography>
+      </Box>
+      <Box
+        component="button"
+        type="button"
+        onClick={toggle}
+        aria-pressed={dark}
+        aria-label={dark ? 'Switch to the light theme' : 'Switch to the dark theme'}
+        title={dark ? 'Light theme' : 'Dark theme'}
+        sx={{
+          width: 32, height: 32, flex: 'none', display: 'inline-grid', placeItems: 'center', borderRadius: '6px',
+          border: 1, borderColor: 'divider', bgcolor: 'background.paper', color: 'text.secondary',
+          cursor: 'pointer', '&:hover': { color: 'text.primary', borderColor: t.borderStrong },
+          '& svg': { fontSize: 16 },
+        }}
+      >
+        {dark ? <LightModeOutlinedIcon /> : <DarkModeOutlinedIcon />}
+      </Box>
+    </Box>
+  )
+}
+
+function Sidebar({ me }: { me: Me }) {
+  const t = useTokens()
   // The admin item exists only for accounts on the server's list; the API
   // answers 404 to everyone else, so the item is a courtesy, not the gate.
   const nav: typeof groups = me.user.admin
     ? groups.map((g) => g.label === 'Account' ? { ...g, items: [...g.items, { label: 'Admin', to: '/app/admin', icon: <MonitorHeartRoundedIcon /> }] } : g)
     : groups
   return (
-    <Box component="nav" sx={{
+    <Box component="nav" aria-label="Sections" sx={{
       display: 'flex', flexDirection: { xs: 'row', md: 'column' }, gap: { xs: 0.5, md: 0.25 },
       alignItems: { xs: 'center', md: 'stretch' },
       // The phone nav is a scroller, but a grid item keeps `min-width: auto`
@@ -108,13 +143,13 @@ function Sidebar({ me }: { me: Me }) {
       // document wider than the viewport instead of scrolling inside it.
       overflowX: { xs: 'auto', md: 'visible' }, whiteSpace: 'nowrap', minWidth: 0,
       borderBottom: { xs: 1, md: 0 }, borderColor: 'divider',
-      pb: { xs: 1, md: 0 }, pr: { md: 1 },
+      pb: { xs: 1, md: 0 }, pr: { md: 2 },
       position: { md: 'sticky' }, top: { md: 12 }, alignSelf: { md: 'flex-start' },
     }}>
       {me.site && (
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 1, px: 1, py: 0.75, mb: { xs: 0, md: 1.5 }, mr: { xs: 1.5, md: 0 }, minWidth: 0 }}>
-          <BrandMark name={me.site.domain} index={0} />
-          <Typography noWrap sx={{ fontWeight: 600, display: { xs: 'none', md: 'block' } }}>{me.site.domain}</Typography>
+        <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, px: 1, py: 0.75, mb: { xs: 0, md: 1 }, mr: { xs: 1.5, md: 0 }, minWidth: 0 }}>
+          <BrandMark name={me.site.domain} own size={22} />
+          <Typography noWrap sx={{ fontWeight: 500, display: { xs: 'none', md: 'block' } }}>{me.site.domain}</Typography>
         </Stack>
       )}
       {nav.map((g) => (
@@ -125,11 +160,11 @@ function Sidebar({ me }: { me: Me }) {
               {({ isActive }) => (
                 <Box sx={{
                   ...itemSx,
-                  bgcolor: isActive ? 'background.paper' : 'transparent',
-                  borderColor: isActive ? 'divider' : 'transparent',
+                  bgcolor: isActive ? t.sunken : 'transparent',
+                  borderColor: 'transparent',
                   color: isActive ? 'text.primary' : 'text.secondary',
                   fontWeight: isActive ? 500 : 400,
-                  '&:hover': { color: 'text.primary', bgcolor: isActive ? 'background.paper' : t.sunken },
+                  '&:hover': { color: 'text.primary', bgcolor: t.sunken },
                 }}>
                   {item.icon}{item.label}
                 </Box>
@@ -137,26 +172,19 @@ function Sidebar({ me }: { me: Me }) {
             </NavLink>
           ) : (
             <Box key={item.label} sx={{ ...itemSx, color: 'text.disabled', justifyContent: 'space-between', display: { xs: 'none', md: 'flex' } }}>
-              <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>{item.icon}{item.label}</Stack>
+              <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25 }}>{item.icon}{item.label}</Stack>
               <Tag>soon</Tag>
             </Box>
           ))}
         </Box>
       ))}
-      <Box
-        component="button"
-        type="button"
-        onClick={toggle}
-        sx={{ ...itemSx, mt: { md: 2 }, bgcolor: 'transparent', cursor: 'pointer', font: 'inherit', fontSize: 14, '&:hover': { color: 'text.primary', bgcolor: t.sunken } }}
-      >
-        {dark ? <LightModeOutlinedIcon /> : <DarkModeOutlinedIcon />}
-        <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>{dark ? 'Light' : 'Dark'}</Box>
-      </Box>
+      <Account me={me} />
     </Box>
   )
 }
 
 export default function AppLayout({ children }: { children?: ReactNode }) {
+  const t = useTokens()
   const navigate = useNavigate()
   const [me, setMe] = useState<Me | null>(null)
   const [failed, setFailed] = useState(false)
@@ -193,9 +221,21 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
 
   return (
     <AppCtx.Provider value={{ me, reload: load }}>
-      <Container maxWidth={false} disableGutters sx={{ ...boxSx, py: { xs: 2, md: 1.5 } }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '220px minmax(0, 1fr)' }, gap: { xs: 2, md: 3 } }}>
-          <Sidebar me={me} />
+      <Container maxWidth={false} disableGutters sx={{ ...boxSx, py: { xs: 2, md: 2.5 } }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '224px minmax(0, 1fr)' }, gap: { xs: 2, md: 4 } }}>
+          {/* On a phone the nav is a horizontal scroller, and a scroller with
+              nothing admitting it scrolls is the same bug the competitors
+              board had. The fade is the affordance, and it is the one the
+              Scroller uses so the two read as one idea. */}
+          <Box sx={{
+            minWidth: 0, position: { xs: 'relative', md: 'static' },
+            '&::after': {
+              content: { xs: '""', md: 'none' }, position: 'absolute', top: 0, bottom: 8, right: 0, width: 28,
+              pointerEvents: 'none', background: `linear-gradient(to left, ${t.page}, ${t.page}00)`,
+            },
+          }}>
+            <Sidebar me={me} />
+          </Box>
           <Box sx={{ minWidth: 0 }}>
             <PlanBanner me={me} />
             {children ?? <Outlet />}

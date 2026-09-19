@@ -5,7 +5,7 @@ import { Card, Tag } from '../components/ui'
 import { ApiError, billingCheckout, billingPortal, createAPIToken, historyCSVHref, revokeAPIToken } from '../api'
 import type { Tone } from '../theme'
 
-const planTone: Record<string, Tone> = { active: 'green', past_due: 'orange', canceled: 'grey', none: 'grey' }
+const planTone: Record<string, Tone> = { active: 'good', past_due: 'warn', canceled: 'neutral', none: 'neutral' }
 const planLabel: Record<string, string> = { active: 'Active', past_due: 'Payment failed', canceled: 'Ended', none: 'No plan' }
 
 const when = (iso: string | null) =>
@@ -33,7 +33,7 @@ export default function BillingPage() {
   }
 
   return (
-    <Stack sx={{ gap: 2, maxWidth: 640 }}>
+    <Stack sx={{ gap: 2.5, maxWidth: 820 }}>
       <Box>
         <Typography variant="h3" component="h1">Billing</Typography>
         <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '60ch' }}>
@@ -44,7 +44,7 @@ export default function BillingPage() {
       <Card sx={{ p: 3 }}>
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
           <Typography variant="h4" component="h2">Your plan</Typography>
-          <Tag tone={planTone[u.plan_status] ?? 'grey'}>{planLabel[u.plan_status] ?? u.plan_status}</Tag>
+          <Tag tone={planTone[u.plan_status] ?? 'neutral'}>{planLabel[u.plan_status] ?? u.plan_status}</Tag>
         </Stack>
         <Typography color="text.secondary" sx={{ mt: 1 }}>
           {u.plan_status === 'active' && u.period_end && (u.cancel_at_period_end
@@ -147,8 +147,14 @@ function ApiAccess({ hasToken, paid }: { hasToken: boolean; paid: boolean }) {
       <Typography variant="overline" component="p" color="text.secondary" sx={{ mt: 3 }}>
         Reading your data
       </Typography>
+      {/* The block scrolls sideways, so it is reachable by keyboard and named:
+          a scroll container a mouse can reach and a keyboard cannot is a
+          serious axe failure (scrollable-region-focusable). */}
       <Box
         component="pre"
+        tabIndex={0}
+        role="region"
+        aria-label="Example requests for reading your data"
         sx={{
           mt: 1, p: 1.5, borderRadius: '6px', bgcolor: 'action.hover', fontSize: 12,
           overflowX: 'auto', mb: 0,
