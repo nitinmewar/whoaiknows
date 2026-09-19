@@ -71,6 +71,22 @@ function fixTarget(key: string, domain: string): string {
   return homepageFix.includes(key) ? `https://${domain}/` : ''
 }
 
+// When Go has not told us the exact page, the category still says what KIND
+// of page this acts on — and it is the only thing we know. "A new page." was
+// printed for all three fixes on the real account, where it was true of one:
+// a third-party presence fix is about somebody else's site, and correcting
+// what engines get wrong is about a page that already exists.
+function whichPage(f: Fix): string {
+  switch (f.Category) {
+    case 'content': return 'A new page.'
+    case 'presence': return 'Pages on other sites, not your own.'
+    case 'entity':
+    case 'technical':
+    case 'accuracy': return 'An existing page on your site.'
+    default: return 'The page is not identified yet.'
+  }
+}
+
 // The audit's findings carry their artifact as content; every other fix
 // carries the KIND of one of the run's artifacts, which is looked up here so
 // the content can be shown in place instead of linked to.
@@ -230,7 +246,7 @@ export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, ran
               <ExternalLinkIcon className="ml-1 inline size-3 align-[-1px]" />
             </a>
           ) : (
-            <span className="text-muted-foreground">A new page.</span>
+            <span className="text-muted-foreground">{whichPage(f)}</span>
           )}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-2">

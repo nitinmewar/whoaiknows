@@ -584,7 +584,9 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
         title="What should I change this week"
         link={
           <Button asChild variant="link" size="sm" className="px-0">
-            <RouterLink to="/app/fixes">All fixes, in four buckets</RouterLink>
+            <RouterLink to="/app/fixes">
+              {allFixes.some((f) => f.Bucket) ? 'All fixes, in four buckets' : 'All fixes'}
+            </RouterLink>
           </Button>
         }
       >
