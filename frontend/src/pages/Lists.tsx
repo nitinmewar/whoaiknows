@@ -3,7 +3,7 @@ import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, MenuItem, Skeleton, Stack, TextField, Typography } from '@mui/material'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { useApp, useSiteRating } from '../AppLayout'
-import { Card, Group, IconButtonSquare, Row, Tag, tabular } from '../components/ui'
+import { Card, Group, IconButtonSquare, PageHead, Row, Tag, tabular } from '../components/ui'
 import {
   ApiError, MAX_COMPETITORS, MAX_QUERIES, getCompetitors, getQueries, setCompetitors, setMarket, setQueries,
   type RetiredQuery, type Scout,
@@ -93,15 +93,25 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
 
   return (
     <Stack sx={{ gap: 2, maxWidth: SETTINGS_W }}>
-      <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant={level === 'page' ? 'h3' : 'h4'} component={level === 'page' ? 'h1' : 'h2'}>{title}</Typography>
-          <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '62ch' }}>{lead}</Typography>
-        </Box>
-        <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', pt: 0.75, ...tabular }}>
-          {items.length} of {max}
-        </Typography>
-      </Stack>
+      {/* At page level this is the page's own header band; demoted into
+          another page it stays an ordinary section heading. */}
+      {level === 'page' ? (
+        <PageHead
+          title={title}
+          lead={lead}
+          action={<Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', ...tabular }}>{items.length} of {max}</Typography>}
+        />
+      ) : (
+        <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="h4" component="h2">{title}</Typography>
+            <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '62ch' }}>{lead}</Typography>
+          </Box>
+          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', pt: 0.75, ...tabular }}>
+            {items.length} of {max}
+          </Typography>
+        </Stack>
+      )}
 
       <Group>
         {items.length === 0 ? (

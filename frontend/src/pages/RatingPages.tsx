@@ -3,7 +3,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useApp, useSiteRating } from '../AppLayout'
-import { BrandRow, Card, CopyButton, Eyebrow, Group, Tag, tabular } from '../components/ui'
+import { BrandRow, Card, CopyButton, Eyebrow, Group, PageHead, Tag, tabular } from '../components/ui'
 import { Gain } from '../components/ResultView'
 import BotMatrix from '../components/BotMatrix'
 import { EarnSection } from '../components/Earn'
@@ -38,22 +38,7 @@ export function RatingGate({ children }: { children: (r: Rating, full: string) =
   return <>{children(row.rating, full)}</>
 }
 
-export function PageHead({ title, lead, action }: { title: string; lead: string; action?: ReactNode }) {
-  return (
-    // On a phone the action drops under the lead rather than being crushed
-    // into a two-line button at the container's edge.
-    <Stack
-      direction={{ xs: 'column', sm: 'row' }}
-      sx={{ alignItems: { xs: 'flex-start', sm: 'flex-start' }, justifyContent: 'space-between', gap: { xs: 1.5, sm: 2 }, mb: 2 }}
-    >
-      <Box sx={{ minWidth: 0 }}>
-        <Typography variant="h3" component="h1">{title}</Typography>
-        <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '64ch' }}>{lead}</Typography>
-      </Box>
-      {action && <Box sx={{ flex: 'none' }}>{action}</Box>}
-    </Stack>
-  )
-}
+export { PageHead }
 
 export function SourcesPage() {
   const t = useTokens()
@@ -63,6 +48,12 @@ export function SourcesPage() {
         const sources = r.Sources ?? []
         const own = sources.filter((s) => s.Own).reduce((a, s) => a + s.Count, 0)
         const total = sources.reduce((a, s) => a + s.Count, 0)
+        // Against the most-cited site, not against the total: with twenty
+        // sources every bar would be a sliver of the width and the list would
+        // read as empty. The leader fills the row, everyone else is measured
+        // against the leader.
+        const most = Math.max(1, ...sources.map((s) => s.Count))
+        const barPct = (n: number) => Math.round((100 * n) / most)
         const pages = r.Pages ?? []
         const byHost = new Map<string, PageNote[]>()
         for (const pg of pages) byHost.set(pg.Host, [...(byHost.get(pg.Host) ?? []), pg])
@@ -96,7 +87,14 @@ export function SourcesPage() {
                     </TableHead>
                     <TableBody>
                       {sources.map((s, i) => (
-                        <TableRow key={s.Host} sx={s.Own ? { bgcolor: t.sunken } : undefined}>
+                        // Bar-in-row: the row's own background is this site's
+                        // share of every citation in the run, so the shape of
+                        // the list is readable before a single number is. The
+                        // hairlines stay because these rows run to several
+                        // lines — Dub can drop them because its rows are one.
+                        <TableRow key={s.Host} data-barrow="1" sx={{
+                          background: `linear-gradient(to right, ${s.Own ? t.youWash : t.sunken} ${barPct(s.Count)}%, transparent ${barPct(s.Count)}%)`,
+                        }}>
                           <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
                           <TableCell sx={{ whiteSpace: 'normal' }}>
                             <BrandRow name={s.Host} own={s.Own} bold={s.Own} wrap />

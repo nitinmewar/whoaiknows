@@ -73,6 +73,7 @@ function Battleground({ r, rivals }: { r: Rating; rivals: Rival[] }) {
           sub={`How many of your ${engines} engines name each brand on each prompt. A row where you are blank and a rival is not is a prompt you are losing outright.`}
         />
       </Box>
+      {/* mb from the head band already spaces the table below it. */}
       <Scroller note={`${shown.length} rival ${shown.length === 1 ? 'column' : 'columns'} — scroll the grid sideways`}>
         <Table size="small">
           <TableHead>
@@ -123,6 +124,18 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
   const ourRank = ownRank(r)
   const full = (tracked?.length ?? 0) >= MAX_COMPETITORS
   const delta = (name: string) => (was[name] === undefined || now[name] === undefined ? undefined : Math.round((now[name] - was[name]) * 10) / 10)
+  // Bar-in-row. The fill lives in the frozen brand cell rather than on the
+  // whole row because that cell is sticky and paints over everything behind
+  // it — and behind the label is where the pattern wants the fill anyway.
+  // It has to end in an OPAQUE step (`t.card`, not transparent) or the cell
+  // stops occluding the columns that scroll under it.
+  // Scaled against the leader's share, not against 100: at a 28% ceiling every
+  // bar measured against 100 is a sliver and the column reads as empty.
+  const topShare = Math.max(1, ...[own?.Brand, ...rivals.map((v) => v.Name)].map((n) => (n ? now[n] ?? 0 : 0)))
+  const bar = (name: string | undefined, isOwn?: boolean) => {
+    const pct = Math.round((100 * (name ? now[name] ?? 0 : 0)) / topShare)
+    return { background: `linear-gradient(to right, ${isOwn ? t.youWash : t.sunken} ${pct}%, ${t.card} ${pct}%)` }
+  }
   return (
     <Card sx={{ p: 0, overflow: 'hidden' }}>
       <Box sx={{ px: 2, pt: 2 }}>
@@ -175,8 +188,8 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
             </TableRow>
           </TableHead>
           <TableBody>
-            <TableRow sx={{ bgcolor: t.sunken }}>
-              <TableCell sx={{ ...frozen(t), backgroundColor: t.sunken, whiteSpace: 'normal', minWidth: 190 }}>
+            <TableRow>
+              <TableCell data-barrow="1" sx={{ ...frozen(t), ...bar(own?.Brand, true), whiteSpace: 'normal', minWidth: 190 }}>
                 <BrandRow name={r.Profile.name || r.Domain} own bold wrap suffix={<Tag tone="you">you</Tag>} />
               </TableCell>
               <TableCell align="right">
@@ -196,7 +209,7 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
               const both = v.Both?.length ?? 0
               return (
                 <TableRow key={v.Name}>
-                  <TableCell sx={{ ...frozen(t), whiteSpace: 'normal', minWidth: 190 }}>
+                  <TableCell data-barrow="1" sx={{ ...frozen(t), ...bar(v.Name), whiteSpace: 'normal', minWidth: 190 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
                       <Box component="span" sx={{ color: 'text.disabled', width: 14, flex: 'none', ...tabular }}>{i + 1}</Box>
                       <BrandRow name={v.Name} wrap suffix={isTracked ? <Tag>tracked</Tag> : undefined} />

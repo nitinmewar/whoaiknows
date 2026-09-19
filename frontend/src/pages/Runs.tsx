@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
-import { Card, MetricCell, Tag, tabular } from '../components/ui'
+import { Card, MetricCell, PageHead, Tag, tabular } from '../components/ui'
 import { NoSite } from './Lists'
 import { ApiError, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
@@ -53,24 +53,20 @@ export default function RunsPage() {
   const pending = runs.some((r) => r.status === 'pending')
   return (
     <Stack sx={{ gap: 3 }}>
-      <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
-        <Box>
-          <Typography variant="h3" component="h1">Runs</Typography>
-          <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '64ch' }}>
-            Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1. A tracked run happens every Monday on its own. You can start up to three more a week from here, one a day.
-          </Typography>
-        </Box>
-        {paid && (
-          <Stack direction="row" sx={{ gap: 1, flex: 'none' }}>
-            <Button component="a" href={historyCSVHref} download variant="outlined" sx={{ flex: 'none' }}>
+      <PageHead
+        title="Runs"
+        lead={`Every time we asked the engines about ${me.site.domain}, newest first. Your free rating is run 1. A tracked run happens every Monday on its own. You can start up to three more a week from here, one a day.`}
+        action={paid && (
+          <>
+            <Button component="a" href={historyCSVHref} download variant="outlined" size="small" sx={{ flex: 'none' }}>
               History CSV
             </Button>
-            <Button variant="contained" onClick={runNow} disabled={busy || pending} sx={{ flex: 'none' }}>
+            <Button variant="contained" size="small" onClick={runNow} disabled={busy || pending} sx={{ flex: 'none' }}>
               {pending ? 'Run in progress' : busy ? 'Starting' : 'Run now'}
             </Button>
-          </Stack>
+          </>
         )}
-      </Stack>
+      />
       {err && <Alert severity="error">{err}</Alert>}
 
       {!paid && tracked === 0 && (
