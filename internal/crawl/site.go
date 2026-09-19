@@ -78,7 +78,7 @@ func (c *Client) Site(ctx context.Context, base string, maxPages int) (*Site, er
 			continue
 		}
 		seen[lu.Path] = true
-		if isEntityPath(lu.Path) {
+		if IsEntityPath(lu.Path) {
 			site.Signals.EntityPage = true
 			entity = append(entity, lu.String())
 		} else {
@@ -184,7 +184,9 @@ func HasDefinition(text string, aliases []string) bool {
 	return false
 }
 
-func isEntityPath(p string) bool {
+// IsEntityPath reports whether a path is the page a site uses to say who
+// it is: about, company, team.
+func IsEntityPath(p string) bool {
 	p = strings.ToLower(p)
 	for _, k := range []string{"about", "company", "who-we-are", "our-story", "team"} {
 		if strings.Contains(p, k) {

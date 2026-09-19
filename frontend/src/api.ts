@@ -20,6 +20,7 @@ export type Result = {
   Named?: boolean; Cited?: boolean; Searched?: boolean
   Recommended?: boolean // named first; missing before spec 21
   Sentiment: string; Accuracy: string; Brands: string[] | null; Claims?: Claim[] | null
+  OwnURLs?: string[] | null // our host's cited URLs, at most three; missing before spec 23
 }
 export type EngineScore = { Engine: string } & Breakdown
 export type Answer = { engine: string; query: string; text: string; cited_urls: string[] | null; ran_at: string; cost_usd: number; err?: string }
@@ -110,7 +111,13 @@ export type BotAudit = {
 
 export type Rating = {
   Domain: string
-  Profile: { name: string; what: string; audience?: string; category: string; location: string; competitors: string[] | null } // Go json tags are lowercase here
+  // Go json tags are lowercase here. The buyer fields (spec 24) are absent
+  // on ratings stored before it.
+  Profile: {
+    name: string; what: string; audience?: string; category: string; location: string; competitors: string[] | null
+    offer?: string; buyer?: string; moment?: string; core?: string[] | null; peripheral?: string[] | null
+    buyer_stated?: 'stated' | 'inferred'
+  }
   Queries: string[]
   Results: Result[]
   Overall: Breakdown
@@ -399,6 +406,14 @@ export const externalShareLine = (share: number | undefined, anyCitations: boole
 // capped at eight. No such page, no line.
 export const earnLine = (pages: number) =>
   pages ? `${pages} ${pages === 1 ? 'page cites' : 'pages cite'} competitors on your questions` : null
+
+// A site that never says who it is for leaves us inferring its buyer, and
+// the report says so (spec/24 3). Ratings stored before it carry no verdict
+// and say nothing.
+export const buyerLine = (p: Rating['Profile'] | undefined) =>
+  p?.buyer_stated === 'inferred' && p.buyer
+    ? `Your site never says who this is for. We read it as ${p.buyer}. Engines are guessing the same way.`
+    : null
 
 // What the customer may do next about a page. "won" offers nothing: Go counts
 // it from the runs and a click can never claim it (spec/22 4.2).

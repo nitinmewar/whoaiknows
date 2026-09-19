@@ -2,10 +2,14 @@ package llm
 
 import (
 	"context"
+	"log"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"geo/internal/crawl"
 )
 
 // TestLiveArtifactLengths calls the real model to check that the generated FAQ
@@ -145,5 +149,73 @@ func TestLiveHirePal(t *testing.T) {
 	}
 	if len(a.FAQ) < 3 {
 		t.Errorf("only %d FAQ entries", len(a.FAQ))
+	}
+}
+
+// wrongMarket is the two markets the fanout.sh run wandered into, matched
+// whole: "tutorials" is a word its own buyer uses, "tutoring" is not.
+var wrongMarket = regexp.MustCompile(`(?i)\b(robot|robots|robotics|tutor|tutors|tutoring|mentor|mentors|mentoring)\b`)
+
+// TestLiveBuyerFanout is the case spec 24 exists for: a site whose meta
+// description is a topic list ("AI research, systems, ML math, inference,
+// and open robotics"), which the extractor paraphrased and the generator
+// then covered topic by topic, two of them in the wrong market. It crawls
+// the real site, so it also proves the prominence ordering on real HTML.
+// Run with: GEO_LIVE=1 go test ./internal/llm -run TestLiveBuyerFanout -v
+func TestLiveBuyerFanout(t *testing.T) {
+	key := os.Getenv("OPENROUTER_API_KEY")
+	if os.Getenv("GEO_LIVE") != "1" || key == "" {
+		t.Skip("set GEO_LIVE=1 and OPENROUTER_API_KEY to run the live buyer check")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	site, err := crawl.NewClient().Site(ctx, "https://fanout.sh", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := New(key, env("GEO_JUDGE_MODEL", "openai/gpt-5.4-mini"))
+	p, err := c.Profile(ctx, site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("pages crawled: %d", len(site.Pages))
+	t.Logf("offer:      %s", p.Offer)
+	t.Logf("buyer:      %s (%s)", p.Buyer, p.BuyerStated)
+	t.Logf("moment:     %s", p.Moment)
+	t.Logf("core:       %v", p.Core)
+	t.Logf("peripheral: %v", p.Peripheral)
+	for _, topic := range p.Core {
+		if strings.Contains(strings.ToLower(topic), "robot") {
+			t.Errorf("robotics is mentioned on the site, not what it sells: %q", topic)
+		}
+	}
+	person := false
+	for _, w := range []string{"engineer", "developer", "practitioner", "researcher"} {
+		person = person || strings.Contains(strings.ToLower(p.Buyer), w)
+	}
+	if !person {
+		t.Errorf("the buyer is a person in a situation, not a topic: %q", p.Buyer)
+	}
+	if p.BuyerStated != "inferred" {
+		t.Errorf("the site never says who it is for, so the buyer is ours: %q", p.BuyerStated)
+	}
+	// The shape filter's tally (what each label dropped) is logged by Queries;
+	// route the log through the test so it lands beside the queries.
+	var tally strings.Builder
+	log.SetOutput(&tally)
+	qs, err := c.Queries(ctx, p, 10, nil, nil)
+	log.SetOutput(os.Stderr)
+	t.Log(strings.TrimSpace(tally.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range qs {
+		t.Log("query:", q)
+		if w := wrongMarket.FindString(q); w != "" {
+			t.Errorf("query %q is in the wrong market (%q)", q, w)
+		}
+	}
+	if len(qs) != 10 {
+		t.Errorf("got %d queries", len(qs))
 	}
 }

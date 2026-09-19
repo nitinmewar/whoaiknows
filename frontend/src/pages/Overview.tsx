@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
 import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded'
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
@@ -11,8 +11,9 @@ import {
   BrandMark, BrandRow, Card, CardHead, Figure, FilterChip, Group, IconButtonSquare, MetricTabs, OpenIcon,
   Scroller, Tag, tabular,
 } from '../components/ui'
-import { ApiError, band, bucketLabel, buckets, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
+import { ApiError, band, bucketLabel, buckets, buyerLine, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
 import { rankColor, series, useTokens } from '../theme'
+import { citedQueries, losses, wins } from '../overview'
 import { Gain, ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
 
@@ -243,6 +244,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
   const hasTrend = trend.length >= 2
   const b = band(r.Overall.Score)
   const engines = r.PerEngine.filter((e) => e.Attempted > 0)
+  const guess = buyerLine(r.Profile)
 
   const sov = [...(r.ShareOfVoice ?? [])].sort((a, c) => c.Total - a.Total)
   const sovTotal = sov.reduce((a, x) => a + x.Total, 0) || 1
@@ -263,8 +265,20 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
   // from the same list (spec/22 §2).
   // A rating stored before spec 22 has no buckets to summarise, so it keeps
   // the three cards it showed before.
+  //
+  // `top` is named in the band as "Do first" (spec/23), so the list below
+  // starts AFTER it — printing the same fix, with the same gain, twice on one
+  // page is the duplication rule again, just with a card between the copies.
   const allFixes = r.Fixes ?? []
-  const fixes = allFixes.slice(0, allFixes.some((f) => f.Bucket) ? 1 : 3)
+  const top = allFixes[0]
+  const fixes = allFixes.slice(1, allFixes.some((f) => f.Bucket) ? 1 : 3)
+
+  // Where you win, where you lose, and which questions read your site
+  // (spec/23 §3.4, §3.5), from this run's results.
+  const won = wins(r.Results)
+  const lost = losses(r.Results)
+  const cited = citedQueries(r.Results)
+  const namedTotal = r.Results.filter((x) => !x.Missing && (x.Named ?? x.Mentioned)).length
   const others = buckets
     .filter((b) => b !== allFixes[0]?.Bucket)
     .map((b) => ({
@@ -338,6 +352,20 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
             <Figure label="Share of voice" value={ownRank > 0 ? ownRank : '–'} unit={ownRank > 0 ? `of ${sov.length}` : undefined} size={24} />
           </Box>
           <Counts r={r} />
+          {/* Who the run thinks your buyer is (spec/24). It qualifies every
+              number above it, so it sits with them rather than floating
+              above the grid as its own orphan line. */}
+          {guess && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{guess}</Typography>}
+          {/* "Know, then act" (spec/23) finishes in the band: the one fix to
+              start with, named where the score is. The gain is `Gain` — ink,
+              nowrap, one implementation — not a second green `+N pts`. */}
+          {top && (
+            <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1.25, mt: 2, flexWrap: 'wrap' }}>
+              <Typography variant="overline" component="span" color="text.secondary" sx={{ flex: 'none' }}>Do first</Typography>
+              <Link component={RouterLink} to={`${full}#fixes`} sx={{ fontSize: 15, minWidth: 0 }}>{top.Title}</Link>
+              {top.EstGain > 0 && <Gain points={top.EstGain} />}
+            </Stack>
+          )}
         </Box>
       </Box>
 
@@ -419,6 +447,90 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           )}
         </Card>
 
+        {/* Two lists, so one container per side with hairline rows — not a
+            card with two loose stacks in it. Main shipped these with a green
+            "Win" overline and a red "Lose" one; those are the categorical
+            hues the palette no longer has, and an entire column tinted by
+            its own heading is the Perception bar all over again. The labels
+            are the mono record label every other list here uses, and the
+            words Win and Lose do the work colour was doing. What each side
+            shows is the datum: a win carries its count, a loss carries the
+            rivals who took it. */}
+        <Card sx={{ gridColumn: { lg: 'span 7' }, p: 0, overflow: 'hidden' }}>
+          <Box sx={{ px: 2, pt: 2 }}>
+            <CardHead
+              title="Where you win, where you lose"
+              sub="Your questions, ranked. Ten each at most"
+              action={<IconButtonSquare label="Every question, in the full report" href={`${full}#lose`}><OpenIcon /></IconButtonSquare>}
+            />
+          </Box>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
+              <Box sx={{ minWidth: 0, borderRight: { md: 1 }, borderColor: { md: 'divider' } }}>
+                <Typography variant="overline" component="p" color="text.secondary" sx={{ px: 2, pt: 1.5, pb: 1 }}>Win</Typography>
+                {won.length ? won.map((w) => (
+                  <Stack key={w.query} direction="row" sx={{
+                    alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5,
+                    px: 2, py: 1.25, borderTop: 1, borderColor: 'divider',
+                  }}>
+                    <Typography variant="body2" sx={{ minWidth: 0 }}>{w.query}</Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ flex: 'none', whiteSpace: 'nowrap', ...tabular }}>
+                      {w.named}/{w.attempted}{w.position > 0 && ` · #${w.position}`}
+                    </Typography>
+                  </Stack>
+                )) : (
+                  <Typography variant="body2" color="text.secondary" sx={{ px: 2, pb: 2, borderTop: 1, borderColor: 'divider', pt: 1.25 }}>
+                    Named on none. Start with the fixes below.
+                  </Typography>
+                )}
+              </Box>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography variant="overline" component="p" color="text.secondary" sx={{ px: 2, pt: 1.5, pb: 1 }}>Lose</Typography>
+                {lost.length ? lost.map((l) => (
+                  <Box key={l.query} sx={{ px: 2, py: 1.25, borderTop: 1, borderColor: 'divider', minWidth: 0 }}>
+                    <Typography variant="body2">{l.query}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {l.rivals.length ? `${l.rivals.slice(0, 2).join(', ')}${l.rivals.length > 2 ? ` and ${l.rivals.length - 2} more` : ''} took it` : 'Nobody was named here'}
+                    </Typography>
+                  </Box>
+                )) : (
+                  <Typography variant="body2" color="text.secondary" sx={{ px: 2, pb: 2, borderTop: 1, borderColor: 'divider', pt: 1.25 }}>
+                    Named on every question.
+                  </Typography>
+                )}
+              </Box>
+          </Box>
+        </Card>
+
+        {/* The engine marks keep their vendor colours here — that is the
+            landing's own rule for a mark, and it is the fastest read of
+            which engines did the citing. */}
+        <Card sx={{ gridColumn: { lg: 'span 5' }, p: 0, overflow: 'hidden' }}>
+          <Box sx={{ px: 2, pt: 2 }}>
+            <CardHead title="Questions that cite you" sub="Answers where an engine read your site and said so" />
+          </Box>
+          <Box sx={{ '& > * + *': { borderTop: 1, borderColor: 'divider' } }}>
+            {cited.length ? cited.map((c) => (
+              <Box key={c.query} sx={{ px: 2, py: 1.5, minWidth: 0 }}>
+                <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5 }}>
+                  <Typography variant="body2" sx={{ minWidth: 0 }}>{c.query}</Typography>
+                  <Stack direction="row" sx={{ flex: 'none', '& > *:not(:last-of-type)': { mr: '-3px' } }}>
+                    {c.engines.map((e) => <EngineLogo key={e} engine={e} size={15} />)}
+                  </Stack>
+                </Stack>
+                {c.url && (
+                  <Typography variant="caption" color="text.secondary" component="p" noWrap sx={{ mt: 0.25 }}>
+                    {c.url.replace(/^https?:\/\//, '')}
+                  </Typography>
+                )}
+              </Box>
+            )) : (
+              <Typography color="text.secondary" sx={{ p: 2 }}>
+                Engines named you {namedTotal} {namedTotal === 1 ? 'time' : 'times'} and read your site 0 times.
+              </Typography>
+            )}
+          </Box>
+        </Card>
+
         <Card sx={{ gridColumn: { lg: 'span 7' } }}>
           <CardHead title="Where engines get their answers" sub="Every site cited, most cited first" action={<IconButtonSquare label="Open in the full report" href={`${full}#sources`}><OpenIcon /></IconButtonSquare>} />
           {sources.length ? (
@@ -481,11 +593,15 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
             reading a word, which is the same anatomy the Fixes page uses. */}
         <Box sx={{ gridColumn: { lg: 'span 12' } }}>
           <Group
-            title="What do I change"
-            lead="The fix to do first, then what is waiting in the other kinds of work"
+            title="What else is waiting"
+            lead="After the fix above, the rest of the work by the kind it is"
             action={<Button component={RouterLink} to={`${full}#fixes`} size="small" variant="text">All fixes and paste-ready code</Button>}
           >
-            {fixes.length ? fixes.map((f) => (
+            {/* The empty state is about the WHOLE fix list, not about this
+                slice: with one bucketed fix the slice is empty because the
+                band already named it, and "nothing obvious to fix" there
+                would be false. */}
+            {allFixes.length ? fixes.map((f) => (
               <Stack key={f.ID} direction="row" sx={{ alignItems: 'baseline', gap: 2.5, px: 2, py: 1.75 }}>
                 <Box sx={{ flex: 'none', textAlign: 'right' }}><Gain points={f.EstGain} /></Box>
                 <Box sx={{ minWidth: 0, flex: 1 }}>
