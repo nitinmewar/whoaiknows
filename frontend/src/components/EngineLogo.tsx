@@ -62,13 +62,20 @@ export function EngineLogo({ engine, size = 18 }: { engine: string; size?: numbe
   )
 }
 
-// Mark and name share one colour so the pair reads as a single lockup.
+// The MARK carries the vendor's colour; the NAME does not. That is the
+// landing's own rule and its reason is written into landing.css: "recolouring
+// a brand mark is not ours to do", so `.bm` keeps its svgl colours — while
+// `.band-n` and every other engine name on the landing inherit `--ink`.
+//
+// The app was tinting both, so "Gemini" was blue text, "Claude" orange text
+// and "Grok" near-black, six vendors' branding applied to our own type in a
+// table whose job is to compare them. The mark is the identity; the name is
+// our text.
 export function EngineName({ engine, size = 18, bold }: { engine: string; size?: number | string; bold?: boolean }) {
-  const colour = useEngineInk(engine)
   return (
-    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0, color: colour }}>
+    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
       <EngineLogo engine={engine} size={size} />
-      <Typography noWrap sx={{ fontSize: 'inherit', fontWeight: bold ? 600 : 'inherit', color: 'inherit' }}>
+      <Typography noWrap sx={{ fontSize: 'inherit', fontWeight: bold ? 500 : 'inherit' }}>
         {engineLabel[engine] ?? engine}
       </Typography>
     </Stack>

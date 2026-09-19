@@ -8,7 +8,7 @@ import { useApp, useSiteRating } from '../AppLayout'
 import Chart, { Donut, Legend, type Line } from '../components/Chart'
 import { EngineLogo, EngineName } from '../components/EngineLogo'
 import {
-  BrandMark, BrandRow, Card, CardHead, Figure, FilterChip, IconButtonSquare, MetricTabs, OpenIcon,
+  BrandMark, BrandRow, Card, CardHead, Figure, FilterChip, Group, IconButtonSquare, MetricTabs, OpenIcon,
   Tag, tabular,
 } from '../components/ui'
 import { ApiError, band, bucketLabel, buckets, categoryLabel, createRating, createSite, earnLine, engineShort, getTrend, sourceTypeLabel, type Rating, type RatingRow, type TrendPoint } from '../api'
@@ -331,7 +331,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(12, minmax(0, 1fr))' }, gap: 2 }}>
-        <Card sx={{ gridColumn: { lg: 'span 8' }, p: 2.5 }}>
+        <Card sx={{ gridColumn: { lg: 'span 7' }, p: 2.5 }}>
           {hasTrend ? (() => {
             const { lines, labels } = trendLines(trend)
             return (
@@ -376,7 +376,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           </>)}
         </Card>
 
-        <Card sx={{ gridColumn: { lg: 'span 4' } }}>
+        <Card sx={{ gridColumn: { lg: 'span 5' } }}>
           <CardHead title="Share of voice" sub="Answers that name each brand, across every engine" action={<IconButtonSquare label="Open in the full report" href={`${full}#competitors`}><OpenIcon /></IconButtonSquare>} />
           {sov.length ? (
             <Table size="small">
@@ -392,8 +392,8 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
                 {sov.slice(0, 6).map((row, i) => (
                   <TableRow key={row.Brand} sx={row.Own ? { bgcolor: t.sunken } : undefined}>
                     <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                    <TableCell sx={{ maxWidth: 0 }}>
-                      <BrandRow name={row.Brand} own={row.Own} bold={row.Own} suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
+                    <TableCell sx={{ whiteSpace: 'normal' }}>
+                      <BrandRow name={row.Brand} own={row.Own} bold={row.Own} wrap suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
                     </TableCell>
                     <TableCell align="right" sx={tabular}>{row.Total}</TableCell>
                     <TableCell align="right" sx={tabular}>{Math.round((100 * row.Total) / sovTotal)}%</TableCell>
@@ -406,7 +406,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           )}
         </Card>
 
-        <Card sx={{ gridColumn: { lg: 'span 8' } }}>
+        <Card sx={{ gridColumn: { lg: 'span 7' } }}>
           <CardHead title="Where engines get their answers" sub="Every site cited, most cited first" action={<IconButtonSquare label="Open in the full report" href={`${full}#sources`}><OpenIcon /></IconButtonSquare>} />
           {sources.length ? (
             <Table size="small">
@@ -422,7 +422,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
                 {sources.slice(0, 6).map((s, i) => (
                   <TableRow key={s.Host} sx={s.Own ? { bgcolor: t.sunken } : undefined}>
                     <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                    <TableCell sx={{ maxWidth: 0 }}><BrandRow name={s.Host} own={s.Own} bold={s.Own} /></TableCell>
+                    <TableCell sx={{ whiteSpace: 'normal' }}><BrandRow name={s.Host} own={s.Own} bold={s.Own} wrap /></TableCell>
                     <TableCell><Tag tone={s.Own ? 'you' : 'neutral'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
                     <TableCell align="right" sx={tabular}>{s.Count}</TableCell>
                   </TableRow>
@@ -434,7 +434,7 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           )}
         </Card>
 
-        <Card sx={{ gridColumn: { lg: 'span 4' } }}>
+        <Card sx={{ gridColumn: { lg: 'span 5' } }}>
           <CardHead title="Sources by type" sub="What kind of page engines read about your category" />
           {types.length ? (
             <Stack direction="row" sx={{ alignItems: 'center', gap: 2.5, mt: 1 }}>
@@ -461,43 +461,44 @@ function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly
           )}
         </Card>
 
-        <Card sx={{ gridColumn: { lg: 'span 12' } }}>
-          <CardHead
+        {/* One container, hairline rows — never a card per fix. The points
+            column runs down the left so the gains can be read without
+            reading a word, which is the same anatomy the Fixes page uses. */}
+        <Box sx={{ gridColumn: { lg: 'span 12' } }}>
+          <Group
             title="What do I change"
-            sub="The fix to do first, then what is waiting in the other kinds of work"
+            lead="The fix to do first, then what is waiting in the other kinds of work"
             action={<Button component={RouterLink} to={`${full}#fixes`} size="small" variant="text">All fixes and paste-ready code</Button>}
-          />
-          {fixes.length ? (
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: `repeat(${fixes.length}, minmax(0, 1fr))` }, gap: 1.5 }}>
-              {fixes.map((f) => (
-                <Stack key={f.ID} sx={{ gap: 1, p: 1.75, border: 1, borderColor: 'divider', borderRadius: '6px' }}>
-                  <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          >
+            {fixes.length ? fixes.map((f) => (
+              <Stack key={f.ID} direction="row" sx={{ alignItems: 'baseline', gap: 2.5, px: 2, py: 1.75 }}>
+                <Typography variant="body2" sx={{ width: 56, flex: 'none', textAlign: 'right', ...tabular }}>+{f.EstGain || 0} pts</Typography>
+                <Box sx={{ minWidth: 0, flex: 1 }}>
+                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                    <Typography sx={{ fontWeight: 500, lineHeight: 1.35 }}>{f.Title}</Typography>
                     <Tag>{categoryLabel[f.Category] ?? f.Category}</Tag>
-                    <Typography variant="body2" sx={{ fontWeight: 500, ...tabular }}>+{f.EstGain || 0} pts</Typography>
                   </Stack>
-                  <Typography sx={{ fontWeight: 500, lineHeight: 1.35 }}>{f.Title}</Typography>
                   {f.Queries?.length ? (
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
                       Affects {f.Queries.length} {f.Queries.length === 1 ? 'query' : 'queries'}. Detail and code are in the full report.
                     </Typography>
                   ) : null}
-                </Stack>
-              ))}
-            </Box>
-          ) : (
-            <Typography color="text.secondary">Nothing obvious to fix. Track it weekly to keep it that way.</Typography>
-          )}
-          {others.length ? (
-            <Stack sx={{ gap: 0.5, mt: 1.5 }}>
-              {others.map(({ b, line }) => (
-                <Typography key={b} variant="body2" color="text.secondary">
+                </Box>
+              </Stack>
+            )) : (
+              <Typography color="text.secondary" sx={{ p: 2 }}>Nothing obvious to fix. Track it weekly to keep it that way.</Typography>
+            )}
+            {others.map(({ b, line }) => (
+              <Stack key={b} direction="row" sx={{ alignItems: 'baseline', gap: 2.5, px: 2, py: 1.5 }}>
+                <Box sx={{ width: 56, flex: 'none' }} />
+                <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0 }}>
                   <Box component="span" sx={{ fontWeight: 500, color: 'text.primary' }}>{bucketLabel[b]}</Box>
                   {' · '}{line}
                 </Typography>
-              ))}
-            </Stack>
-          ) : null}
-        </Card>
+              </Stack>
+            ))}
+          </Group>
+        </Box>
       </Box>
     </Stack>
   )

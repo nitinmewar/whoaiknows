@@ -57,7 +57,7 @@ export default function AdminPage() {
   const answers = (e: AdminOverview['engines'][number]) => e.ok + e.missing
 
   return (
-    <Stack sx={{ gap: 2, maxWidth: 1040 }}>
+    <Stack sx={{ gap: 3 }}>
       <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
         <Box>
           <Typography variant="h3" component="h1">Admin</Typography>

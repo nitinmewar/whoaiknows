@@ -3,7 +3,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { useApp, useSiteRating } from '../AppLayout'
-import { BrandRow, Card, CopyButton, Eyebrow, Tag, tabular } from '../components/ui'
+import { BrandRow, Card, CopyButton, Eyebrow, Group, Tag, tabular } from '../components/ui'
 import { Gain } from '../components/ResultView'
 import BotMatrix from '../components/BotMatrix'
 import { EarnSection } from '../components/Earn'
@@ -12,12 +12,8 @@ import {
   ApiError, bucketLabel, buckets, categoryLabel, getFixesDone, markFixDone, pagePath, requestRewrite, safeURL,
   sourceTypeLabel, unmarkFix, type Fix, type FixDone, type Fixes, type PageNote, type Rating,
 } from '../api'
-import { mono, useTokens, type Tone } from '../theme'
+import { mono, useTokens } from '../theme'
 
-const sourceTone: Record<string, Tone> = {
-  review_site: 'orange', listicle: 'orange', news: 'orange', forum: 'blue', competitor: 'violet', docs: 'green', directory: 'grey', other: 'grey',
-}
-const categoryTone: Record<string, Tone> = { technical: 'grey', entity: 'grey', content: 'orange', presence: 'blue', accuracy: 'red' }
 
 // Every detail page renders the site's rating, so the states before there is
 // one to render live here once: no site, a bare site, loading, failed.
@@ -67,7 +63,7 @@ export function SourcesPage() {
         for (const pg of pages) byHost.set(pg.Host, [...(byHost.get(pg.Host) ?? []), pg])
         const read = pages.filter((pg) => pg.Fetched).length
         return (
-          <Stack sx={{ gap: 2, maxWidth: 960 }}>
+          <Stack sx={{ gap: 2.5 }}>
             <PageHead
               title="Sources"
               lead={`Every page the engines cited when answering your prompts, most cited first. ${total ? `${own} of ${total} citations point at you.` : ''} ${
@@ -97,8 +93,8 @@ export function SourcesPage() {
                       {sources.map((s, i) => (
                         <TableRow key={s.Host} sx={s.Own ? { bgcolor: t.sunken } : undefined}>
                           <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                          <TableCell sx={{ fontWeight: s.Own ? 600 : 400, whiteSpace: 'normal' }}>
-                            <BrandRow name={s.Host} index={s.Own ? 0 : i + 3} />
+                          <TableCell sx={{ whiteSpace: 'normal' }}>
+                            <BrandRow name={s.Host} own={s.Own} bold={s.Own} wrap />
                             {/* The page, not just the host: this is where the work happens. */}
                             <Stack sx={{ gap: 0.25, mt: 0.5, ml: 3.5 }}>
                               {(s.URLs ?? []).map(safeURL).filter((u): u is string => !!u).map((u) => (
@@ -109,7 +105,7 @@ export function SourcesPage() {
                             </Stack>
                             {(byHost.get(s.Host) ?? []).map((pg) => <ReadPage key={pg.URL} page={pg} you={r.Profile.name} />)}
                           </TableCell>
-                          <TableCell><Tag tone={s.Own ? 'green' : sourceTone[s.Type] ?? 'grey'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
+                          <TableCell><Tag tone={s.Own ? 'you' : 'neutral'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
                           <TableCell align="right" sx={tabular}>{s.Count}</TableCell>
                           <TableCell sx={{ whiteSpace: 'normal', color: 'text.secondary' }}>{s.Own ? 'Already citing you. Keep those pages current.' : s.Action}</TableCell>
                         </TableRow>
@@ -129,7 +125,6 @@ export function SourcesPage() {
 }
 
 const moveLabel: Record<string, string> = { beat: 'Beat it', join: 'Join it', pitch: 'Pitch it', listing: 'Fix your listing' }
-const moveTone: Record<string, Tone> = { beat: 'violet', join: 'blue', pitch: 'orange', listing: 'green' }
 
 // One cited page a tracked run read: the move as a tag, who it recommends
 // and where you fall, the facts measured on it, then what the writer made of
@@ -152,7 +147,7 @@ function ReadPage({ page: pg, you }: { page: PageNote; you: string }) {
         {href
           ? <Link href={href} target="_blank" rel="noopener noreferrer nofollow" variant="body2" sx={{ fontWeight: 500 }}>{pg.Title || pagePath(pg.URL)}</Link>
           : <Typography variant="body2" sx={{ fontWeight: 500 }}>{pg.Title || pg.URL}</Typography>}
-        {pg.Move && <Tag tone={moveTone[pg.Move] ?? 'grey'}>{moveLabel[pg.Move] ?? pg.Move}</Tag>}
+        {pg.Move && <Tag>{moveLabel[pg.Move] ?? pg.Move}</Tag>}
         <Typography variant="caption" color="text.secondary" sx={tabular}>cited in {pg.Count}</Typography>
       </Stack>
       {!pg.Fetched ? (
@@ -224,7 +219,7 @@ function Done({ fix, done, onChange }: { fix: Fix; done?: FixDone; onChange: (r:
         <Button size="small" variant={done ? 'text' : 'outlined'} onClick={toggle} disabled={busy}>
           {done ? 'Not done after all' : 'I have done this'}
         </Button>
-        {done && <Tag tone={moved ? 'green' : 'grey'}>Done {shortDate(done.marked_at)}</Tag>}
+        {done && <Tag tone={moved ? 'good' : 'neutral'}>Done {shortDate(done.marked_at)}</Tag>}
       </Stack>
       {checked && (
         <Typography variant="body2" sx={{ color: done?.verified_at ? 'success.main' : 'text.secondary' }}>{checked}</Typography>
@@ -320,27 +315,37 @@ function Rewrite({ fix, url }: { fix: Fix; url: string }) {
   )
 }
 
-function FixCard({ fix: f, rank, full, domain, done, onChange }: {
+// A fix is a row in its bucket's container, not a card of its own. Three
+// fixes used to mean three floating boxes with three borders and three
+// shadows' worth of visual weight for what is one ranked list — the author's
+// standing rule, and the shape Netflix's preferences and Polar's billing
+// settings both use: one container per section, hairline rows inside.
+//
+// The points sit in their own column on the left with the rank, so the eye
+// can run down the gains without reading a word, and they are ink: `+7 pts`
+// is a measurement, not good news, and green here was the third unrelated
+// hue on the page.
+function FixRow({ fix: f, rank, full, domain, done, onChange }: {
   fix: Fix; rank: number; full: string; domain: string; done?: FixDone; onChange: (r: Fixes) => void
 }) {
   const target = fixTarget(f.Key, domain)
   return (
-    <Card sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '72px 1fr' }, gap: { xs: 1, sm: 2.5 } }}>
-      <Stack sx={{ gap: 0.5, alignItems: { xs: 'center', sm: 'flex-start' }, flexDirection: { xs: 'row', sm: 'column' } }}>
-        <Typography color="text.secondary" sx={tabular}>{String(rank).padStart(2, '0')}</Typography>
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '84px 1fr' }, gap: { xs: 1, sm: 2.5 }, px: 2, py: 2 }}>
+      <Stack sx={{ alignItems: { xs: 'center', sm: 'flex-start' }, flexDirection: { xs: 'row', sm: 'column' }, gap: { xs: 1.5, sm: 0.25 } }}>
+        <Typography variant="body2" color="text.disabled" sx={tabular}>{String(rank).padStart(2, '0')}</Typography>
         <Gain points={f.EstGain} />
       </Stack>
       <Box sx={{ minWidth: 0 }}>
         <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
           <Typography variant="h4" component="h3" sx={{ fontSize: 16 }}>{f.Title}</Typography>
-          <Tag tone={categoryTone[f.Category] ?? 'grey'}>{categoryLabel[f.Category] ?? f.Category}</Tag>
+          <Tag>{categoryLabel[f.Category] ?? f.Category}</Tag>
         </Stack>
-        {f.Detail && <Typography sx={{ mt: 1, maxWidth: '75ch' }}>{f.Detail}</Typography>}
+        {f.Detail && <Typography sx={{ mt: 0.75, maxWidth: '75ch', color: 'text.secondary' }}>{f.Detail}</Typography>}
         {(f.Queries?.length || f.Sources?.length || f.Displaces) ? (
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 1.5 }}>
-            {f.Displaces && <Tag tone="red">displaces {f.Displaces}</Tag>}
-            {(f.Sources ?? []).map((s) => <Tag key={s} tone="blue">{s}</Tag>)}
-            {(f.Queries ?? []).map((q) => <Tag key={q} tone="grey">{q}</Tag>)}
+            {f.Displaces && <Tag tone="bad">displaces {f.Displaces}</Tag>}
+            {(f.Sources ?? []).map((s) => <Tag key={s}>{s}</Tag>)}
+            {(f.Queries ?? []).map((q) => <Tag key={q}>{q}</Tag>)}
           </Stack>
         ) : null}
         {f.Key.startsWith('rewrite:') ? (
@@ -359,7 +364,7 @@ function FixCard({ fix: f, rank, full, domain, done, onChange }: {
         )}
         {f.Key && <Done fix={f} done={done} onChange={onChange} />}
       </Box>
-    </Card>
+    </Box>
   )
 }
 
@@ -380,7 +385,7 @@ export function FixesPage() {
         const byKey = new Map(saved.fixes.map((d) => [d.key, d]))
         const total = fixes.reduce((a, f) => a + (f.EstGain || 0), 0)
         const card = (f: Fix) => (
-          <FixCard key={f.Key || f.ID} fix={f} rank={fixes.indexOf(f) + 1} full={full} domain={me.site?.domain ?? ''}
+          <FixRow key={f.Key || f.ID} fix={f} rank={fixes.indexOf(f) + 1} full={full} domain={me.site?.domain ?? ''}
             done={byKey.get(f.Key)} onChange={setSaved} />
         )
         // A bucket with nothing in it is left out, except technical and earn:
@@ -393,7 +398,7 @@ export function FixesPage() {
           : []
         const loose = fixes.filter((f) => !f.Bucket || !buckets.includes(f.Bucket))
         return (
-          <Stack sx={{ gap: 2, maxWidth: 880 }}>
+          <Stack sx={{ gap: 3 }}>
             <PageHead
               title="Fixes"
               lead={`Grouped by the kind of work, cheapest to own first, and ranked inside each group. ${total ? `${total} points available in total.` : ''}`}
@@ -401,14 +406,23 @@ export function FixesPage() {
             />
             {groups.map(([b, list]) => (
               <Stack key={b} sx={{ gap: 2 }}>
-                <Typography variant="h4" component="h2">{bucketLabel[b]}</Typography>
+                {list.length ? (
+                  <Group title={bucketLabel[b]} action={
+                    <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', pt: 0.5, ...tabular }}>
+                      +{list.reduce((a, f) => a + (f.EstGain || 0), 0)} pts
+                    </Typography>
+                  }>
+                    {list.map(card)}
+                  </Group>
+                ) : (
+                  <Typography variant="h4" component="h2">{bucketLabel[b]}</Typography>
+                )}
                 {b === 'technical' && <BotMatrix fallback={r.BotAudit} />}
-                {list.map(card)}
                 {!list.length && b === 'technical' && <Typography color="text.secondary">Nothing to fix here.</Typography>}
                 {b === 'earn' && <EarnSection share={r.Overall.ExternalShare} anyCitations={!!r.Sources?.length} />}
               </Stack>
             ))}
-            {loose.map(card)}
+            {loose.length ? <Group>{loose.map(card)}</Group> : null}
             {!fixes.length && <Typography color="text.secondary">Nothing obvious to fix. Track it weekly to keep it that way.</Typography>}
           </Stack>
         )

@@ -85,7 +85,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
   }
 
   return (
-    <Stack sx={{ gap: 2, maxWidth: 760 }}>
+    <Stack sx={{ gap: 2, maxWidth: 900 }}>
       <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
         <Box sx={{ minWidth: 0 }}>
           <Typography variant={level === 'page' ? 'h3' : 'h4'} component={level === 'page' ? 'h1' : 'h2'}>{title}</Typography>

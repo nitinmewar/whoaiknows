@@ -44,7 +44,7 @@ export function DraftsPage() {
   if (err) return <Alert severity="error">{err}</Alert>
   if (!drafts) return <Skeleton variant="rounded" height={320} />
   return (
-    <Stack sx={{ gap: 2, maxWidth: 880 }}>
+    <Stack sx={{ gap: 3 }}>
       <PageHead
         title="Drafts"
         lead="Copy we have written for you, newest first: blocks for your own pages, and messages for the pages that already cite your rivals. Nothing is published or sent for you: open a draft, copy it, paste it in yourself."
@@ -222,7 +222,7 @@ export function DraftPage() {
   if (!draft) return <Skeleton variant="rounded" height={420} />
   const href = safeURL(draft.target)
   return (
-    <Stack sx={{ gap: 2, maxWidth: 1080 }}>
+    <Stack sx={{ gap: 3 }}>
       <PageHead
         title={name(draft)}
         lead={draft.kind === 'outreach'

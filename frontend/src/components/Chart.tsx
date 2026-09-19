@@ -65,8 +65,12 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
   // Three states and no more: the hero, the one the reader asked for, and the
   // field. A focused series wins ink; while one is focused the rest step back
   // to `dim` so the answer is unmistakable.
-  const stroke = (l: Line) => (l.own ? c.hero : l.name === focus ? c.focus : focus ? c.dim : c.context)
-  const weight = (l: Line) => (l.own ? 2.5 : l.name === focus ? 2 : 1.25)
+  // At rest the engines are a spread, not six more lines to read: they sit at
+  // `dim` and 1px, so what the eye gets is the band the hero line moves
+  // inside. Ask for one and it comes forward in ink. Six neutral lines at
+  // reading weight was still a cage, just a monochrome one.
+  const stroke = (l: Line) => (l.own ? c.hero : l.name === focus ? c.focus : c.dim)
+  const weight = (l: Line) => (l.own ? 2.5 : l.name === focus ? 2 : 1)
 
   const path = (values: (number | null)[]) =>
     values.map((v, i) => (v == null ? '' : `${i === 0 || values[i - 1] == null ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join(' ')
@@ -172,7 +176,7 @@ export function Legend({ lines, focus, onFocus }: {
     <Stack direction="row" component="ul" sx={{ gap: 0.5, flexWrap: 'wrap', mt: 1.25, p: 0, listStyle: 'none' }}>
       {lines.map((l) => {
         const on = l.name === focus
-        const swatch = l.own ? c.hero : on ? c.focus : focus ? c.dim : c.context
+        const swatch = l.own ? c.hero : on ? c.focus : c.context
         return (
           <Box component="li" key={l.name} sx={{ display: 'flex' }}>
             <Box

@@ -7,9 +7,9 @@ import { NoSite } from './Lists'
 import { ApiError, band, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
 
-const statusTone: Record<Run['status'], Tone> = { pending: 'blue', done: 'green', failed: 'red' }
+const statusTone: Record<Run['status'], Tone> = { pending: 'neutral', done: 'good', failed: 'bad' }
 const statusLabel: Record<Run['status'], string> = { pending: 'Running', done: 'Done', failed: 'Failed' }
-const kindTone: Record<Run['kind'], Tone> = { free: 'grey', weekly: 'violet', manual: 'blue' }
+const kindTone: Record<Run['kind'], Tone> = { free: 'neutral', weekly: 'neutral', manual: 'neutral' }
 const kindLabel: Record<Run['kind'], string> = { free: 'Free rating', weekly: 'Scheduled', manual: 'Started by you' }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -50,7 +50,7 @@ export default function RunsPage() {
   const tracked = runs.filter((r) => r.kind !== 'free').length
   const pending = runs.some((r) => r.status === 'pending')
   return (
-    <Stack sx={{ gap: 2, maxWidth: 880 }}>
+    <Stack sx={{ gap: 3 }}>
       <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
         <Box>
           <Typography variant="h3" component="h1">Runs</Typography>
