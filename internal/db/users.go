@@ -216,7 +216,10 @@ func (d *DB) MagicLinkCount(ctx context.Context, email string, within time.Durat
 	return n, err
 }
 
-// PurgeExpired drops dead sessions and spent links; called by the scheduler.
+// PurgeExpired drops dead sessions and spent links. Called by enqueueRuns in
+// cmd/geo/main.go, which railway.cron.json runs weekly — so a magic link's
+// email survives its 15-minute life by at most a week. This comment used to
+// say "called by the scheduler" while the only caller was its own test.
 func (d *DB) PurgeExpired(ctx context.Context) error {
 	if _, err := d.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now()`); err != nil {
 		return err
