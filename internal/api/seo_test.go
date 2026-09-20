@@ -1,0 +1,153 @@
+package api
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"geo/internal/crawl"
+)
+
+// A server with nothing behind it: none of these routes reads the database.
+func seoServer() *Server { return &Server{BaseURL: "https://example.test"} }
+
+func get(t *testing.T, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	seoServer().Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+	return w
+}
+
+func TestRobotsIsAFileAndNotTheApp(t *testing.T) {
+	w := get(t, "/robots.txt")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200", w.Code)
+	}
+	// The bug this replaces: index.html served as text/html under a 200.
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Errorf("Content-Type %q, want text/plain", ct)
+	}
+	body := w.Body.String()
+	if strings.Contains(body, "<!doctype html") || strings.Contains(body, "<html") {
+		t.Fatal("robots.txt is serving the SPA shell")
+	}
+	if want := "Sitemap: https://example.test/sitemap.xml"; !strings.Contains(body, want) {
+		t.Errorf("missing %q", want)
+	}
+	// The product audits a customer's site as these crawlers; it would be an
+	// odd thing to do while saying nothing to them here.
+	for _, bot := range crawl.Bots {
+		if !strings.Contains(body, "User-agent: "+bot.Name) {
+			t.Errorf("robots.txt never names %s, which the bot audit visits a site as", bot.Name)
+		}
+	}
+}
+
+// The footgun that makes a well-meant robots.txt an open door: a crawler obeys
+// the single most specific group that names it and ignores `User-agent: *`
+// entirely. Name GPTBot in a group of its own and every rule not repeated into
+// that group stops applying to GPTBot. So: every group carries every rule.
+func TestEveryRobotsGroupRepeatsEveryDisallow(t *testing.T) {
+	body := get(t, "/robots.txt").Body.String()
+	groups := 0
+	for _, block := range strings.Split(body, "\n\n") {
+		if !strings.Contains(block, "User-agent:") {
+			continue
+		}
+		groups++
+		for _, d := range disallowed {
+			if !strings.Contains(block, "Disallow: "+d) {
+				t.Errorf("a group naming %q does not disallow %s",
+					strings.SplitN(block, "\n", 2)[0], d)
+			}
+		}
+	}
+	if groups < 2 {
+		t.Fatalf("expected the wildcard group and the named one, found %d", groups)
+	}
+}
+
+func TestSitemapIsXMLAndListsOnlyTheMarketingPages(t *testing.T) {
+	w := get(t, "/sitemap.xml")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/xml") {
+		t.Errorf("Content-Type %q, want application/xml", ct)
+	}
+	body := w.Body.String()
+	for _, p := range sitemapPaths {
+		if want := "<loc>https://example.test" + p + "</loc>"; !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	// The decision, pinned so it cannot be reversed by accident. Publishing a
+	// directory of every rated domain is the author's call and is not made
+	// here; anyone can ask us to rate a domain they have nothing to do with.
+	if strings.Contains(body, "/r/") {
+		t.Error("the sitemap lists rating pages — that is a deliberate decision and it is the author's")
+	}
+	// A single-use sign-in token is not a page.
+	if strings.Contains(body, "/auth/") {
+		t.Error("the sitemap lists an auth route")
+	}
+}
+
+func TestAPathThatIsNoScreenSaysSoInTheStatus(t *testing.T) {
+	for path, want := range map[string]int{
+		"/":                http.StatusOK,
+		"/login":           http.StatusOK,
+		"/signup":          http.StatusOK,
+		"/privacy":         http.StatusOK,
+		"/terms":           http.StatusOK,
+		"/auth/magic":      http.StatusOK,
+		"/r/acme-com-1a2b": http.StatusOK,
+		"/app":             http.StatusOK,
+		"/app/runs/12":     http.StatusOK,
+		"/nope":            http.StatusNotFound,
+		"/privacy-policy":  http.StatusNotFound,
+		"/r/":              http.StatusNotFound,
+		"/r/a/b/c":         http.StatusNotFound,
+		"/api/nope":        http.StatusNotFound,
+	} {
+		if got := get(t, path).Code; got != want {
+			t.Errorf("%s answered %d, want %d", path, got, want)
+		}
+	}
+	// /r/{slug}/full is a screen — it renders the paywall — so it is 200 here
+	// and 401 from the API behind it.
+	if got := get(t, "/r/acme-com-1a2b/full").Code; got != http.StatusOK {
+		t.Errorf("/r/{slug}/full answered %d, want 200", got)
+	}
+}
+
+// clientRoute is App.tsx's public route table written a second time, in Go,
+// because only the server can set a status code. This is the link between the
+// copies — the same trick billing/mirror_test.go plays on plan.ts. A public
+// route added to the app and not here would render perfectly and answer 404,
+// which is the kind of thing nobody notices until a page stops being indexed.
+func TestEveryPublicRouteTheAppKnowsAnswers200(t *testing.T) {
+	const path = "../../frontend/src/title.ts"
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	at := strings.Index(src, "const PUBLIC: Record<string, string> = {")
+	if at < 0 {
+		t.Fatalf("%s no longer declares PUBLIC — this check has gone blind", path)
+	}
+	block := src[at : strings.Index(src[at:], "}")+at]
+	paths := regexp.MustCompile(`'(/[\w/.-]*)'\s*:`).FindAllStringSubmatch(block, -1)
+	if len(paths) == 0 {
+		t.Fatalf("%s PUBLIC parsed to nothing — this check has gone blind", path)
+	}
+	for _, m := range paths {
+		if !clientRoute(m[1]) {
+			t.Errorf("%s is a public route in %s and clientRoute says it does not exist, so it answers 404", m[1], path)
+		}
+	}
+}

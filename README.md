@@ -43,7 +43,7 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `GEO_RUN_MAX_USD`, `GEO_TRACKED_DAILY_USD` | 15, 25 | cost cap per tracked run, and across all tracked runs per UTC day |
 | `GEO_OWNER_EMAIL` | | mailed when a tracked run fails for good or the daily cap refuses one |
 | `GEO_ADMIN_EMAILS` | | comma-separated accounts that may open `/app/admin`; everyone else gets 404 |
-| `GEO_ENGINES` | `chatgpt,gemini,perplexity,aio,claude` | add `grok` to enable it |
+| `GEO_ENGINES` | `chatgpt,gemini,perplexity,aio,claude` | overrides `engine.Names`; a name with no model is skipped with a warning |
 | `GEO_CONCURRENCY` | 4 | engine call concurrency, per engine: five engines run up to twenty calls together |
 | `DATABASE_URL` | | Postgres DSN for `serve` |
 | `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 100 | free-rating limits |
@@ -126,30 +126,6 @@ var, posted whatever the customer picked, so "Start at $79" charged $129.
 | `SERPER_API_KEY` | optional; enables Google AI Overviews |
 | `GEO_DAILY_CAP` | global free-rating cap; bounds a bad day's spend |
 | `PORT` | injected by Railway |
-
-## API
-
-One read-only token per account, created on the Billing page. It authenticates
-`GET` and `HEAD` only, so a leaked token cannot start runs, edit lists or touch
-the plan. The token is a credential and not access: every endpoint it reaches
-is gated the same way the app is, so it opens nothing on an account that has
-never paid, keeps reading the dashboard on a plan that has ended, and needs a
-live plan for the full report and the CSVs. It does not expire.
-
-```sh
-curl -H "Authorization: Bearer wak_..." https://whoaiknows.com/api/site/latest
-```
-
-| endpoint | what it returns |
-|---|---|
-| `/api/site/latest` | the newest finished rating, without the raw answers |
-| `/api/site/runs` | every run, newest first |
-| `/api/site/runs/{id}/full` | one run's full rating |
-| `/api/site/runs/{id}/results.csv` | one run, one row per answer |
-| `/api/site/history.csv` | one row per run per engine, oldest first |
-| `/api/site/trend` | score per run per engine |
-| `/api/site/share` | share of voice per run |
-| `/api/site/queries`, `/api/site/competitors` | the tracked lists |
 
 ## Tests
 

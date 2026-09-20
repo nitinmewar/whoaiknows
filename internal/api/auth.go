@@ -47,36 +47,17 @@ func (s *Server) sessionUser(r *http.Request) (db.User, bool) {
 	return u, true
 }
 
-// user resolves the session cookie, falling back to an API token. The second
-// result is false for anonymous requests, which is not an error.
+// user resolves the session cookie. The second result is false for anonymous
+// requests, which is not an error.
+//
+// It used to fall back to a bearer API token. The product does not sell an
+// API (author's decision, 2026-09-21), so the only credential that opens an
+// account is the session cookie, and `Authorization` is read nowhere.
 func (s *Server) user(r *http.Request) (db.User, bool) {
 	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
-		// A cookie present is the answer, right or wrong: a dead session does
-		// not fall through to a bearer token.
 		return s.sessionUser(r)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	return s.tokenUser(ctx, r)
-}
-
-// tokenUser authenticates an API token, and only for reads. A bearer POST is
-// anonymous, so a leaked token cannot start runs, edit lists or touch the
-// plan: it reads data the customer already owns. CSRF is untouched by this,
-// because CSRF never applied to GET.
-func (s *Server) tokenUser(ctx context.Context, r *http.Request) (db.User, bool) {
-	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || raw == "" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
-		return db.User{}, false
-	}
-	u, err := s.DB.UserByAPIToken(ctx, auth.Hash(raw))
-	if err != nil {
-		if !errors.Is(err, db.ErrNotFound) {
-			log.Printf("api token lookup: %v", err)
-		}
-		return db.User{}, false
-	}
-	return u, true
+	return db.User{}, false
 }
 
 // authed requires a session.
@@ -310,11 +291,6 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, u db.User) {
 	defer cancel()
 	view := userView(u)
 	view["admin"] = s.isAdmin(u)
-	if has, err := s.DB.HasAPIToken(ctx, u.ID); err == nil {
-		view["has_api_token"] = has
-	} else {
-		log.Printf("me api token: %v", err)
-	}
 	out := map[string]any{"user": view, "site": nil, "claimable": nil}
 	if site, err := s.DB.SiteByUser(ctx, u.ID); err == nil {
 		out["site"] = siteView(site)
@@ -345,36 +321,4 @@ func userView(u db.User) map[string]any {
 		// deriving it is a browser guessing. One decision, sent.
 		"entitled": u.Entitled(time.Now()),
 	}
-}
-
-// apiTokenPrefix marks our tokens in a log or a paste so a leaked one is
-// recognisable for what it is.
-const apiTokenPrefix = "wak_"
-
-// createAPIToken mints the account's read-only token, replacing any it had.
-// The raw value is returned once and never stored.
-func (s *Server) createAPIToken(w http.ResponseWriter, r *http.Request, u db.User) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	// The digest is over the prefixed value the customer holds, so the prefix
-	// is part of the secret and not a hint about what to strip.
-	secret, _ := auth.NewToken()
-	raw := apiTokenPrefix + secret
-	if err := s.DB.SetAPIToken(ctx, u.ID, auth.Hash(raw)); err != nil {
-		log.Printf("create api token: %v", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]string{"token": raw})
-}
-
-func (s *Server) deleteAPIToken(w http.ResponseWriter, r *http.Request, u db.User) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	if err := s.DB.DeleteAPIToken(ctx, u.ID); err != nil {
-		log.Printf("delete api token: %v", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
