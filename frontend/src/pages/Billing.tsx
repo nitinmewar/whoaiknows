@@ -1,15 +1,16 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Alert, Box, Button, Stack, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
 import { Card, PageHead, Tag } from '../components/ui'
 import { ApiError, billingCheckout, billingPortal, createAPIToken, historyCSVHref, revokeAPIToken } from '../api'
 import { PLANS, planMeta, pickedPlan, startPlanLabel } from '../plan'
-import { busyAction } from '../components/busy'
+import { busyAction, BusyRing } from '../components/busy'
 
 // Every payment page is Polar's. This page only says where the account
 // stands and sends the customer there; the webhook brings the answer back.
 export default function BillingPage() {
-  const { me } = useApp()
+  const { me, reload } = useApp()
   const u = me.user
   // This page used to hold its own `planTone` / `planLabel` records and four
   // inline sentences — a second source of truth for the same four states.
@@ -21,6 +22,31 @@ export default function BillingPage() {
   // reads as the page having started two checkouts.
   const [opening, setOpening] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+
+  // Polar's SuccessURL is /app/billing?paid=1, and the webhook that actually
+  // flips `entitled` lands a few seconds after the redirect. Read here means
+  // one more checkout is never on offer while the account is still catching
+  // up with itself.
+  const [params, setParams] = useSearchParams()
+  const awaitingWebhook = params.get('paid') === '1' && !paid
+  const [confirmTimedOut, setConfirmTimedOut] = useState(false)
+  const [confirmBusy, setConfirmBusy] = useState(false)
+
+  useEffect(() => {
+    if (!awaitingWebhook) return
+    const poll = setInterval(reload, 2000)
+    const stop = setTimeout(() => { clearInterval(poll); setConfirmTimedOut(true) }, 60_000)
+    return () => { clearInterval(poll); clearTimeout(stop) }
+  }, [awaitingWebhook, reload])
+
+  // Entitlement arrived: drop `paid` so a later visit (or a refresh) renders
+  // the ordinary card instead of re-running this whole dance.
+  useEffect(() => {
+    if (params.get('paid') !== '1' || !paid) return
+    const next = new URLSearchParams(params)
+    next.delete('paid')
+    setParams(next, { replace: true })
+  }, [paid, params, setParams])
 
   async function go(fn: () => Promise<{ url: string }>) {
     setBusy(true)
@@ -53,6 +79,25 @@ export default function BillingPage() {
           <Tag tone={plan.badge.tone}>{plan.badge.label}</Tag>
         </Stack>
         <Typography color="text.secondary" sx={{ mt: 1 }}>{plan.statusLine}</Typography>
+        {awaitingWebhook && (
+          <Stack sx={{ mt: 2, gap: 1, alignItems: 'flex-start' }}>
+            <Typography sx={{ display: 'flex', alignItems: 'center' }}>
+              {!confirmTimedOut ? (
+                <><BusyRing />Confirming your payment with Polar…</>
+              ) : (
+                'Still confirming. Your plan turns on the moment Polar confirms the payment; ' +
+                'refresh in a minute or email hello@whoaiknows.com.'
+              )}
+            </Typography>
+            {confirmTimedOut && (
+              <Button
+                variant="outlined"
+                {...busyAction(confirmBusy, 'Refreshing', 'Refresh')}
+                onClick={async () => { setConfirmBusy(true); await reload(); setConfirmBusy(false) }}
+              />
+            )}
+          </Stack>
+        )}
         {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
         {/* Rendered only when there is a control to put in it: an account
             that has never paid has neither, and an empty row still took its
@@ -77,7 +122,9 @@ export default function BillingPage() {
           fine print beside it. Every locked screen points here with a verb and
           an object ("Choose a plan") and no number, because a price repeated
           on fourteen teasers stops being an offer and becomes a nag. */}
-      {!paid && (
+      {/* A second checkout is the failure to prevent: while the webhook is
+          still in flight, this page offers nothing to click. */}
+      {!paid && !awaitingWebhook && (
         <PlanChoice
           busy={busy}
           opening={opening}
