@@ -5,6 +5,7 @@ import { useApp, signOut } from '../AppLayout'
 import { Group, PageHead, Row, SiteMark } from '../components/ui'
 import { NoSite } from './Lists'
 import { ApiError, setMarket, setPassword } from '../api'
+import { busyAction } from '../components/busy'
 
 // The two screens the account menu opens. They exist because two client
 // functions had no caller: `setPassword`, so nobody could change a password
@@ -97,9 +98,7 @@ function MarketCard() {
           <MenuItem value="">Default (English)</MenuItem>
           {LANGUAGES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
         </TextField>
-        <Button variant="contained" disabled={!dirty || busy} onClick={save} sx={{ mt: 0.25 }}>
-          {busy ? 'Saving' : 'Save'}
-        </Button>
+        <Button variant="contained" onClick={save} sx={{ mt: 0.25 }} {...busyAction(busy, 'Saving', 'Save')} disabled={!dirty || busy} />
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.75 }}>
         {saved && !dirty
@@ -167,9 +166,7 @@ export function ProfilePage() {
             helperText="At least 8 characters."
             sx={{ width: 280, flex: 'none' }}
           />
-          <Button type="submit" variant="contained" disabled={pw.length < 8 || busy} sx={{ mt: 0.25 }}>
-            {busy ? 'Saving' : 'Save'}
-          </Button>
+          <Button type="submit" variant="contained" sx={{ mt: 0.25 }} {...busyAction(busy, 'Saving', 'Save')} disabled={pw.length < 8 || busy} />
         </Stack>
         {saved && (
           <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.75 }}>

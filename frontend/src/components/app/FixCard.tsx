@@ -11,6 +11,7 @@ import {
   ApiError, bucketLabel, categoryLabel, markFixDone, requestRewrite, unmarkFix,
   type Artifact, type Diagnosis, type Fix, type FixDone, type Fixes,
 } from '../../api'
+import { busyAction } from '../busy'
 
 // The fix card, spec/26 §5: a work item with six fields in a fixed order, and
 // the SAME component on the Overview and the Fixes page. It used to be a row
@@ -115,7 +116,7 @@ function Rewrite({ fix, url }: { fix: Fix; url: string }) {
       <Button
         variant="outline"
         size="sm"
-        disabled={busy}
+        {...busyAction(busy, 'Reading the page', 'Rewrite this page')}
         onClick={async () => {
           setBusy(true)
           setErr(null)
@@ -126,9 +127,7 @@ function Rewrite({ fix, url }: { fix: Fix; url: string }) {
             setBusy(false)
           }
         }}
-      >
-        {busy ? 'Reading the page\u2026' : 'Rewrite this page'}
-      </Button>
+      />
       {err && <p className="mt-1 w-full text-sm text-bad">{err}</p>}
     </>
   )
@@ -300,9 +299,12 @@ export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, ran
           locked rather than left to answer 402 under the customer's hand. */}
       <footer className="flex min-w-0 flex-wrap items-center gap-2 border-t border-rule px-4 py-3">
         {entitled || done ? (
-          <Button variant={done ? 'ghost' : 'default'} size="sm" onClick={toggle} disabled={busy}>
-            {done ? 'Not done after all' : 'Mark done'}
-          </Button>
+          <Button
+            variant={done ? 'ghost' : 'default'}
+            size="sm"
+            onClick={toggle}
+            {...busyAction(busy, done ? 'Taking it back' : 'Marking done', done ? 'Not done after all' : 'Mark done')}
+          />
         ) : (
           <>
             <Button asChild variant="outline" size="sm">

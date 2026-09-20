@@ -15,6 +15,7 @@ import {
   ApiError, finishOnboarding, getCompetitors, getLatest, getQueries,
   setCompetitors, setMarket, setQueries, type Rating,
 } from '../api'
+import { busyAction } from '../components/busy'
 
 // Moment 2 (spec/26 §3): the four steps between paying and the first report.
 // The order is pay, onboard, run — checkout is the moment the customer
@@ -428,7 +429,8 @@ export default function OnboardingPage() {
             </Typography>
 
             <Button
-              variant="contained" disabled={busy} sx={{ mt: 2.5 }}
+              variant="contained" sx={{ mt: 2.5 }}
+              {...busyAction(busy, 'Saving', "That's us")}
               onClick={() => step(1, async () => {
                 const lang = country ? language : ''
                 if (country !== site!.country || lang !== site!.language) {
@@ -437,9 +439,7 @@ export default function OnboardingPage() {
                   await reload()
                 }
               })}
-            >
-              {busy ? 'Saving' : "That's us"}
-            </Button>
+            />
           </Step>
 
           <Step
@@ -470,11 +470,11 @@ export default function OnboardingPage() {
               />
             </Box>
             <Button
-              variant="contained" disabled={busy || queries.length === 0} sx={{ mt: 2.5 }}
+              variant="contained" sx={{ mt: 2.5 }}
+              {...busyAction(busy, 'Saving', 'These are the questions')}
+              disabled={busy || queries.length === 0}
               onClick={() => step(2, () => setQueries(queries))}
-            >
-              {busy ? 'Saving' : 'These are the questions'}
-            </Button>
+            />
           </Step>
 
           <Step
@@ -498,11 +498,10 @@ export default function OnboardingPage() {
               />
             </Box>
             <Button
-              variant="contained" disabled={busy} sx={{ mt: 2.5 }}
+              variant="contained" sx={{ mt: 2.5 }}
+              {...busyAction(busy, 'Saving', 'These are the rivals')}
               onClick={() => step(3, () => setCompetitors(rivals))}
-            >
-              {busy ? 'Saving' : 'These are the rivals'}
-            </Button>
+            />
           </Step>
 
           <Step
@@ -518,9 +517,7 @@ export default function OnboardingPage() {
               About 10 minutes, and you can watch it happen. After this one, a run goes out every Monday, plus
               up to three a week you start yourself.
             </Typography>
-            <Button variant="contained" size="large" disabled={busy} sx={{ mt: 2.5 }} onClick={run}>
-              {busy ? 'Starting' : 'Run it now'}
-            </Button>
+            <Button variant="contained" size="large" sx={{ mt: 2.5 }} {...busyAction(busy, 'Starting', 'Run it now')} onClick={run} />
           </Step>
         </Stack>
       </Box>

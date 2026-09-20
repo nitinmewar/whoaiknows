@@ -9,6 +9,7 @@ import {
   ApiError, getCompetitors, getQueries, setCompetitors, setQueries,
   type RetiredQuery, type Scout,
 } from '../api'
+import { busyAction } from '../components/busy'
 
 // One measure for every settings surface, so two sections stacked on a page
 // share an edge instead of ending 150px apart.
@@ -171,7 +172,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
 
       {err && <Alert severity="error">{err}</Alert>}
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5 }}>
-        <Button variant="contained" onClick={submit} disabled={!dirty || busy}>{busy ? 'Saving' : 'Save changes'}</Button>
+        <Button variant="contained" onClick={submit} {...busyAction(busy, 'Saving', 'Save changes')} disabled={!dirty || busy} />
         {dirty && <Typography variant="body2" color="text.secondary">Unsaved changes.</Typography>}
         {flash && !dirty && <Typography variant="body2" sx={{ color: 'success.main' }}>Saved.</Typography>}
       </Stack>

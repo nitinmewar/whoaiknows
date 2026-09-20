@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && node scripts/one-price.mjs && rm -rf ../internal/api/dist/assets && vite build && node scripts/no-fixture.mjs",
+    "build": "tsc -b && node scripts/one-price.mjs && node scripts/busy-ctas.mjs && rm -rf ../internal/api/dist/assets && vite build && node scripts/no-fixture.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "check:contrast": "node scripts/contrast.mjs",
     "check:fixture": "node scripts/no-fixture.mjs",
-    "check:price": "node scripts/one-price.mjs"
+    "check:price": "node scripts/one-price.mjs",
+    "check:busy": "node scripts/busy-ctas.mjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

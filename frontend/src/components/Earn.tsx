@@ -7,6 +7,7 @@ import {
   requestOutreach, setOpportunityStatus, type Opportunity,
 } from '../api'
 import type { Tone } from '../theme'
+import { busyAction } from './busy'
 
 const kindTone: Record<string, Tone> = {
   community: 'neutral', video: 'neutral', review: 'neutral', listicle: 'neutral', other: 'neutral',
@@ -43,15 +44,13 @@ function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) =
         {o.Engines?.length ? ` · ${o.Engines.map((e) => engineShort[e] ?? e).join(', ')}` : ''}
       </Typography>
       <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
-        <Button size="small" variant="outlined" disabled={busy}
-          onClick={() => run(async () => nav(`/app/drafts/${(await requestOutreach(o.URL)).id}`))}>
-          Draft outreach
-        </Button>
+        <Button size="small" variant="outlined"
+          {...busyAction(busy, 'Drafting', 'Draft outreach')}
+          onClick={() => run(async () => nav(`/app/drafts/${(await requestOutreach(o.URL)).id}`))} />
         {oppActions(o.Status).map((a) => (
-          <Button key={a.to} size="small" variant="text" disabled={busy}
-            onClick={() => run(async () => onList((await setOpportunityStatus(o.URL, a.to)).opportunities))}>
-            {a.label}
-          </Button>
+          <Button key={a.to} size="small" variant="text"
+            {...busyAction(busy, 'Saving', a.label)}
+            onClick={() => run(async () => onList((await setOpportunityStatus(o.URL, a.to)).opportunities))} />
         ))}
       </Stack>
       {err && <Typography variant="body2" sx={{ color: 'error.main' }}>{err}</Typography>}

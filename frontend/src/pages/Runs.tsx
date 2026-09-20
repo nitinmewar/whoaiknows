@@ -8,6 +8,7 @@ import { NoSite } from './Lists'
 import { ApiError, getRun, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
 import { planMeta } from '../plan'
+import { busyAction } from '../components/busy'
 
 // A run that worked is not news: `done` is the expected state and takes the
 // neutral tag, so the one red row on the page is the one worth opening.
@@ -63,9 +64,14 @@ export default function RunsPage() {
             <Button component="a" href={historyCSVHref} download variant="outlined" size="small" sx={{ flex: 'none' }}>
               History CSV
             </Button>
-            <Button variant="contained" size="small" onClick={runNow} disabled={busy || pending} sx={{ flex: 'none' }}>
-              {pending ? 'Run in progress' : busy ? 'Starting' : 'Run now'}
-            </Button>
+            <Button
+              variant="contained"
+              size="small"
+              onClick={runNow}
+              sx={{ flex: 'none' }}
+              {...busyAction(busy, 'Starting', pending ? 'Run in progress' : 'Run now')}
+              disabled={busy || pending}
+            />
           </>
         )}
       />
