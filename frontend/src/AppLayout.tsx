@@ -2,11 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Link as RouterLink, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   ActivityIcon, BoltIcon, CheckIcon, ChevronsUpDownIcon, CreditCardIcon, GlobeIcon, HistoryIcon,
-  LayoutGridIcon, ListIcon, LogOutIcon, MenuIcon, MoonIcon, PlusIcon, SettingsIcon, SmileIcon,
+  LayoutGridIcon, ListIcon, LogOutIcon, MenuIcon, MoonIcon, PlugZapIcon, PlusIcon, SettingsIcon, SmileIcon,
   SunIcon, UserIcon, UsersIcon,
 } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { busyAction } from './components/busy'
+import { RouteEmpty } from './components/RouteEmpty'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
@@ -17,7 +19,7 @@ import {
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { ApiError, fullHref, getLatest, logout, me as fetchMe, type Latest, type Me } from './api'
-import { planMeta } from './plan'
+import { lockedScreen, planMeta, type LockedScreen } from './plan'
 import { SiteMark } from './components/ui'
 import ScreenEmpty from './components/app/ScreenEmpty'
 import { useThemeMode } from './theme'
@@ -135,10 +137,16 @@ const openWithoutAPlan = ['/app/billing', '/app/profile', '/app/admin']
 // the screen built to hand it over. Overview makes no gated call while
 // `me.site` is null (useSiteRating returns early on a zero id), so it is
 // safe to run and it is the honest first-run empty state.
-function locked(me: Me, path: string): boolean {
-  if (!planMeta(me.user).neverPaid) return false
-  if (openWithoutAPlan.includes(path)) return false
-  return !(path === '/app' && !me.site)
+// It returns the screen to draw, or null to run the route.
+//
+// A path that is no screen at all (/app/nope) is null however the plan
+// stands: it is a not-found, and the catch-all route says so. A paywall
+// answering for a typo would tell the reader the wrong thing about both.
+function locked(me: Me, path: string): LockedScreen | null {
+  if (!planMeta(me.user).neverPaid) return null
+  if (openWithoutAPlan.includes(path)) return null
+  if (path === '/app' && !me.site) return null
+  return lockedScreen(path)
 }
 
 // `logout` had existed in api.ts since the endpoint was written and was called
@@ -393,6 +401,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
   const path = useLocation().pathname
   const [me, setMe] = useState<Me | null>(null)
   const [failed, setFailed] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const [open, setOpen] = useState(false)
 
   const load = useCallback(async () => {
@@ -421,11 +430,26 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
   }, [load])
 
   if (failed) {
+    // Same family as the not-found screens and the locked ones, so it gets
+    // the same shape: an icon, what happened, and one action. It was a
+    // left-aligned heading and a bare button in the top corner of an
+    // otherwise blank page — which reads as the app having half-loaded
+    // rather than as a screen. The reader here is signed in and the rail
+    // has not rendered, so there is nowhere else to send them: the action
+    // is to try again, and it says what it is retrying.
     return (
-      <div className="flex flex-col items-start gap-4 p-8">
-        <h1 className="text-xl font-medium">We could not load your account</h1>
-        <Button onClick={() => { setFailed(false); load() }}>Try again</Button>
-      </div>
+      <RouteEmpty
+        icon={<PlugZapIcon />}
+        title="We could not load your account"
+        line="The server did not answer. It is usually a moment's connection trouble rather than anything wrong with your account."
+      >
+        <Button {...busyAction(retrying, 'Trying again', 'Try again')} onClick={async () => {
+          setRetrying(true)
+          setFailed(false)
+          await load()
+          setRetrying(false)
+        }} />
+      </RouteEmpty>
     )
   }
   if (!me) {
@@ -499,7 +523,9 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
                 its own banner the same two ways, with the same reason in a
                 comment: don't stack the banner on the prompt. */}
             {!locked(me, path) && path !== '/app/billing' && <PlanBanner me={me} />}
-            {locked(me, path) ? <ScreenEmpty path={path} /> : children ?? <Outlet />}
+            {locked(me, path)
+              ? <ScreenEmpty screen={locked(me, path)!} />
+              : children ?? <Outlet />}
           </main>
         </div>
       </div>

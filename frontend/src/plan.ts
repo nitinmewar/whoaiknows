@@ -309,12 +309,17 @@ export const lockedScreens: Record<string, LockedScreen> = {
 // (/app/runs/42, /app/drafts/7). Longest matching prefix wins, so a route
 // added under an existing section inherits that section's words rather than
 // falling through to nothing.
-export const lockedScreen = (path: string): LockedScreen =>
+//
+// null for a path that is no screen at all. That matters: /app/nope must be
+// a not-found screen and not the Overview's locked copy under a heading it
+// does not have. An unpaid account and a mistyped URL are different facts and
+// the reader is told which one they hit.
+export const lockedScreen = (path: string): LockedScreen | null =>
   lockedScreens[path] ??
   Object.entries(lockedScreens)
     .filter(([at]) => at !== '/app' && path.startsWith(at + '/'))
     .sort((a, b) => b[0].length - a[0].length)[0]?.[1] ??
-  lockedScreens['/app']
+  null
 
 // The one CTA that leads to the till, and the only place the price and the
 // plan name belong is the buttons on the other end of it (the Billing page).

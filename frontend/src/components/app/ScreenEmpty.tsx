@@ -3,7 +3,7 @@ import { Link as RouterLink } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { PageHead } from '../ui'
-import { CHOOSE_PLAN, lockedScreen, type LockedScreen } from '../../plan'
+import { CHOOSE_PLAN, type LockedScreen } from '../../plan'
 
 // The screen an account that has never paid sees, on the screen it asked
 // for. It replaced a single billing card that stood in front of fourteen
@@ -30,8 +30,7 @@ const shapes: Record<LockedScreen['shape'], string[]> = {
   page: ['76%', '58%'],
 }
 
-export default function ScreenEmpty({ path }: { path: string }) {
-  const screen = lockedScreen(path)
+export default function ScreenEmpty({ screen }: { screen: LockedScreen }) {
   const bars = shapes[screen.shape]
   return (
     <>

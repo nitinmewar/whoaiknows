@@ -23,6 +23,7 @@ import OnboardingPage from './pages/Onboarding'
 import AdminPage from './pages/Admin'
 import PerceptionPage from './pages/Perception'
 import { ProfilePage, SettingsPage } from './pages/Account'
+import { AppNotFound, PublicNotFound } from './pages/NotFound'
 // Dev only, and LAZY on purpose. A static import did not shake out: the module
 // installs a fetch stub at load, so the bundler kept it and the fixture's own
 // data ("Bike Gallery") shipped to customers in the production bundle. Behind a
@@ -117,6 +118,10 @@ export default function App() {
             <Route path="/login" element={<AuthPage mode="login" />} />
             <Route path="/signup" element={<AuthPage mode="signup" />} />
             <Route path="/auth/magic" element={<MagicVerifyPage />} />
+            {/* Every public path that matches nothing. Inside PublicShell, so
+                it wears the landing's header and footer like the auth pages
+                do — without the landing's own files being touched. */}
+            <Route path="*" element={<PublicNotFound />} />
           </Route>
           <Route path="/app" element={<AppLayout />}>
             <Route index element={<Overview />} />
@@ -139,6 +144,10 @@ export default function App() {
             <Route path="settings" element={<SettingsPage />} />
             <Route path="billing" element={<BillingPage />} />
             <Route path="admin" element={<AdminPage />} />
+            {/* Unmatched under /app. Inside AppLayout, so the rail and the
+                account stay put: this reader is signed in and one click from
+                their own screens. */}
+            <Route path="*" element={<AppNotFound />} />
           </Route>
         </Routes>
       </ThemeProvider>
