@@ -452,9 +452,10 @@ export function RunReportPage() {
       .then(setRow)
       .catch((x) => {
         if (!(x instanceof ApiError)) return setErr('Could not load the report.')
-        // `s.active` answers 403 here where `s.full` answers 402 on the public
-        // slug. Same wall, two numbers; the customer gets one explanation.
-        if (x.status === 403) return setLocked(true)
+        // 402 on both walls now: `s.active` and the public slug's full report
+        // ask the same function and answer the same number. 403 here means
+        // the report is another account's, which is not a paywall.
+        if (x.status === 402) return setLocked(true)
         if (x.status === 404) return setErr('There is no report for this run.')
         return setErr(x.message)
       })

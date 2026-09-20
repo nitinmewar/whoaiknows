@@ -64,8 +64,9 @@ func TestResultsCSVCarriesEveryAnswerAndCannotCarryAFormula(t *testing.T) {
 	}
 	path := fmt.Sprintf("/api/site/runs/%d/results.csv", runID)
 
-	// Export is a paid feature, gated on the server like every other one.
-	if st, _, _ := c.csvGet(path); st != 403 {
+	// Export is a paid feature, gated on the server like every other one,
+	// and every paid gate answers 402.
+	if st, _, _ := c.csvGet(path); st != 402 {
 		t.Fatalf("without a plan: %d", st)
 	}
 	s.DB.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID)

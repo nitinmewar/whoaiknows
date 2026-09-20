@@ -78,11 +78,22 @@ func (s *Server) authed(h handler) http.HandlerFunc {
 }
 
 // active requires a session and a live subscription. Gating happens here, on
-// the server, never on what the browser believes about the plan.
+// the server, never on what the browser believes about the plan. The decision
+// is db.User.Entitled and only ever that: see the comment on it.
+//
+// 402, deliberately, and everywhere. The two walls used to answer differently
+// — 403 here, 402 on the free rating's full report — which was an accident of
+// who wrote them, not a distinction. 402 is the only status whose meaning is
+// exactly this one, and picking it leaves 403 to mean one thing: you are
+// signed in and this is not yours. /api/r/{slug}/full needs that separation
+// already — it answers 403 for another account's report — and a customer who
+// is told to pay for something that is not theirs to buy is worse than either
+// error alone. The CSRF gate is the other 403 in the product, so the two
+// remaining 403s are both "not yours", and 402 is always "not paid for".
 func (s *Server) active(h handler) http.HandlerFunc {
 	return s.authed(func(w http.ResponseWriter, r *http.Request, u db.User) {
-		if !u.Paid() {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "subscription required"})
+		if !u.Entitled() {
+			writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "subscription required"})
 			return
 		}
 		h(w, r, u)
@@ -287,6 +298,11 @@ func userView(u db.User) map[string]any {
 		"period_end":           u.PeriodEnd,
 		"cancel_at_period_end": u.CancelAtPeriodEnd,
 		"has_password":         u.PasswordHash != "",
+		// The answer, not the ingredients. plan.ts used to re-derive this from
+		// plan_status, which was safe only while the rule was "active or
+		// past_due"; the moment the rule reads a date as well, a browser
+		// deriving it is a browser guessing. One decision, sent.
+		"entitled": u.Entitled(),
 	}
 }
 

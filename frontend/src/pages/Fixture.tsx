@@ -92,7 +92,7 @@ const account: Me = {
   site: { id: 1, domain: 'haldenbikes.com', slug: 'fixture', country: 'US', language: 'en' },
   claimable: null,
   user: {
-    email: 'owner@haldenbikes.com', plan_status: 'active', period_end: null,
+    email: 'owner@haldenbikes.com', plan_status: 'active', entitled: true, period_end: null,
     cancel_at_period_end: false, has_password: true, has_api_token: false, admin: false,
   },
 }

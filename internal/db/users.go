@@ -24,9 +24,17 @@ type User struct {
 	CreatedAt         time.Time
 }
 
-// Paid reports whether the account may use the paid features. past_due keeps
-// access while Polar retries the card; canceled keeps reads only.
-func (u User) Paid() bool { return u.PlanStatus == "active" || u.PlanStatus == "past_due" }
+// Entitled is the one decision in the product: may this account use what the
+// plan pays for? Every gate asks it and nothing else asks the question its
+// own way. It used to be answered in five places in four shapes — this
+// method, `PlanStatus != "none"` on the free rating's full report, a SQL
+// literal in ActiveSites, and the worker's re-check — and `PlanStatus !=
+// "none"` was strictly the most permissive, so a cancelled customer was
+// refused every paid route except the one full report they kept forever.
+//
+// past_due counts: the card is the problem, not the access, and Polar is
+// still retrying it. canceled and none never count.
+func (u User) Entitled() bool { return u.PlanStatus == "active" || u.PlanStatus == "past_due" }
 
 // Always qualified: the session lookup joins two tables that share column names.
 const userCols = `u.id, u.email, coalesce(u.password_hash, ''), coalesce(u.billing_customer_id, ''),
