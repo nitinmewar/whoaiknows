@@ -140,7 +140,12 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			t := sub.PeriodEnd
 			periodEnd = &t
 		}
-		applied, err = s.DB.ApplySubscription(ctx, eventID, ev.Type, userID, sub.CustomerID, sub.ID, status, periodEnd, sub.CancelAtPeriodEnd)
+		var eventAt *time.Time
+		if !sub.ModifiedAt.IsZero() {
+			at := sub.ModifiedAt
+			eventAt = &at
+		}
+		applied, err = s.DB.ApplySubscription(ctx, eventID, ev.Type, userID, sub.CustomerID, sub.ID, status, periodEnd, sub.CancelAtPeriodEnd, eventAt)
 	default:
 		_, err = s.DB.RecordBillingEvent(ctx, eventID, ev.Type)
 	}

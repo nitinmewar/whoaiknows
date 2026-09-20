@@ -228,7 +228,20 @@ func recordEvent(ctx context.Context, tx pgx.Tx, id, typ string) (bool, error) {
 // ApplySubscription sets the plan from a subscription event, once per event
 // id. periodEnd nil clears the date, which is what a deleted subscription
 // carries.
-func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID int64, customerID, subID, planStatus string, periodEnd *time.Time, cancelAtPeriodEnd bool) (bool, error) {
+//
+// eventAt is the subscription's own modified_at, and it is what makes this
+// ordered as well as idempotent. Polar does not guarantee delivery order and
+// retries a failed delivery up to ten times with exponential backoff, so a
+// `canceled` that errored can land after the `active` that was sent later and
+// got through first. This used to apply whatever arrived, which resurrected
+// the cancelled plan. An event older than what the plan was last set from is
+// recorded — Polar stops retrying it — and changes nothing, which is what the
+// false return says.
+//
+// A nil eventAt cannot be ordered against anything, so it applies: Polar
+// always sends modified_at, and refusing an event because a field was missing
+// would be the plan silently not moving.
+func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID int64, customerID, subID, planStatus string, periodEnd *time.Time, cancelAtPeriodEnd bool, eventAt *time.Time) (bool, error) {
 	tx, err := d.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -238,16 +251,23 @@ func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID 
 	if err != nil || !fresh {
 		return false, err
 	}
-	if _, err := tx.Exec(ctx, `
+	// GREATEST ignores a NULL argument in Postgres, so the stamp only ever
+	// moves forward and an unstamped event does not erase the one stored.
+	tag, err := tx.Exec(ctx, `
 		UPDATE users SET
 		  billing_customer_id = coalesce(nullif($2, ''), billing_customer_id),
 		  billing_sub_id = coalesce(nullif($3, ''), billing_sub_id),
-		  plan_status = $4, period_end = $5, cancel_at_period_end = $6
-		WHERE id = $1`,
-		userID, customerID, subID, planStatus, periodEnd, cancelAtPeriodEnd); err != nil {
+		  plan_status = $4, period_end = $5, cancel_at_period_end = $6,
+		  plan_event_at = greatest(plan_event_at, $7)
+		WHERE id = $1
+		  AND ($7::timestamptz IS NULL OR plan_event_at IS NULL OR plan_event_at <= $7)`,
+		userID, customerID, subID, planStatus, periodEnd, cancelAtPeriodEnd, eventAt)
+	if err != nil {
 		return false, err
 	}
-	return true, tx.Commit(ctx)
+	// Committed either way: the event id is recorded, so a stale redelivery is
+	// acknowledged and never tried again.
+	return tag.RowsAffected() == 1, tx.Commit(ctx)
 }
 
 // SetAPIToken stores the digest of a read-only API token, replacing any the

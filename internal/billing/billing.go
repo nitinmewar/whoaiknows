@@ -214,6 +214,10 @@ type Subscription struct {
 	// purpose: naming the human in the log line when the event matches no
 	// account. It is never matched on — see the webhook handler for why.
 	Email string
+	// ModifiedAt is the subscription object's own last-modified stamp, which
+	// is what orders two events about the same subscription. Zero when Polar
+	// sent none, which means this event cannot be ordered at all.
+	ModifiedAt time.Time
 }
 
 // Event is the part of a Polar event the webhook acts on. The event id is
@@ -238,6 +242,7 @@ func ParseEvent(body []byte) (Event, error) {
 			ID                string     `json:"id"`
 			Status            string     `json:"status"`
 			CurrentPeriodEnd  *time.Time `json:"current_period_end"`
+			ModifiedAt        *time.Time `json:"modified_at"`
 			CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
 			CustomerID        string     `json:"customer_id"`
 			Customer          struct {
@@ -256,6 +261,9 @@ func ParseEvent(body []byte) (Event, error) {
 		}
 		if o.CurrentPeriodEnd != nil {
 			sub.PeriodEnd = o.CurrentPeriodEnd.UTC()
+		}
+		if o.ModifiedAt != nil {
+			sub.ModifiedAt = o.ModifiedAt.UTC()
 		}
 		ev.Subscription = sub
 	}
