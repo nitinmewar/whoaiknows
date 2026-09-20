@@ -27,15 +27,16 @@ var dummyHash = auth.HashPassword("password-that-is-never-used")
 // handler is a route that needs a signed-in user.
 type handler func(w http.ResponseWriter, r *http.Request, u db.User)
 
-// user resolves the session cookie. The second result is false for anonymous
-// requests, which is not an error.
-func (s *Server) user(r *http.Request) (db.User, bool) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
+// sessionUser resolves the session cookie, and only the cookie. No cookie is
+// (User{}, false) here; whether that request is anonymous or a bearer token
+// is user()'s question, not this one's.
+func (s *Server) sessionUser(r *http.Request) (db.User, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil || c.Value == "" {
-		return s.tokenUser(ctx, r)
+		return db.User{}, false
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
 	u, err := s.DB.UserBySession(ctx, auth.Hash(c.Value))
 	if err != nil {
 		if !errors.Is(err, db.ErrNotFound) {
@@ -44,6 +45,19 @@ func (s *Server) user(r *http.Request) (db.User, bool) {
 		return db.User{}, false
 	}
 	return u, true
+}
+
+// user resolves the session cookie, falling back to an API token. The second
+// result is false for anonymous requests, which is not an error.
+func (s *Server) user(r *http.Request) (db.User, bool) {
+	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+		// A cookie present is the answer, right or wrong: a dead session does
+		// not fall through to a bearer token.
+		return s.sessionUser(r)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	return s.tokenUser(ctx, r)
 }
 
 // tokenUser authenticates an API token, and only for reads. A bearer POST is
@@ -113,9 +127,15 @@ func (s *Server) isAdmin(u db.User) bool {
 // admin requires a session on the admin list. Anyone else gets 404, the
 // same answer as an unknown path, so the route's existence is never
 // confirmed to a customer or a stranger.
+//
+// sessionUser, not user: this used to fall through to tokenUser on a GET, so
+// a read-only API token belonging to an admin returned every customer's
+// email, plan and spend. The token is offered as "your data, exportable",
+// and a value pasted into a script or a spreadsheet integration was quietly
+// an admin console. The admin view needs a browser somebody signed into.
 func (s *Server) admin(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		u, ok := s.user(r)
+		u, ok := s.sessionUser(r)
 		if !ok || !s.isAdmin(u) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return

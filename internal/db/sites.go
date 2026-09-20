@@ -371,11 +371,23 @@ func (d *DB) SetFixVerified(ctx context.Context, siteID int64, key string, verif
 
 // EnqueueVerify queues a re-crawl for one fix, unless one is already waiting
 // for the same site and fix. It is a job, never a run.
+// VerifyCooldown is how long a fix waits before another verification of it
+// can be queued. The "one pending at a time" rule alone did not bound this:
+// mark, let the job finish, unmark, mark again queued a fresh ten-page crawl
+// every cycle, on the worker paying customers share, from a checkbox behind
+// `authed` rather than behind the plan. A customer who genuinely re-does the
+// work inside the hour is not left waiting on it either — every weekly run
+// re-checks each unverified fix (spec/21 §4.1), which is the path that
+// matters for the slow case.
+const VerifyCooldown = time.Hour
+
 func (d *DB) EnqueueVerify(ctx context.Context, siteID int64, key string) error {
 	_, err := d.Exec(ctx, `INSERT INTO jobs (kind, payload)
 		SELECT 'verify', jsonb_build_object('site_id', $1::bigint, 'fix_key', $2::text)
-		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'verify' AND done_at IS NULL
-			AND payload->>'site_id' = $1::text AND payload->>'fix_key' = $2)`, siteID, key)
+		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'verify'
+			AND payload->>'site_id' = $1::text AND payload->>'fix_key' = $2
+			AND (done_at IS NULL OR run_after > now() - $3::interval))`,
+		siteID, key, VerifyCooldown.String())
 	return err
 }
 

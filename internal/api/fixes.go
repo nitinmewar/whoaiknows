@@ -16,6 +16,13 @@ import (
 // same numbers from the newest run. The difference is the only proof the
 // product can offer that the work paid off.
 type fixState struct {
+	// Title is the fix's own title, frozen with the baseline. A fix that is
+	// done leaves the run's fix list — Go drops what is finished — so by the
+	// time the card is drawn there is nowhere else to read it from, and the
+	// dashboard printed a humanised key ("Publish llms txt") at the customer.
+	// Absent on baselines frozen before this shipped; the browser still falls
+	// back for those.
+	Title     string    `json:"title,omitempty"`
 	Queries   []string  `json:"queries,omitempty"`
 	Named     int       `json:"named"`     // of those prompts, how many name us
 	Score     int       `json:"score"`     // overall, out of 100
@@ -80,11 +87,11 @@ func (s *Server) getFixes(w http.ResponseWriter, r *http.Request, u db.User) {
 	}
 	out := make([]map[string]any, 0, len(done))
 	for _, f := range done {
+		var base fixState
+		json.Unmarshal(f.Baseline, &base)
 		row := map[string]any{"key": f.Key, "marked_at": f.MarkedAt, "baseline": json.RawMessage(f.Baseline),
-			"verified_at": f.VerifiedAt, "verify_note": f.VerifyNote}
+			"title": base.Title, "verified_at": f.VerifiedAt, "verify_note": f.VerifyNote}
 		if haveRating {
-			var base fixState
-			json.Unmarshal(f.Baseline, &base)
 			row["now"] = stateOf(rt, base.Queries)
 		}
 		out = append(out, row)
@@ -132,7 +139,9 @@ func (s *Server) postFixDone(w http.ResponseWriter, r *http.Request, u db.User) 
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "That fix is not in your latest run.", "field": "key"})
 		return
 	}
-	baseline, _ := json.Marshal(stateOf(rt, fix.Queries))
+	st := stateOf(rt, fix.Queries)
+	st.Title = fix.Title
+	baseline, _ := json.Marshal(st)
 	if err := s.DB.MarkFixDone(ctx, site.ID, fix.Key, baseline); err != nil {
 		log.Printf("mark fix: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})

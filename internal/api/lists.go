@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -107,8 +108,11 @@ func (s *Server) putQueries(w http.ResponseWriter, r *http.Request, u db.User) {
 	}
 	list, ok := cleanList(req.Queries, db.MaxQueries, maxQueryLen)
 	if !ok {
+		// Built from the constants, not typed beside them: this said "Up to
+		// 100 queries" while db.MaxQueries was 50, so the refusal named a
+		// number twice the one being enforced.
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
-			"error": "Up to 100 queries of 200 characters each.", "field": "queries"})
+			"error": fmt.Sprintf("Up to %d queries of %d characters each.", db.MaxQueries, maxQueryLen), "field": "queries"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -155,7 +159,7 @@ func (s *Server) putCompetitors(w http.ResponseWriter, r *http.Request, u db.Use
 	list, ok := cleanList(req.Competitors, db.MaxCompetitors, maxCompetitorLen)
 	if !ok {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
-			"error": "Up to 5 competitors of 80 characters each.", "field": "competitors"})
+			"error": fmt.Sprintf("Up to %d competitors of %d characters each.", db.MaxCompetitors, maxCompetitorLen), "field": "competitors"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

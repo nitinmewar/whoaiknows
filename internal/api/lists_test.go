@@ -174,3 +174,37 @@ func TestRetiredQueriesAreShownAndRestoredByReAdding(t *testing.T) {
 		t.Fatalf("re-adding restores: %d %v", st, out)
 	}
 }
+
+// The refusal named a cap twice the one being enforced: "Up to 100 queries"
+// while db.MaxQueries was 50. A customer trimming a list to the number the
+// error gave them would be refused again.
+func TestTheListRefusalNamesTheCapThatIsEnforced(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+
+	tooMany := make([]string, db.MaxQueries+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("buying question number %d", i)
+	}
+	st, out := c.put("/api/site/queries", map[string]any{"queries": tooMany}, true)
+	msg, _ := out["error"].(string)
+	if st != 422 || !strings.Contains(msg, fmt.Sprint(db.MaxQueries)) {
+		t.Fatalf("the refusal must name db.MaxQueries (%d): %d %q", db.MaxQueries, st, msg)
+	}
+	// Exactly the cap it names is accepted, which is what makes the number
+	// worth printing.
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": tooMany[:db.MaxQueries]}, true); st != 200 {
+		t.Fatalf("the cap it names must be accepted: %d %v", st, out)
+	}
+
+	tooManyRivals := make([]string, db.MaxCompetitors+1)
+	for i := range tooManyRivals {
+		tooManyRivals[i] = fmt.Sprintf("Rival%d", i)
+	}
+	_, out = c.put("/api/site/competitors", map[string]any{"competitors": tooManyRivals}, true)
+	msg, _ = out["error"].(string)
+	if !strings.Contains(msg, fmt.Sprint(db.MaxCompetitors)) {
+		t.Fatalf("the competitor refusal must name db.MaxCompetitors (%d): %q", db.MaxCompetitors, msg)
+	}
+}
