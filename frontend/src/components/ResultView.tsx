@@ -1,13 +1,18 @@
 import { useEffect } from 'react'
-import { Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography, Alert } from '@mui/material'
+import { Box, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography, Alert } from '@mui/material'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { motion, useMotionValue, useTransform, animate, useReducedMotion } from 'motion/react'
 import { Link as RouterLink } from 'react-router-dom'
-import { band, buyerLine, type Rating, type Result } from '../api'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { band, buyerLine, engineShort, pageHost, type Lost, type Rating, type Result, type SOVRow } from '../api'
+import { coverageLine } from '../overview'
+import { PRICE } from '../plan'
 import { ease, mono } from '../theme'
 import { EngineName } from './EngineLogo'
-import { Card, MetricCell, Stat, StatRow, Tag, tabular } from './ui'
+import { BarRows, Figure, InsetGroup, Panel } from './app/blocks'
+import { BrandRow, Card, MetricCell, PageLink, Stat, StatRow, Tag, tabular } from './ui'
 import { EarnTeaser } from './Earn'
 import type { Tone } from '../theme'
 
@@ -116,6 +121,9 @@ export function EngineStrip({ r }: { r: Rating }) {
 //
 // Ink, always. `+11 pts` is a measurement, not good news — green made it the
 // third unrelated hue on a page whose system has one accent.
+//
+// Not on the free page: a visitor cannot act on a points figure and it reads
+// as a promise (spec/26 §2, "what leaves the page").
 export function Gain({ points, size = 'md' }: { points: number; size?: 'sm' | 'md' }) {
   return (
     <Box component="span" sx={{
@@ -134,6 +142,10 @@ function grid(r: Rating): Result[][] {
   return r.Queries.map((q) => engines.map((e) => byKey.get(key(e, q)) ?? ({ Engine: e, Query: q, Missing: true } as Result)))
 }
 
+// The tick means NAMED, which is what the heading over this grid says. It
+// used to mean Mentioned — named OR cited — so a page could print "Named in 0
+// of 6" above a grid of green ticks. Three words, never mixed (spec/26 §0);
+// a rating stored before spec 15 has no Named and keeps the older fact.
 export function QueryGrid({ r, limit }: { r: Rating; limit?: number }) {
   const engines = r.PerEngine.map((e) => e.Engine)
   const rows = grid(r)
@@ -161,7 +173,7 @@ export function QueryGrid({ r, limit }: { r: Rating; limit?: number }) {
                 <TableCell key={c.Engine} align="center" sx={tabular}>
                   {c.Missing ? (
                     <Box component="span" sx={{ color: 'text.disabled' }}>–</Box>
-                  ) : c.Mentioned ? (
+                  ) : (c.Named ?? c.Mentioned) ? (
                     <Box component="span" sx={{ color: 'success.main', display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
                       <CheckRoundedIcon sx={{ fontSize: 14 }} />#{c.Position}
                     </Box>
@@ -181,6 +193,9 @@ export function QueryGrid({ r, limit }: { r: Rating; limit?: number }) {
   )
 }
 
+// The four stats of the claim screen (Overview's Reveal). The free result page
+// does NOT carry these: its "points available from fixes" is the figure spec/26
+// §2 takes off that page.
 export function ResultStats({ r }: { r: Rating }) {
   const b = band(r.Overall.Score)
   const totalGain = (r.Fixes ?? []).reduce((a, f) => a + (f.EstGain || 0), 0)
@@ -196,103 +211,269 @@ export function ResultStats({ r }: { r: Rating }) {
   )
 }
 
-export default function ResultView({ r, compact = false, fullHref, opportunitiesTotal = 0 }: {
-  r: Rating; compact?: boolean; fullHref?: string; opportunitiesTotal?: number
-}) {
-  return (
-    <Stack sx={{ gap: compact ? 3 : 5 }}>
-      <ScoreHeader r={r} compact={compact} />
+// ---------------------------------------------------------------------------
+// The free rating result, spec/26 §2. Above the fold, in this order: the
+// verdict line · the three counts · the rival who wins · one question lost in
+// full · the move, locked · the offer. Below it, what the page carried before.
+//
+// Three words, never mixed (spec/26 §0): Recommended is named FIRST, Named is
+// named in the text, Cited is the site read as a source. The fourth word is
+// not used here at all.
+// ---------------------------------------------------------------------------
 
-      {r.Overall.Unreliable && !compact && (
+// Answers that named a brand which is not us. Mirrors report.rivalAnswers in
+// Go, which the Monday mail counts the same way: Brands is the judge's
+// ordered list and Position is our place in it, so the others are the list
+// minus us.
+function rivalAnswers(rows: Result[]): number {
+  return rows.filter((x) => {
+    const brands = x.Brands?.length ?? 0
+    const us = (x.Named ?? x.Mentioned) && x.Position > 0 && x.Position <= brands ? 1 : 0
+    return brands - us > 0
+  }).length
+}
+
+// Share of voice, five rows, you among them. A run stored before spec 21 has
+// no ShareOfVoice, and the competitor counts are the same fact in a smaller
+// shape, so the list is built from those instead of showing nothing.
+function shareRows(r: Rating, named: number): SOVRow[] {
+  const rows: SOVRow[] = r.ShareOfVoice?.length
+    ? [...r.ShareOfVoice]
+    : [
+      ...(r.Competitors ?? []).map((c) => ({ Brand: c.Name, Own: false, ByEngine: {}, Total: c.Mentions })),
+      { Brand: r.Profile.name || r.Domain, Own: true, ByEngine: {}, Total: named },
+    ]
+  rows.sort((a, b) => b.Total - a.Total || a.Brand.localeCompare(b.Brand))
+  const five = rows.slice(0, 5)
+  // You are the point of the table. Outside the top five you take the last
+  // row rather than being left off it.
+  const own = rows.find((x) => x.Own)
+  if (own && !five.some((x) => x.Own)) five[Math.max(0, five.length - 1)] = own
+  return five
+}
+
+// The winner's name, marked, in an engine's own words. The text is untrusted
+// engine output: it is rendered as text, and only the name is wrapped.
+function Marked({ text, name }: { text: string; name: string }) {
+  const low = name.trim().toLowerCase()
+  if (!low) return <>{text}</>
+  const out: React.ReactNode[] = []
+  let rest = text
+  for (let i = rest.toLowerCase().indexOf(low); i >= 0; i = rest.toLowerCase().indexOf(low)) {
+    out.push(rest.slice(0, i))
+    out.push(
+      <mark key={out.length} className="rounded-sm bg-sunken px-1 font-medium text-ink">
+        {rest.slice(i, i + low.length)}
+      </mark>
+    )
+    rest = rest.slice(i + low.length)
+  }
+  out.push(rest)
+  return <>{out}</>
+}
+
+export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0 }: {
+  r: Rating; lost?: Lost | null; fullHref?: string; opportunitiesTotal?: number
+}) {
+  const b = band(r.Overall.Score)
+  const guess = buyerLine(r.Profile)
+  const answered = r.Results.filter((x) => !x.Missing)
+  const attempted = answered.length || r.Overall.Attempted
+  const named = answered.filter((x) => x.Named ?? x.Mentioned).length
+  const recommended = r.Overall.Recommended ?? answered.filter((x) => x.Recommended).length
+  const cited = r.Overall.Cited ?? answered.filter((x) => x.Cited).length
+  const rivals = rivalAnswers(answered)
+
+  // The sentence for when the three counts disagree.
+  const disagree =
+    named > 0 && cited === 0 ? 'Engines name you but never read your site.'
+      : named > 0 && recommended === 0 ? 'Engines name you, but never first.'
+        : cited > 0 && named === 0 ? 'Engines read your site without naming you in the answer.'
+          : null
+
+  const five = shareRows(r, named)
+  const top = five.find((x) => !x.Own)
+  const sovMax = Math.max(1, ...five.map((x) => x.Total))
+
+  // The move: the first fix, its effort, and one line of why built from what
+  // the run measured — never the fix itself, which is behind the lock.
+  const move = r.Fixes?.[0]
+  const moveQuery = move?.Queries?.[0]
+  const moveWinner = move?.Displaces || (moveQuery ? r.Diagnoses?.find((d) => d.Query === moveQuery)?.Winners?.[0] : '')
+  const moreQueries = (move?.Queries?.length ?? 0) - 1
+
+  return (
+    <Stack sx={{ gap: 5 }}>
+      {/* 1 · the verdict, and 2 · the three counts under it. */}
+      <div className="flex min-w-0 flex-col gap-3">
+        <div className="min-w-0 overflow-hidden rounded-md border border-rule bg-card">
+          <div className="grid min-w-0 gap-5 p-5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-10">
+            <div className="min-w-0">
+              <Figure label="Score" value={r.Overall.Score} unit="/100" size={64} />
+              <div className="mt-3"><Badge tone={bandTone[b.color]}>{b.label}</Badge></div>
+            </div>
+            <div className="min-w-0">
+              {/* The verdict line, spec/26 §2.1. The domain is said once: it is
+                  the subject of the sentence, not a label above it. */}
+              <h1 className="min-w-0 text-[22px] font-normal leading-tight tracking-[-0.018em] break-words sm:text-[26px]">
+                {r.Domain} scores {r.Overall.Score} of 100
+              </h1>
+              <p className="mt-2 max-w-[52ch] text-[17px] leading-relaxed">
+                Named in {named} of {attempted} answers; competitors appear in {rivals}.
+              </p>
+              {r.Headline && <p className="mt-2 max-w-[62ch] text-sm text-muted-foreground">{r.Headline}</p>}
+              {guess && <p className="mt-2 max-w-[62ch] text-sm text-muted-foreground">{guess}</p>}
+            </div>
+          </div>
+          <InsetGroup min={210}>
+            <Figure label="Recommended" value={recommended} unit={`of ${attempted}`} size={24}
+              note="Named first in the answer" />
+            <Figure label="Named" value={named} unit={`of ${attempted}`} size={24}
+              note="Named anywhere in the text" />
+            <Figure label="Cited" value={cited} unit={`of ${attempted}`} size={24}
+              note="Your site read as a source" />
+          </InsetGroup>
+        </div>
+        {disagree && <p className="text-sm text-muted-foreground">{disagree}</p>}
+        {/* Coverage on every report (spec/26 §0). A free rating promises no
+            next run, so it does not mention one. */}
+        <p className="text-sm text-muted-foreground">{coverageLine(r)}</p>
+      </div>
+
+      {r.Overall.Unreliable && (
         <Alert severity="warning">Fewer than half the engine calls succeeded, so treat this score as indicative.</Alert>
       )}
 
-      {!compact && <Box sx={{ pt: 1, borderTop: 1, borderColor: 'divider' }}><ResultStats r={r} /></Box>}
+      {/* 3 · the rival who wins, then the table. */}
+      <Panel
+        titleAs="h2"
+        title="Who wins instead"
+        sub={top ? `${top.Brand} is named in ${top.Total} of ${attempted} answers.` : undefined}
+      >
+        {five.length ? (
+          <BarRows
+            label="Share of voice"
+            rows={five.map((row, i) => ({
+              key: row.Brand,
+              pct: (100 * row.Total) / sovMax,
+              own: row.Own,
+              label: (
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="w-4 flex-none text-right font-mono tabular-nums text-faint">{i + 1}</span>
+                  <BrandRow name={row.Brand} own={row.Own} bold={row.Own} suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
+                </span>
+              ),
+              value: <span className="text-muted-foreground">{row.Total}</span>,
+            }))}
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">No brands were named in these answers.</p>
+        )}
+      </Panel>
 
+      {/* 4 · one question you lose, in full. */}
+      <Panel titleAs="h2" title="One question you lose" sub={lost ? `${engineShort[lost.Engine] ?? lost.Engine} answered this one` : undefined}>
+        {lost ? (
+          <div className="min-w-0">
+            <p className="max-w-[62ch] text-[17px] leading-snug">&ldquo;{lost.Query}&rdquo;</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              <span className="text-ink">{lost.Winner}</span> is named here. You are not.
+            </p>
+            <blockquote className="mt-3 min-w-0 border-l-2 border-rule pl-3 text-sm leading-relaxed text-muted-foreground">
+              &hellip;<Marked text={lost.Excerpt} name={lost.Winner} />&hellip;
+            </blockquote>
+            {lost.Page && (
+              <p className="mt-3 min-w-0 text-sm text-muted-foreground">
+                It cited <PageLink url={lost.Page} host={pageHost(lost.Page)} />
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {named === attempted && attempted > 0
+              ? 'Every answer in this run named you, so there is no lost question to quote.'
+              : 'This rating was stored without the answer text, so there is no passage to quote.'}
+          </p>
+        )}
+      </Panel>
+
+      {/* 5 · the move, locked. */}
+      <Panel titleAs="h2" title="This week&rsquo;s move">
+        {move ? (
+          <div className="min-w-0">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1.5">
+              <h3 className="min-w-0 text-base font-medium leading-snug">{move.Title}</h3>
+              {move.Effort && <Badge tone="outline">{move.Effort}</Badge>}
+            </div>
+            {moveQuery && (
+              <p className="mt-2 max-w-[75ch] text-sm text-muted-foreground">
+                <span className="text-ink">&ldquo;{moveQuery}&rdquo;</span>
+                {moveWinner ? ` · ${moveWinner} is named there` : ' · no engine named you there'}
+                {moreQueries > 0 ? `, and ${moreQueries} more ${moreQueries === 1 ? 'question' : 'questions'} like it` : ''}.
+              </p>
+            )}
+            {!moveQuery && moveWinner && (
+              <p className="mt-2 max-w-[75ch] text-sm text-muted-foreground">{moveWinner} is named where you are not.</p>
+            )}
+            <p className="mt-3 max-w-[75ch] text-sm">
+              The full fix, the page to change and the text to paste come with the plan.
+            </p>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nothing obvious to fix. Track it weekly to keep it that way.</p>
+        )}
+      </Panel>
+
+      {/* 6 · the offer. */}
+      <Panel titleAs="h2" title={`Track ${r.Domain}`}>
+        <div className="min-w-0">
+          <p className="max-w-[62ch] text-[17px] leading-relaxed">
+            Track the questions your buyers actually ask, see why rivals win them, get every fix with
+            the text to paste, then see whether it moved.
+          </p>
+          <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
+            <Button asChild size="lg">
+              <RouterLink to={fullHref ?? '/#pricing'}>Track {r.Domain}</RouterLink>
+            </Button>
+            <p className="text-sm text-muted-foreground">
+              {PRICE}. The first run starts as soon as you approve your questions.
+            </p>
+          </div>
+        </div>
+      </Panel>
+
+      {/* Below the fold, as today. */}
       <Card sx={{ p: 0, overflow: 'hidden' }}><EngineStrip r={r} /></Card>
 
-      {!compact && (
-        <Box>
-          <Typography variant="h3" component="h2" sx={{ mb: 1.5 }}>What buyers ask, and who gets named</Typography>
-          <Card sx={{ p: 0, overflow: 'hidden' }}><QueryGrid r={r} /></Card>
-        </Box>
-      )}
-
       <Box>
-        <Typography variant={compact ? 'h4' : 'h3'} component="h2" sx={{ mb: 1.5 }}>
-          {compact ? 'Top fixes' : 'Top fixes, ranked by expected score gain'}
-        </Typography>
-        {r.Fixes?.length ? (
-          <Stack sx={{ gap: 1 }}>
-            {r.Fixes.slice(0, 3).map((f) => (
-              <Card key={f.ID} sx={{ p: compact ? 1.5 : 2, display: 'flex', gap: 2, alignItems: 'flex-start' }}>
-                <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Typography sx={{ fontWeight: 500, fontSize: compact ? 14 : 15, lineHeight: 1.35 }}>{f.Title}</Typography>
-                  {!compact && (
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                      {f.Queries?.length ? `Affects ${f.Queries.length} ${f.Queries.length === 1 ? 'query' : 'queries'}. ` : ''}
-                      Full detail, affected queries and paste-ready code are in the full report.
-                    </Typography>
-                  )}
-                </Box>
-                <Gain points={f.EstGain} size={compact ? 'sm' : 'md'} />
-              </Card>
-            ))}
-          </Stack>
-        ) : (
-          <Typography color="text.secondary">Nothing obvious to fix. Track it daily to keep it that way.</Typography>
-        )}
-        {!compact && (
-          <Button component={RouterLink} to={fullHref ?? '/#pricing'} variant="contained" size="large" sx={{ mt: 2.5 }}>
-            Get full access
-          </Button>
-        )}
-        {!compact && <EarnTeaser list={r.Opportunities ?? []} total={opportunitiesTotal} />}
+        <Typography variant="h3" component="h2" sx={{ mb: 1.5 }}>What buyers ask, and who gets named</Typography>
+        <Card sx={{ p: 0, overflow: 'hidden' }}><QueryGrid r={r} /></Card>
       </Box>
 
-      {!compact && (
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 1.5 }}>
-          <Card>
-            <Typography variant="h4" component="h2" sx={{ mb: 1.5 }}>Who gets recommended instead</Typography>
-            {r.Competitors?.length ? (
-              <Stack sx={{ gap: 0 }}>
-                {r.Competitors.slice(0, 5).map((c, i) => (
-                  <Stack key={c.Name} direction="row" sx={{
-                    alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1,
-                    borderBottom: i < Math.min(r.Competitors!.length, 5) - 1 ? 1 : 0, borderColor: 'divider',
-                  }}>
-                    <Typography noWrap>{c.Name}</Typography>
-                    <Typography variant="body2" color="text.secondary" sx={tabular}>{c.Mentions} answers</Typography>
+      <Box>
+        <Card>
+          <Typography variant="h4" component="h2" sx={{ mb: 1.5 }}>Where engines get their answers</Typography>
+          {r.Sources?.length ? (
+            <Stack sx={{ gap: 0 }}>
+              {r.Sources.slice(0, 5).map((s, i) => (
+                <Stack key={s.Host} direction="row" sx={{
+                  alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1,
+                  borderBottom: i < Math.min(r.Sources!.length, 5) - 1 ? 1 : 0, borderColor: 'divider',
+                }}>
+                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+                    <Typography noWrap>{s.Host}</Typography>
+                    {s.Own && <Tag tone="you">yours</Tag>}
                   </Stack>
-                ))}
-              </Stack>
-            ) : (
-              <Typography color="text.secondary">No competitors were named in these answers.</Typography>
-            )}
-          </Card>
-          <Card>
-            <Typography variant="h4" component="h2" sx={{ mb: 1.5 }}>Where engines get their answers</Typography>
-            {r.Sources?.length ? (
-              <Stack sx={{ gap: 0 }}>
-                {r.Sources.slice(0, 5).map((s, i) => (
-                  <Stack key={s.Host} direction="row" sx={{
-                    alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1,
-                    borderBottom: i < Math.min(r.Sources!.length, 5) - 1 ? 1 : 0, borderColor: 'divider',
-                  }}>
-                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
-                      <Typography noWrap>{s.Host}</Typography>
-                      {s.Own && <Tag tone="you">yours</Tag>}
-                    </Stack>
-                    <Typography variant="body2" color="text.secondary" sx={tabular}>{s.Count}</Typography>
-                  </Stack>
-                ))}
-              </Stack>
-            ) : (
-              <Typography color="text.secondary">No sources were cited.</Typography>
-            )}
-          </Card>
-        </Box>
-      )}
+                  <Typography variant="body2" color="text.secondary" sx={tabular}>{s.Count}</Typography>
+                </Stack>
+              ))}
+            </Stack>
+          ) : (
+            <Typography color="text.secondary">No sources were cited.</Typography>
+          )}
+        </Card>
+        <EarnTeaser list={r.Opportunities ?? []} total={opportunitiesTotal} />
+      </Box>
     </Stack>
   )
 }
