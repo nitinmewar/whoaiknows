@@ -188,3 +188,47 @@ func TestWebhookAppliesSubscriptionStateOnce(t *testing.T) {
 		t.Fatalf("csrf still guards the rest: %d", st)
 	}
 }
+
+// A subscription event that names no account is what an "I paid and nothing
+// happened" report looks like from this side. It used to record the event id
+// — so Polar stopped retrying — and apply nothing: no error, no log, no
+// trace anywhere an operator would ever look.
+func TestAnUnmatchedSubscriptionEventIsLoudAndRecorded(t *testing.T) {
+	s, srv := testServer(t)
+	s.Billing = billing.New("polar_oat_test", whsec, "prod_1", "")
+	c := newClient(t, srv)
+	ctx := context.Background()
+
+	// Someone already holds this address here. Nothing verifies that they own
+	// it: sign-up takes an email and a password and asks nobody.
+	squatter, _ := s.DB.CreateUser(ctx, "paid@nowhere.co", auth.HashPassword("rightpassword"))
+
+	// A real subscription started outside our checkout — a Polar payment
+	// link, the Polar dashboard, a migrated customer — so there is no
+	// external_id and the customer id is one we have never stored.
+	body := []byte(`{"type":"subscription.active","data":{"id":"sub_9","status":"active",
+		"current_period_end":"2126-10-09T10:00:00Z","customer_id":"cus_9",
+		"customer":{"id":"cus_9","email":"paid@nowhere.co","external_id":null}}}`)
+	st, out := c.webhook("evt_9", body, billing.Sign(whsec, "evt_9", time.Now(), body))
+	if st != 200 || out["applied"] != false {
+		t.Fatalf("unmatched event: %d %v", st, out)
+	}
+
+	// The trace: recorded where the admin page's billing list reads, and
+	// recorded as unmatched with the customer id, not as an ordinary event
+	// nobody would look at twice.
+	events, err := s.DB.AdminBilling(ctx, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || !strings.Contains(events[0].Type, "UNMATCHED") || !strings.Contains(events[0].Type, "cus_9") {
+		t.Fatalf("an unmatchable event must be visible for what it is: %+v", events)
+	}
+
+	// And it is not guessed at. Matching customer_email would have handed
+	// this plan to the squatter, because users.email is a claim and not a
+	// proof. If that ever changes, this line is what goes red.
+	if got := mustUser(t, s, "paid@nowhere.co"); got.PlanStatus != "none" || got.ID != squatter.ID {
+		t.Fatalf("a plan must never land on an account matched only by email: %+v", got)
+	}
+}

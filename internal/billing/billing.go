@@ -210,6 +210,10 @@ type Subscription struct {
 	PeriodEnd              time.Time
 	CancelAtPeriodEnd      bool
 	UserID                 int64 // from customer.external_id; zero if absent
+	// Email is the address Polar has for the customer. It is carried for one
+	// purpose: naming the human in the log line when the event matches no
+	// account. It is never matched on — see the webhook handler for why.
+	Email string
 }
 
 // Event is the part of a Polar event the webhook acts on. The event id is
@@ -239,13 +243,14 @@ func ParseEvent(body []byte) (Event, error) {
 			Customer          struct {
 				ID         string `json:"id"`
 				ExternalID string `json:"external_id"`
+				Email      string `json:"email"`
 			} `json:"customer"`
 		}
 		if err := json.Unmarshal(raw.Data, &o); err != nil || o.ID == "" {
 			return Event{}, errors.New("polar: malformed subscription")
 		}
 		uid, _ := strconv.ParseInt(o.Customer.ExternalID, 10, 64)
-		sub := &Subscription{ID: o.ID, CustomerID: o.CustomerID, Status: o.Status, CancelAtPeriodEnd: o.CancelAtPeriodEnd, UserID: uid}
+		sub := &Subscription{ID: o.ID, CustomerID: o.CustomerID, Status: o.Status, CancelAtPeriodEnd: o.CancelAtPeriodEnd, UserID: uid, Email: o.Customer.Email}
 		if sub.CustomerID == "" {
 			sub.CustomerID = o.Customer.ID
 		}
