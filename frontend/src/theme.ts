@@ -203,16 +203,25 @@ export function makeTheme(isDark: boolean) {
       // The control heights are the system's own: 52 for the one action on a
       // page that has one (the auth screens), 40 for the line button that does
       // the app's work, 32 for an icon button.
+      //
+      // minHeight, not height. A fixed height is a box that a label cannot
+      // grow: "Start Company — $129 a month" needed 45px of line boxes inside
+      // a 38px content box and the second line printed BELOW the border, on
+      // the card, in the state a new customer sees first. Every single-line
+      // button is unchanged (24.5px of text plus 12px of padding clamps up to
+      // the same 40), and a label that wraps now takes the room it needs
+      // instead of escaping. The three size rules below say minHeight for the
+      // same reason: a `height` there beats the root's minHeight outright.
       MuiButton: {
         defaultProps: { disableElevation: true },
         styleOverrides: {
           root: {
-            borderRadius: 6, height: 40, paddingInline: 16, fontSize: 14,
+            borderRadius: 6, minHeight: 40, paddingInline: 16, fontSize: 14,
             transition: `background 150ms ${easeCss}, border-color 150ms ${easeCss}, transform 150ms ${easeCss}`,
             '&:active': { transform: 'scale(0.97)' },
           },
-          sizeSmall: { height: 32, paddingInline: 12, fontSize: 13 },
-          sizeLarge: { height: 52, paddingInline: 24, fontSize: 16 },
+          sizeSmall: { minHeight: 32, paddingInline: 12, fontSize: 13 },
+          sizeLarge: { minHeight: 52, paddingInline: 24, fontSize: 16 },
           // The line button: paper ground with an ink border, and the wash on
           // hover — the border does not change colour, the ground does.
           outlined: {

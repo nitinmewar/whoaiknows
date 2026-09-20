@@ -284,8 +284,6 @@ func paywallRoutes() []gated {
 		{"POST /api/site", nil, open, open, open},
 		{"POST /api/billing/checkout", nil, open, open, open},
 		{"POST /api/billing/portal", nil, open, open, open},
-		{"POST /api/token", nil, open, open, open},
-		{"DELETE /api/token", nil, open, open, open},
 		{"GET /api/admin/overview", nil, open, open, open}, // 404 to a non-admin, in every state
 		{"GET /api/r/{slug}", nil, open, open, open},       // the public rating page
 

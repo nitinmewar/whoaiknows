@@ -156,8 +156,6 @@ func (s *Server) Handler() http.Handler {
 	// token is a credential and not data: every route it can reach is gated
 	// above, so minting one on an account with no plan opens nothing. Both
 	// stay s.authed, and revoking in particular is never refused for money.
-	mux.HandleFunc("POST /api/token", s.authed(s.createAPIToken))
-	mux.HandleFunc("DELETE /api/token", s.authed(s.deleteAPIToken))
 	mux.HandleFunc("GET /api/admin/overview", s.admin(s.adminOverview))
 	// Never gated, in any state. A paywall that traps an account away from
 	// checkout or the portal has no way to stop being a paywall.

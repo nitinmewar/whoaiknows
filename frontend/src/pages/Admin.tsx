@@ -144,7 +144,7 @@ export default function AdminPage() {
             <TableBody>
               {o.users.map((u) => (
                 <TableRow key={u.id}>
-                  <TableCell sx={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{u.email}{u.has_token && <Tag>token</Tag>}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{u.email}</TableCell>
                   <TableCell><Tag tone={planBadge(u.plan).tone}>{u.plan}</Tag></TableCell>
                   <TableCell sx={tabular}>{u.domain || '—'}{u.country && <Typography component="span" variant="caption" color="text.secondary"> {u.country}{u.language && `/${u.language}`}</Typography>}</TableCell>
                   <TableCell align="right" sx={tabular}>{u.domain ? `${u.queries} + ${u.competitors}` : ''}</TableCell>

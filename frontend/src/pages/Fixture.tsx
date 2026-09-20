@@ -95,7 +95,7 @@ const account: Me = {
   claimable: null,
   user: {
     email: 'owner@haldenbikes.com', plan_status: 'active', plan: 'company', entitled: true, period_end: null,
-    cancel_at_period_end: false, has_password: true, has_api_token: false, admin: false,
+    cancel_at_period_end: false, has_password: true, admin: false,
   },
 }
 

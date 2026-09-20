@@ -173,38 +173,3 @@ func TestAdminOverviewAggregatesAcrossUsersAndEngines(t *testing.T) {
 		t.Fatalf("meter down: %d %v", st, out["now"])
 	}
 }
-
-// A read-only API token is offered as "your data, exportable" — a value to
-// paste into a script or a spreadsheet. It authenticated the admin view too,
-// because `s.admin` called `s.user`, which falls through to `tokenUser` on a
-// GET. So an admin's own token returned every customer's email, plan and
-// spend, and a token pasted anywhere became an admin console.
-func TestAnAdminsAPITokenIsNotAnAdminConsole(t *testing.T) {
-	s, srv := testServer(t)
-	s.AdminEmails = []string{"boss@whoaiknows.com"}
-	ctx := context.Background()
-	s.DB.CreateUser(ctx, "boss@whoaiknows.com", auth.HashPassword("rightpassword"))
-
-	a := newClient(t, srv)
-	a.post("/api/auth/login", map[string]string{"email": "boss@whoaiknows.com", "password": "rightpassword"}, true)
-	_, out := a.post("/api/token", nil, true)
-	token, _ := out["token"].(string)
-	if token == "" {
-		t.Fatalf("no token minted: %v", out)
-	}
-	// The signed-in browser still opens it: the session is what admin means.
-	if st, _ := a.get("/api/admin/overview"); st != 200 {
-		t.Fatalf("the admin's own session: %d", st)
-	}
-
-	// The same account's token, on a cookie-less client, gets the same answer
-	// as a stranger: 404, so the route's existence is not confirmed either.
-	bare := newClient(t, srv)
-	if st, _ := bare.bearer("GET", "/api/admin/overview", token); st != 404 {
-		t.Fatal("an admin's read token must not open the admin view")
-	}
-	// And the token still does what it is for.
-	if st, _ := bare.bearer("GET", "/api/me", token); st != 200 {
-		t.Fatalf("the token still reads the account's own data: %d", st)
-	}
-}
