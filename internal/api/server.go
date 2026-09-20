@@ -237,13 +237,17 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 		out["progress"] = json.RawMessage(row.Progress)
 	}
 	if row.Status == "done" {
-		// Public page: strip raw answers (paid feature) and internal cost.
+		// Public page: everything the plan is paid for comes off here — the
+		// answer texts, the artifacts and the fixes themselves — and the one
+		// lost question the page quotes comes back out (rating.Public).
 		var rt rating.Rating
 		if err := json.Unmarshal(row.Result, &rt); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "corrupt result"})
 			return
 		}
-		rt.Answers, rt.CostUSD, rt.Profile.Aliases = nil, 0, nil
+		if lost := rt.Public(); lost != nil {
+			out["lost"] = lost
+		}
 		// The free rating shows the first few pages to earn a mention on and
 		// says how many it is holding back; the list is the plan's (spec/22 §0).
 		out["opportunities_total"] = len(rt.Opportunities)
