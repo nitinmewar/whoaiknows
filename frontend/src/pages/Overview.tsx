@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink, Navigate } from 'react-router-dom'
 import { Alert, Box, Button as MuiButton, Skeleton, Stack, TextField, Typography } from '@mui/material'
 import { CalendarIcon, ChevronDownIcon, CircleHelpIcon, ExternalLinkIcon, LockIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -17,7 +17,7 @@ import {
   type Diagnosis, type FixDone, type Fixes, type FixState, type Rating, type RatingRow, type TrendPoint,
 } from '../api'
 import { rankColor, useTokens } from '../theme'
-import { fullReportLink } from '../plan'
+import { fullReportLink, planMeta } from '../plan'
 import { citedQueries, coverageLine, losses, wins, type Loss } from '../overview'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
@@ -163,6 +163,12 @@ export default function Overview() {
   const { row, full, missing, err } = useSiteRating()
   const [live, setLive] = useState<string | null>(null)
 
+  // Paid, with a site, and the questions have never been approved: the four
+  // steps are the screen (spec/26 §3). A site that has ever run is already
+  // marked onboarded (migration 015), so this catches new customers only.
+  if (me.site && !me.site.onboarded_at && planMeta(me.user).entitled) {
+    return <Navigate to="/app/onboarding" replace />
+  }
   if (!me.site) {
     if (live) return <LiveRating slug={live} onReset={() => setLive(null)} />
     if (me.claimable?.status === 'pending') return <LiveRating slug={me.claimable.slug} onReset={reload} />

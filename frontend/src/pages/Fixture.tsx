@@ -6,6 +6,7 @@ import RunsPage from './Runs'
 import BillingPage from './Billing'
 import { QueriesPage } from './Lists'
 import { ProfilePage, SettingsPage } from './Account'
+import OnboardingPage from './Onboarding'
 import { sample } from '../sample'
 import type { Fixes, Me, Rating, TrendPoint } from '../api'
 
@@ -89,7 +90,7 @@ const trend: TrendPoint[] = [
 ]
 
 const account: Me = {
-  site: { id: 1, domain: 'haldenbikes.com', slug: 'fixture', country: 'US', language: 'en' },
+  site: { id: 1, domain: 'haldenbikes.com', slug: 'fixture', country: 'US', language: 'en', onboarded_at: '2026-09-19T09:00:00Z' },
   claimable: null,
   user: {
     email: 'owner@haldenbikes.com', plan_status: 'active', entitled: true, period_end: null,
@@ -139,6 +140,9 @@ export function fixtureAnswer(url: string): Response | null {
   if (url.includes('/api/me')) return Response.json(fixtureAccount())
   if (url.includes('/api/site/trend')) return Response.json({ runs: trend })
   if (url.includes('/api/site/latest')) {
+    // A bare signup has never been rated: the dashboard reads have nothing,
+    // which is the state spec/26 §3's last paragraph is written for.
+    if (state === 'bare') return Response.json({ error: 'no run yet' }, { status: 404 })
     return Response.json({
       slug: 'fixture', domain: rating.Domain, status: 'done', kind: 'weekly', id: 2,
       created_at: '2026-09-19T09:00:00Z', rating: state === 'no-losses' ? noLosses : rating,
@@ -149,12 +153,15 @@ export function fixtureAnswer(url: string): Response | null {
   }
   if (url.includes('/api/site/audit')) return Response.json({ bot_audit: null, bot_audit_at: null })
   if (url.includes('/api/site/queries')) {
+    if (state === 'bare') return Response.json({ queries: [], retired: [] })
     return Response.json({
       queries: rating.Queries.map((text, i) => ({ id: i + 1, text, source: i ? 'auto' : 'user' })),
       retired: [],
     })
   }
-  if (url.includes('/api/site/competitors')) return Response.json({ competitors: ['River City Bicycles', 'Western Bikeworks'] })
+  if (url.includes('/api/site/competitors')) {
+    return Response.json({ competitors: state === 'bare' ? [] : ['River City Bicycles', 'Western Bikeworks'] })
+  }
   if (url.includes('/api/site/runs')) {
     return Response.json({
       runs: trend.map((t) => ({
@@ -183,6 +190,7 @@ const pages: Record<string, () => React.JSX.Element> = {
   competitors: CompetitorsPage,
   perception: PerceptionPage,
   queries: QueriesPage,
+  onboarding: OnboardingPage,
   runs: RunsPage,
   billing: BillingPage,
   profile: ProfilePage,

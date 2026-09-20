@@ -36,7 +36,7 @@ export default function BillingPage() {
     <Stack sx={{ gap: 2.5, '& > *': { maxWidth: 820 }, '& > header': { maxWidth: 'none' } }}>
       <PageHead
         title="Billing"
-        lead="One plan: fifty tracked queries, five competitors, five engines, a run every Monday plus up to three you start yourself each week, one a day, the full fix list. $129 a month, cancel any time."
+        lead="One plan: fifty tracked queries, five competitors, five engines, the full fix list. The first run starts as soon as you approve your questions, then every Monday, plus up to three you start yourself each week, one a day. $129 a month, cancel any time."
       />
 
       <Card sx={{ p: 3 }}>

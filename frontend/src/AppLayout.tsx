@@ -143,9 +143,9 @@ function BillingWall({ me }: { me: Me }) {
         {domain ? `Start tracking ${domain}` : 'Start the plan'}
       </h1>
       <p className="mb-0 mt-3 text-muted-foreground">
-        Every Monday we ask the AI engines the questions your buyers ask, show you who
-        gets recommended instead, and hand you the one change to make — with the text
-        to paste.
+        You approve the questions your buyers ask, and the first run starts there and then.
+        Every Monday after that we ask the AI engines again, show you who gets recommended
+        instead, and hand you the one change to make — with the text to paste.
       </p>
       <Button asChild className="mt-6 w-fit">
         <RouterLink to="/app/billing">See the plan</RouterLink>
@@ -468,13 +468,18 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
       {/* The rail. Fixed, the full height of the viewport, its own surface a
           step off the page, and a rule down its right edge. It used to be a
           494px list on transparent paper in a 1607px document. */}
-      <div
+      {/* An <aside>, so the whole rail is one landmark. As a div, everything
+          in it that is not inside the nav — the site switcher, the account
+          menu, the Billing and theme strip — sat outside every landmark, and
+          axe reported `region` on all of it on every route. */}
+      <aside
+        aria-label="Account and site"
         data-rail="1"
         className="fixed left-0 top-0 z-20 hidden h-screen flex-col border-r border-rule bg-card md:flex"
         style={{ width: RAIL }}
       >
         <RailBands me={me} />
-      </div>
+      </aside>
 
       {/* On a phone the same three bands slide over the page behind a scrim.
           Radix's Dialog (shadcn's Sheet) carries the scrim, the focus trap and
@@ -492,7 +497,10 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
           {/* The phone's top bar: the sheet's handle, and the identity the
               rail carries everywhere else. Sticky, so the page header below
               lands under it rather than behind it. */}
-          <div
+          {/* A <header>, not a div: on a phone this bar is the only thing
+              above the page and its contents would otherwise sit outside
+              every landmark, which axe reports as `region`. */}
+          <header
             className="sticky top-0 z-[4] -mx-4 flex min-w-0 items-center gap-2.5 border-b border-rule bg-background px-2 md:hidden"
             style={{ height: BAR }}
           >
@@ -506,13 +514,16 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
             </button>
             {me.site && <SiteMark domain={me.site.domain} size={20} />}
             <span className="min-w-0 truncate font-medium">{me.site?.domain ?? 'Who AI Knows'}</span>
-          </div>
-          <div className="min-w-0">
+          </header>
+          {/* The page itself. It was a plain div, so no /app route had a main
+              landmark at all: axe read every route as `landmark-one-main` plus
+              one `region` per block of content. */}
+          <main className="min-w-0">
             <PlanBanner me={me} />
             {planMeta(me.user).blocked && !openWithoutAPlan.includes(path)
               ? <BillingWall me={me} />
               : children ?? <Outlet />}
-          </div>
+          </main>
         </div>
       </div>
     </AppCtx.Provider>

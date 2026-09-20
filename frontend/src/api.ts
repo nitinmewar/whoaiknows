@@ -227,7 +227,10 @@ export const createRating = (domain: string, email: string) =>
 
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.
-  site: { id: number; domain: string; slug: string; country: string; language: string } | null
+  // onboarded_at is when the customer approved their questions (spec/21 §5):
+  // null means the four steps are still ahead of them, and it is what sends a
+  // paid account to onboarding instead of to the dashboard.
+  site: { id: number; domain: string; slug: string; country: string; language: string; onboarded_at: string | null } | null
   // A free rating for this address no account has claimed: finished, or still
   // running so the app can show it live.
   claimable: { slug: string; domain: string; status: 'pending' | 'done' } | null
@@ -264,8 +267,10 @@ export const getCompetitors = () => call<{ competitors: string[] }>('/api/site/c
 
 // Every run the site has had, newest first. The free rating it was claimed
 // from is one of them and carries its public slug.
-// free: the public rating. weekly: the Monday scheduler. manual: started from the dashboard.
-export type RunKind = 'free' | 'weekly' | 'manual'
+// free: the public rating. first: the run onboarding starts, or the one the
+// plan turning active starts on an already-onboarded site. weekly: the Monday
+// scheduler. manual: started from the dashboard.
+export type RunKind = 'free' | 'first' | 'weekly' | 'manual'
 
 export type Run = {
   id: number
@@ -276,8 +281,16 @@ export type Run = {
   finished_at: string | null
   score: number | null
   error?: string
+  // What a pending run has learned so far, the same feed a free rating has.
+  // Absent once the run finishes: then the report is what there is to show.
+  progress?: Progress
 }
 export const getRuns = () => call<{ runs: Run[] }>('/api/site/runs')
+// One run, polled by the page "Run it now" lands on while it is running.
+export const getRun = (id: number) => call<{ run: Run; domain: string }>(`/api/site/runs/${id}`)
+// Step 4 of onboarding: the questions are approved and the first run starts
+// on them. A second call starts nothing and hands back the run already going.
+export const finishOnboarding = () => post<{ onboarded: boolean; run: Run | null }>('/api/site/onboarding/done')
 export const startRun = () => post<{ run: Run }>('/api/site/runs')
 
 // Share of voice per brand per run, oldest first, as percentages so runs with
