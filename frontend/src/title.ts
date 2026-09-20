@@ -1,0 +1,76 @@
+import { useEffect } from 'react'
+import { useLocation } from 'react-router-dom'
+
+// The tab said "Who AI Knows — AI Search Visibility & GEO Tool" on every screen
+// of the signed-in app, because index.html's title was the only one most routes
+// ever had. Three pages set their own and none of them put it back, so reading
+// a rating and then opening the dashboard left the tab claiming to be a rating.
+//
+// A title is per screen, so it is owned here and applied on every navigation:
+// one map, restored on the way out, and no page has to remember.
+const BRAND = 'Who AI Knows'
+
+// Static titles by path under /app. A page whose title carries a name it has to
+// load (a draft, a run's report) calls usePageTitle itself once it has it.
+const APP: Record<string, string> = {
+  '': 'Overview',
+  queries: 'Queries',
+  competitors: 'Competitors',
+  sources: 'Sources',
+  perception: 'Perception',
+  fixes: 'Fixes',
+  drafts: 'Drafts',
+  runs: 'Runs',
+  profile: 'Profile',
+  settings: 'Settings',
+  billing: 'Billing',
+  admin: 'Admin',
+}
+
+const PUBLIC: Record<string, string> = {
+  '/login': 'Log in',
+  '/signup': 'Start a plan',
+  '/auth/magic': 'Signing you in',
+}
+
+// The landing is the brand itself: it keeps index.html's full title, which is
+// the one the search engines and the link unfurls have.
+export const LANDING_TITLE = document.title
+
+export function titleFor(pathname: string): string {
+  if (pathname === '/') return LANDING_TITLE
+  if (PUBLIC[pathname]) return `${PUBLIC[pathname]} · ${BRAND}`
+  if (pathname === '/app' || pathname.startsWith('/app/')) {
+    const rest = pathname.replace(/^\/app\/?/, '')
+    // Deepest-first, so /app/runs/12/report is the report and not Runs. A page
+    // that loads a name refines this with usePageTitle; until then the section
+    // is a truer answer than the brand alone.
+    for (const key of Object.keys(APP).sort((a, b) => b.length - a.length)) {
+      if (rest === key || (key && rest.startsWith(key + '/'))) return `${APP[key]} · ${BRAND}`
+    }
+    return BRAND
+  }
+  // A public rating page names itself once it has loaded; before that, say what
+  // kind of page is coming rather than the marketing line.
+  if (pathname.startsWith('/r/')) return `Rating · ${BRAND}`
+  return LANDING_TITLE
+}
+
+// Applied once, at the router, so every route is covered including the ones
+// nobody thought about — and the next route added inherits it for free.
+export function useRouteTitle() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    document.title = titleFor(pathname)
+  }, [pathname])
+}
+
+// For a page whose title carries something it had to fetch. It runs after the
+// route effect above, and the route effect re-fires on navigation, so the
+// specific title never outlives its screen — which is the bug the three
+// hand-rolled ones had.
+export function usePageTitle(title: string | null) {
+  useEffect(() => {
+    if (title) document.title = `${title} · ${BRAND}`
+  }, [title])
+}
