@@ -97,6 +97,23 @@ const account: Me = {
   },
 }
 
+// `?plan=none|canceled|past_due` swaps the plan state, so every surface the
+// entitlement table drives — the banner, the billing page, the four full
+// report CTAs — can be seen in each state without touching an account.
+function fixtureAccount(): Me {
+  const plan = new URLSearchParams(location.search).get('plan') as Me['user']['plan_status'] | null
+  if (!plan) return account
+  return {
+    ...account,
+    user: {
+      ...account.user,
+      plan_status: plan,
+      period_end: plan === 'none' ? null : '2026-09-12T00:00:00Z',
+      cancel_at_period_end: new URLSearchParams(location.search).has('ending'),
+    },
+  }
+}
+
 // The fixture's answer to one API call, or null to let the real fetch have it.
 //
 // Exported rather than self-installing: the stub has to be in place BEFORE
@@ -114,7 +131,7 @@ const account: Me = {
 // the "nothing here yet" path these callers already handle.
 export function fixtureAnswer(url: string): Response | null {
   const state = new URLSearchParams(location.search).get('state')
-  if (url.includes('/api/me')) return Response.json(account)
+  if (url.includes('/api/me')) return Response.json(fixtureAccount())
   if (url.includes('/api/site/trend')) return Response.json({ runs: trend })
   if (url.includes('/api/site/latest')) {
     return Response.json({

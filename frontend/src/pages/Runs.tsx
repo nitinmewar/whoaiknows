@@ -6,6 +6,7 @@ import { Card, MetricCell, PageHead, Scroller, Tag, tabular } from '../component
 import { NoSite } from './Lists'
 import { ApiError, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
+import { planMeta } from '../plan'
 
 // A run that worked is not news: `done` is the expected state and takes the
 // neutral tag, so the one red row on the page is the one worth opening.
@@ -21,7 +22,7 @@ export default function RunsPage() {
   const [runs, setRuns] = useState<Run[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const paid = me.user.plan_status === 'active' || me.user.plan_status === 'past_due'
+  const paid = planMeta(me.user).entitled
 
   async function runNow() {
     setBusy(true)

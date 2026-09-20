@@ -14,6 +14,7 @@ import {
   type Fix, type Fixes, type PageNote, type Rating,
 } from '../api'
 import { useTokens } from '../theme'
+import { fullReportLink } from '../plan'
 
 
 // Every detail page renders the site's rating, so the states before there is
@@ -43,9 +44,11 @@ export { PageHead }
 
 export function SourcesPage() {
   const t = useTokens()
+  const { me } = useApp()
   return (
     <RatingGate>
       {(r, full) => {
+        const report = fullReportLink(me.user, `${full}#sources`)
         const sources = r.Sources ?? []
         const own = sources.filter((s) => s.Own).reduce((a, s) => a + s.Count, 0)
         const total = sources.reduce((a, s) => a + s.Count, 0)
@@ -66,7 +69,7 @@ export function SourcesPage() {
               lead={`Every page the engines cited when answering your prompts, most cited first. ${total ? `${own} of ${total} citations point at you.` : ''} ${
                 pages.length ? `This run read ${read} of the ${pages.length} pages cited most, and says why each one wins.` : 'The move column is how to get onto each one.'
               }`}
-              action={<MuiButton component={RouterLink} to={`${full}#sources`} variant="outlined" size="small">Full report</MuiButton>}
+              action={<MuiButton component={RouterLink} to={report.to} variant="outlined" size="small">{report.label}</MuiButton>}
             />
             {r.Pages == null && sources.length > 0 && (
               <Alert severity="info">

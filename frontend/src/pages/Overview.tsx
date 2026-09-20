@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button as MuiButton, Skeleton, Stack, TextField, Typography } from '@mui/material'
-import { CalendarIcon, ChevronDownIcon, CircleHelpIcon, ExternalLinkIcon } from 'lucide-react'
+import { CalendarIcon, ChevronDownIcon, CircleHelpIcon, ExternalLinkIcon, LockIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -17,6 +17,7 @@ import {
   type Diagnosis, type FixDone, type Fixes, type FixState, type Rating, type RatingRow, type TrendPoint,
 } from '../api'
 import { rankColor, useTokens } from '../theme'
+import { fullReportLink } from '../plan'
 import { citedQueries, losses, wins, type Loss } from '../overview'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
@@ -405,6 +406,10 @@ function DoneRow({ done, title }: { done: FixDone; title: string }) {
 // §8 asks for the block checks against a fixture rating, and a real run costs
 // money at six engines.
 export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly: boolean; ranAt?: string }) {
+  const { me } = useApp()
+  // Offered where it can be read, sold where it cannot. An account with no
+  // plan used to get this same button and a silent bounce off the report.
+  const report = fullReportLink(me.user, full)
   const t = useTokens()
   const [metric, setMetric] = useState<'score' | 'visibility'>('score')
   const [srcView, setSrcView] = useState<'sites' | 'types'>('sites')
@@ -483,7 +488,10 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
             </FilterChip>
             <IconButtonSquare label="How the score works" href="/#how"><CircleHelpIcon /></IconButtonSquare>
             <Button asChild variant="outline" size="sm">
-              <RouterLink to={full}><ExternalLinkIcon />Full report</RouterLink>
+              <RouterLink to={report.to}>
+                {report.label === 'Full report' ? <ExternalLinkIcon /> : <LockIcon />}
+                {report.label}
+              </RouterLink>
             </Button>
           </>
         }

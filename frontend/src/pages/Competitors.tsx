@@ -12,6 +12,7 @@ import {
   type Rating, type Rival, type SharePoint,
 } from '../api'
 import { useTokens } from '../theme'
+import { fullReportLink } from '../plan'
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 
@@ -398,6 +399,7 @@ export default function CompetitorsPage() {
     <Stack sx={{ gap: 2.5 }}>
       <RatingGate>
         {(r, full) => {
+          const report = fullReportLink(me.user, `${full}#competitors`)
           const rivals = r.Rivals ?? []
           const withCopy = rivals.filter((v) => v.Credited || v.Edge || v.Move)
           const ahead = rivals.filter((v) => v.Mentions > r.Overall.Mentioned)
@@ -415,7 +417,7 @@ export default function CompetitorsPage() {
               <PageHead
                 title="Competitors"
                 lead="Who the engines name instead of you, how far ahead they are, and what they are credited with that you are not."
-                action={<Button component={RouterLink} to={`${full}#competitors`} variant="outlined" size="small">Full report</Button>}
+                action={<Button component={RouterLink} to={report.to} variant="outlined" size="small">{report.label}</Button>}
               />
               {rivals.length > 0 && (
                 <Box component="section" sx={{

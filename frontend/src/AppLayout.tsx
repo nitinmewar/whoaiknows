@@ -17,6 +17,7 @@ import {
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { ApiError, fullHref, getLatest, logout, me as fetchMe, type Latest, type Me } from './api'
+import { planMeta } from './plan'
 import { SiteMark } from './components/ui'
 import { useThemeMode } from './theme'
 
@@ -91,32 +92,21 @@ const groups: { label: string; items: { label: string; to: string; icon: ReactNo
   },
 ]
 
+// The banner is one of four surfaces that speak for a plan state; it reads
+// the table rather than keeping its own opinion. It used to hand-roll copy
+// for `canceled` and `past_due`, and that copy had already drifted away from
+// what the server does.
 function PlanBanner({ me }: { me: Me }) {
-  const { plan_status, period_end, cancel_at_period_end } = me.user
-  const on = period_end ? new Date(period_end).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''
-  if (plan_status === 'canceled') {
-    return (
-      <Alert className="mb-4">
-        <AlertDescription>
-          Your plan has ended{on && ` on ${on}`}. Your reports stay available; weekly tracking is paused until you subscribe again.
-        </AlertDescription>
-      </Alert>
-    )
-  }
-  if (plan_status === 'past_due') {
-    return (
-      <Alert className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <AlertDescription>
-          Your last payment did not go through. Update your card to keep weekly tracking running.
-        </AlertDescription>
-        <Button asChild size="sm"><RouterLink to="/app/billing">Update card</RouterLink></Button>
-      </Alert>
-    )
-  }
-  if (cancel_at_period_end && on) {
-    return <Alert className="mb-4"><AlertDescription>Your plan ends on {on}. Tracking continues until then.</AlertDescription></Alert>
-  }
-  return null
+  const { banner } = planMeta(me.user)
+  if (!banner) return null
+  return (
+    <Alert className={banner.cta ? 'mb-4 flex flex-wrap items-center justify-between gap-3' : 'mb-4'}>
+      <AlertDescription>{banner.text}</AlertDescription>
+      {banner.cta && (
+        <Button asChild size="sm"><RouterLink to={banner.cta.to}>{banner.cta.label}</RouterLink></Button>
+      )}
+    </Alert>
+  )
 }
 
 // `logout` had existed in api.ts since the endpoint was written and was called
