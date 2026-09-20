@@ -193,3 +193,59 @@ func TestFinishStoresPerEngineStats(t *testing.T) {
 		t.Fatalf("free rating engines: %s", raw)
 	}
 }
+
+// A tracked run reports what it has learned while it is running, exactly as a
+// free rating has since spec/07: same shape, same clearing rule. Without the
+// column and SetRunProgress, a customer who had just paid for a run watched a
+// blank page for ten minutes while an anonymous stranger watching a free
+// rating saw every page and every answer land (spec/26 §3 step 4).
+func TestARunReportsItsProgressAndForgetsItWhenItFinishes(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, err := d.CreateUser(ctx, "live@b.co", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := d.CreateSite(ctx, u.ID, "acme.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := d.CreateRun(ctx, site.ID, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := d.Run(ctx, id); err != nil || r.Kind != "first" || len(r.Progress) != 0 {
+		t.Fatalf("a run starts with no progress: %+v %v", r, err)
+	}
+
+	snap := []byte(`{"stage":"engines","attempt":1,"pages":11}`)
+	if err := d.SetRunProgress(ctx, id, snap); err != nil {
+		t.Fatal(err)
+	}
+	// Through every reader: the single run the live page polls and the list
+	// the Runs page draws, or the feed exists on one screen only.
+	r, err := d.Run(ctx, id)
+	if err != nil || !strings.Contains(string(r.Progress), `"engines"`) {
+		t.Fatalf("Run drops the progress: %+v %v", r, err)
+	}
+	list, err := d.Runs(ctx, site.ID)
+	if err != nil || len(list) != 1 || !strings.Contains(string(list[0].Progress), `"engines"`) {
+		t.Fatalf("Runs drops the progress: %+v %v", list, err)
+	}
+
+	// Finishing clears it: a finished run's progress is its report.
+	if err := d.FinishRun(ctx, id, []byte(`{"Overall":{"Score":70}}`), 1.25, ""); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := d.Run(ctx, id); err != nil || len(r.Progress) != 0 {
+		t.Fatalf("a finished run keeps no progress: %+v %v", r, err)
+	}
+	// And a snapshot arriving late from a worker that has not noticed cannot
+	// resurrect it: the write is for pending runs only.
+	if err := d.SetRunProgress(ctx, id, snap); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := d.Run(ctx, id); len(r.Progress) != 0 {
+		t.Fatalf("a finished run must stay finished: %+v", r)
+	}
+}

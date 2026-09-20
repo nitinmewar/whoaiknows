@@ -76,8 +76,13 @@ three, and starts its first rating from the public page. The public shell
 shows "Dashboard" when a session exists, and the landing form prefills the
 email.
 
-Not in this spec: progress for weekly runs (`runs` has no column; the
-callback is there when it is wanted).
+Not in this spec, and built since: progress for tracked runs. `runs`
+gained the same `progress jsonb` column in migration 015 and `runTracked`
+passes the same `OnProgress`, so a weekly, manual or `first` run is
+watched on the same page with the same rail — amended 2026-09-20, because
+onboarding (spec/26 §3) ends on it and because a live feed for the
+anonymous visitor and silence for the paying customer was the wrong way
+round.
 
 ## Tests, written first
 - `engine`: the per-answer callback fires once for every answer, skipped ones

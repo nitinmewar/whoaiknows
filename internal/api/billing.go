@@ -146,6 +146,15 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			eventAt = &at
 		}
 		applied, err = s.DB.ApplySubscription(ctx, eventID, ev.Type, userID, sub.CustomerID, sub.ID, status, periodEnd, sub.CancelAtPeriodEnd, eventAt)
+		if err == nil && applied && status == "active" {
+			// The plan just turned on. Spec/20 §2: the first run starts here
+			// rather than on Monday — a customer who has just paid and is
+			// told to come back in six days is the conversion killer spec/19
+			// §3.2 names. Only for a site that has approved its questions;
+			// see firstRunOnActive. `applied` is the guard against a
+			// redelivery starting a second run.
+			s.firstRunOnActive(ctx, userID)
+		}
 	default:
 		_, err = s.DB.RecordBillingEvent(ctx, eventID, ev.Type)
 	}

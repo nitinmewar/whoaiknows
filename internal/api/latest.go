@@ -58,6 +58,11 @@ func (s *Server) getLatest(w http.ResponseWriter, r *http.Request, u db.User) {
 		return
 	}
 	if run, err := s.DB.LatestRun(ctx, site.ID); err == nil {
+		// Half of activation (spec/19 §7.1, spec/21 §5): onboarding finished
+		// and the first report opened. Recorded, never inferred.
+		if err := s.DB.ViewedRun(ctx, site.ID, run.ID); err != nil {
+			log.Printf("viewed run %d: %v", run.ID, err)
+		}
 		rt, ok := strip(run.Result)
 		if !ok {
 			log.Printf("latest run %d: corrupt result", run.ID)
@@ -129,6 +134,9 @@ func (s *Server) getRunReport(w http.ResponseWriter, r *http.Request, u db.User)
 	if run.Status != "done" || len(run.Result) == 0 {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "that run has no report"})
 		return
+	}
+	if err := s.DB.ViewedRun(ctx, site.ID, run.ID); err != nil {
+		log.Printf("viewed run %d: %v", run.ID, err)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{

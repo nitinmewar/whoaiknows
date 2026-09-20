@@ -9,11 +9,15 @@ import (
 )
 
 type Run struct {
-	ID         int64
-	SiteID     int64
-	Kind       string // weekly (the Monday scheduler) | manual (the dashboard)
+	ID     int64
+	SiteID int64
+	// weekly (the Monday scheduler) | manual (the dashboard) |
+	// first (onboarding approved the list, or the plan turned active on a
+	// site that had already approved it: spec/21 §5, spec/20 §2)
+	Kind       string
 	Status     string // pending|done|failed
 	Result     []byte // the stored rating.Rating, nil until done
+	Progress   []byte // what a pending run has learned so far; NULL once it finishes
 	CostUSD    float64
 	Error      string
 	CreatedAt  time.Time
@@ -85,11 +89,11 @@ func (d *DB) SpendToday(ctx context.Context) (float64, error) {
 
 // runCols is the one column list every run reader uses, so a new column
 // reaches all of them or none.
-const runCols = `id, site_id, kind, status, result, cost_usd::float8, COALESCE(error, ''), created_at, finished_at`
+const runCols = `id, site_id, kind, status, result, progress, cost_usd::float8, COALESCE(error, ''), created_at, finished_at`
 
 func scanRun(row pgx.Row) (Run, error) {
 	var r Run
-	err := row.Scan(&r.ID, &r.SiteID, &r.Kind, &r.Status, &r.Result, &r.CostUSD, &r.Error, &r.CreatedAt, &r.FinishedAt)
+	err := row.Scan(&r.ID, &r.SiteID, &r.Kind, &r.Status, &r.Result, &r.Progress, &r.CostUSD, &r.Error, &r.CreatedAt, &r.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -108,11 +112,21 @@ func (d *DB) FinishRun(ctx context.Context, id int64, result []byte, cost float6
 		status = "failed"
 	}
 	// engines is derived in SQL from the result, the same expression the
-	// migration used to backfill history.
+	// migration used to backfill history. The live snapshot is cleared here
+	// exactly as FinishRating clears a free rating's: a finished run's
+	// progress is its report.
 	_, err := d.Exec(ctx,
-		`UPDATE runs SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), finished_at = now(),
+		`UPDATE runs SET status = $2, result = $3, cost_usd = $4, error = NULLIF($5, ''), progress = NULL, finished_at = now(),
 		 engines = engine_stats($3::jsonb, $4) WHERE id = $1`,
 		id, status, result, cost, errText)
+	return err
+}
+
+// SetRunProgress replaces the live snapshot of a pending run, the twin of
+// SetProgress for a free rating. The worker calls it on every stage and
+// every answer and treats a failure as a log line, never as a failed run.
+func (d *DB) SetRunProgress(ctx context.Context, id int64, progress []byte) error {
+	_, err := d.Exec(ctx, "UPDATE runs SET progress = $2 WHERE id = $1 AND status = 'pending'", id, progress)
 	return err
 }
 
