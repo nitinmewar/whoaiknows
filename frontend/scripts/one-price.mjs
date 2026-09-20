@@ -17,7 +17,13 @@ import { join } from 'node:path'
 const root = process.argv[2] ?? 'src'
 const SOURCE = 'plan.ts' // the one file allowed to name a price
 const EXEMPT = new Set([
-  'pages/Landing.tsx', 'pages/landing.css', 'components/PublicChrome.tsx', 'fonts.css',
+  // The landing came off this list on 2026-09-20. Its pricing section now
+  // reads name, price, caps, perDomain and yearPrice from PLANS like every
+  // other surface, so the seam this check was written to make visible — the
+  // page selling a $79 Starter while the table sold Indie at $29 — is closed
+  // and stays closed: a price that moves in plan.ts moves on the landing, and
+  // one typed back into the page fails the build.
+  'pages/landing.css', 'components/PublicChrome.tsx', 'fonts.css',
   // Dev-only sample data: a made-up bike shop's own prices inside a fake page
   // body, which is a customer's content and not ours.
   'pages/Fixture.tsx',
