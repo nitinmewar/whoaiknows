@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type R
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { ApiError, createRating } from '../api'
 import { op } from '../analytics'
+import { PLANS } from '../plan'
 import { useSession } from '../session'
 import { SiteFooter, SiteHeader } from '../components/PublicChrome'
 import '@fontsource/ibm-plex-mono/latin-400.css'
@@ -62,6 +63,21 @@ const ENGINES: { id: string; who: ReactNode }[] = [
 ]
 // the ten-segment index, at the source's own coordinates
 const SEGS = [0, 100.9, 201.8, 302.7, 403.6, 504.4, 605.3, 706.2, 807.1, 908]
+
+// The two paid plans are billing.Plans, mirrored in plan.ts under a Go test
+// that reads that file (TestThePlanTableMatchesTheApp). The cards take their
+// name, price, caps and both conditions — per domain, the annual price — from
+// there instead of repeating them. This page is the loudest place the product
+// says a price and it was the last surface still saying them by hand: it sold
+// a $79 "Starter" that spec/19 §4.1 deleted on 2026-09-14, linking to a
+// checkout that charged $129. Only the sentences below are the page's.
+const [INDIE, COMPANY] = PLANS
+// "$29 a month" splits into the figure the button and the card show, and the
+// period beside it. PerDomain is the rest of the price, not a footnote — the
+// Billing page renders it in the same words.
+const amount = (price: string) => price.slice(0, price.indexOf(' '))
+const period = (p: { price: string; perDomain: boolean }) =>
+  p.price.slice(p.price.indexOf(' ') + 1) + (p.perDomain ? ', per website' : '')
 
 const SITE = /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#].*)?$/i
 const MAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -680,7 +696,7 @@ export default function Landing() {
       <section id="pricing" className="sec box" aria-labelledby="pricing-h">
         <div className="frame">
           <p className="label">Pricing</p>
-          <h2 id="pricing-h"><span>Your first rating is free.</span> <span className="meaning">Plans start at $79 a month.</span></h2>
+          <h2 id="pricing-h"><span>Your first rating is free.</span> <span className="meaning">Plans start at {INDIE.price}.</span></h2>
         </div>
         <div className="prices">
           <div className="price">
@@ -694,27 +710,31 @@ export default function Landing() {
             </ul>
             <a className="btn btn-line" href="#closing" data-primary="">Rate my site</a>
           </div>
-          <div className="price is-pick">
-            <h3 className="price-lbl"><span className="lbl">Starter</span><span className="lbl pick">Recommended</span></h3>
-            <p className="amount">$79 <span className="amount-per">a month</span></p>
-            <p className="price-sum">For 25 buyer questions and 3 rivals, against the full plan’s 50 and 5.</p>
-            <ul className="includes">
-              <li><span className="inc-k">Buyer questions</span><span className="inc-v">Up to 25</span></li>
-              <li><span className="inc-k">Rivals</span><span className="inc-v">Up to 3, you choose</span></li>
-              <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
-            </ul>
-            <RouterLink className="btn btn-ink" to="/signup?plan=starter">Start at $79</RouterLink>
-          </div>
           <div className="price">
-            <h3 className="price-lbl"><span className="lbl">Full plan</span></h3>
-            <p className="amount">$129 <span className="amount-per">a month</span></p>
-            <p className="price-sum">Asked again every Monday, with every fix written for you.</p>
+            <h3 className="price-lbl"><span className="lbl">{INDIE.name}</span></h3>
+            <p className="amount">{amount(INDIE.price)} <span className="amount-per">{period(INDIE)}</span></p>
+            <p className="price-sum">For one product. Asked again every Monday, with the fixes written for you.</p>
             <ul className="includes">
-              <li><span className="inc-k">Buyer questions</span><span className="inc-v">Up to 50</span></li>
-              <li><span className="inc-k">Rivals</span><span className="inc-v">Up to 5, you choose</span></li>
+              <li><span className="inc-k">Buyer questions</span><span className="inc-v">{INDIE.queries}</span></li>
+              <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {INDIE.rivals}, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
             </ul>
-            <RouterLink className="btn btn-line" to="/signup?plan=full">Start at $129</RouterLink>
+            <RouterLink className="btn btn-line" to={`/signup?plan=${INDIE.key}`}>Start at {amount(INDIE.price)}</RouterLink>
+          </div>
+          <div className="price is-pick">
+            <h3 className="price-lbl"><span className="lbl">{COMPANY.name}</span></h3>
+            <p className="amount">{amount(COMPANY.price)} <span className="amount-per">{period(COMPANY)}</span></p>
+            {/* The annual price is named, not buttoned, exactly as the Billing
+                page names it: Polar sells a year as a product of its own and
+                that product does not exist yet, so a second button here would
+                be a 503 with a price on it. */}
+            <p className="price-sum">For a company, and the rivals taking its answers.{COMPANY.yearPrice ? ` Or ${COMPANY.yearPrice}, by email.` : ''}</p>
+            <ul className="includes">
+              <li><span className="inc-k">Buyer questions</span><span className="inc-v">Up to {COMPANY.queries}</span></li>
+              <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {COMPANY.rivals}, you choose</span></li>
+              <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
+            </ul>
+            <RouterLink className="btn btn-ink" to={`/signup?plan=${COMPANY.key}`}>Start at {amount(COMPANY.price)}</RouterLink>
           </div>
         </div>
       </section>
@@ -731,7 +751,7 @@ export default function Landing() {
           <div className="faq-q"><dt>Are the points guaranteed?</dt><dd>No, they are a forecast from your answers and site. Assistants word their answers a little differently each time they are asked, so two ratings of one site on the same day can differ by about 4&nbsp;points.</dd></div>
           <div className="faq-q"><dt>What is the difference between recommended, named and cited?</dt><dd>Recommended means an assistant names you before anyone else. Named means it writes your business into its answer. Cited means it links your site as a source. The score counts named or cited.</dd></div>
           <div className="faq-q"><dt>What does “described like your site” mean?</dt><dd>Whether what an assistant says about you matches your own site. A description that gets everything right counts in full, one with a wrong fact counts half, and a wrong one counts nothing. You see the claim beside your site’s own line.</dd></div>
-          <div className="faq-q"><dt>What does $129 buy, and what does it not?</dt><dd>One website, up to 50 buyer questions and 5 rivals, asked on all six assistants every Monday, with the pages assistants cite read for you and every answer exported as a spreadsheet. It does not cover a second website, extra seats, or runs every day.</dd></div>
+          <div className="faq-q"><dt>What does {amount(COMPANY.price)} buy, and what does it not?</dt><dd>One website, up to {COMPANY.queries} buyer questions and {COMPANY.rivals} rivals, asked on all six assistants every Monday, with the pages assistants cite read for you and every answer exported as a spreadsheet. It does not cover a second website, extra seats, or runs every day.</dd></div>
           <div className="faq-q"><dt>Can I cancel a plan?</dt><dd>Yes, on your billing page, which our payment provider runs. It also shows when your paid period ends.</dd></div>
         </dl>
       </section>
