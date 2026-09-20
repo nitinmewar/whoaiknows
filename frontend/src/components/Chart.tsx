@@ -242,7 +242,11 @@ export function Legend({ lines, focus, onFocus }: {
               onClick={onFocus && !l.own ? () => onFocus(on ? null : l.name) : undefined}
               sx={{
                 display: 'inline-flex', alignItems: 'center', gap: 0.75, height: 26, px: 1, borderRadius: '4px',
-                border: 1, borderColor: on ? 'divider' : 'transparent',
+                // Picked is the fill, not a rule that appears out of nothing:
+                // this used to grow a 1px divider the unpicked legend rows did
+                // not have. The transparent border stays as geometry so
+                // picking a series does not reflow the legend.
+                border: 1, borderColor: 'transparent',
                 bgcolor: on ? t.sunken : 'transparent',
                 color: on || l.own ? 'text.primary' : 'text.secondary',
                 font: 'inherit', fontSize: 12, cursor: onFocus && !l.own ? 'pointer' : 'default',

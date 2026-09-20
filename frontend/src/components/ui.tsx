@@ -402,10 +402,16 @@ export function MetricTabs<T extends string>({ value, onChange, options, size = 
             aria-label={o.title ?? o.label}
             aria-pressed={on}
             onClick={() => onChange(o.value)}
-            className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[4px] border text-[13px] font-medium transition-colors duration-200 ${
+            // Selection is the fill, the way the rail marks its current link.
+            // It used to also grow a 1px rule the unselected segments did not
+            // have, so a border appeared out of nothing on click — which is
+            // exactly what the author asked about. The transparent border
+            // stays as geometry so selecting does not reflow the row by 2px;
+            // it must never be given a colour.
+            className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-transparent text-[13px] font-medium transition-colors duration-200 ${
               size === 'sm' ? 'h-6' : 'h-7'
             } ${o.label ? 'px-3' : 'px-2'} ${
-              on ? 'border-rule bg-card text-ink' : 'border-transparent text-muted-foreground hover:text-ink'
+              on ? 'bg-card text-ink' : 'text-muted-foreground hover:text-ink'
             }`}
           >
             {o.icon}
