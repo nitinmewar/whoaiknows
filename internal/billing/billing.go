@@ -21,30 +21,68 @@ import (
 )
 
 type Client struct {
-	BaseURL   string
-	HTTP      *http.Client
-	token     string
-	secret    string // webhook signing secret, whsec_...
-	productID string
+	BaseURL  string
+	HTTP     *http.Client
+	token    string
+	secret   string            // webhook signing secret, whsec_...
+	products map[string]string // plan key -> Polar product id
 }
 
-// New builds a client. baseURL is Polar's API, or the sandbox's.
+// New builds a client. baseURL is Polar's API, or the sandbox's. productID
+// is the Default plan's product, which is the one env var that already
+// exists; SetProduct adds the others.
 func New(token, webhookSecret, productID, baseURL string) *Client {
 	if baseURL == "" {
 		baseURL = "https://api.polar.sh"
 	}
-	return &Client{
+	c := &Client{
 		BaseURL: strings.TrimSuffix(baseURL, "/"), HTTP: &http.Client{Timeout: 15 * time.Second},
-		token: token, secret: webhookSecret, productID: productID,
+		token: token, secret: webhookSecret, products: map[string]string{},
 	}
+	c.SetProduct(Default, productID)
+	return c
+}
+
+// SetProduct names the Polar product a plan is sold as. An empty id leaves
+// the plan unsold, which is what an unset env var means: the tier cannot be
+// checked out, rather than quietly charging at another tier's product.
+func (c *Client) SetProduct(plan, productID string) {
+	if productID == "" {
+		delete(c.products, plan)
+		return
+	}
+	c.products[plan] = productID
+}
+
+// Sold reports whether this plan has a product behind it.
+func (c *Client) Sold(plan string) bool { return c.products[plan] != "" }
+
+// PlanFor maps a Polar product id back to a plan key, for the webhook: which
+// of the two the customer actually bought. An id that is not one of ours is
+// refused rather than defaulted (spec/21 §8) — see the caller, which keeps
+// the plan the account had and logs the id.
+//
+// The annual product resolves to its plan, not to a plan of its own: paying
+// for Company a year at a time is still Company, and the limits are the
+// plan's. It is mapped here even though nothing sells it yet, because the
+// failure without it is the expensive one — an annual customer's product id
+// unrecognised, so their plan never moves off the default.
+func (c *Client) PlanFor(productID string) (string, bool) {
+	for plan, id := range c.products {
+		if id == productID && productID != "" {
+			return strings.TrimSuffix(plan, yearly), true
+		}
+	}
+	return "", false
 }
 
 // Configured reports whether checkout can be offered at all.
-func (c *Client) Configured() bool { return c.token != "" && c.productID != "" }
+func (c *Client) Configured() bool { return c.token != "" && len(c.products) > 0 }
 
 type CheckoutParams struct {
 	UserID     int64
 	Email      string
+	Plan       string // the tier the customer picked; see CheckoutURL
 	SuccessURL string
 	ReturnURL  string
 }
@@ -52,8 +90,17 @@ type CheckoutParams struct {
 // CheckoutURL creates a checkout session. Our user id rides on the customer
 // as external_customer_id, so every later event names the account directly.
 func (c *Client) CheckoutURL(ctx context.Context, p CheckoutParams) (string, error) {
+	// No plan, or a plan with no product configured, is an error and never a
+	// fallback to whichever product happens to be set. Falling back is
+	// exactly the bug this replaces: the customer who clicked "Start at $79"
+	// was sent to the $129 product because there was only ever one id here.
+	// A refusal is a support email; a wrong charge is a refund and a lie.
+	productID, ok := c.products[p.Plan]
+	if !ok {
+		return "", fmt.Errorf("no product configured for plan %q", p.Plan)
+	}
 	body := map[string]any{
-		"products":             []string{c.productID},
+		"products":             []string{productID},
 		"success_url":          p.SuccessURL,
 		"return_url":           p.ReturnURL,
 		"external_customer_id": strconv.FormatInt(p.UserID, 10),
@@ -218,6 +265,11 @@ type Subscription struct {
 	// is what orders two events about the same subscription. Zero when Polar
 	// sent none, which means this event cannot be ordered at all.
 	ModifiedAt time.Time
+	// ProductID is which of our Polar products was bought, and so which plan
+	// the customer is on. Polar sends it both at the top of the subscription
+	// and inside `product`; the flat field is preferred and the nested one is
+	// the fallback, because a payload carrying only one of them has been seen.
+	ProductID string
 }
 
 // Event is the part of a Polar event the webhook acts on. The event id is
@@ -245,7 +297,11 @@ func ParseEvent(body []byte) (Event, error) {
 			ModifiedAt        *time.Time `json:"modified_at"`
 			CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
 			CustomerID        string     `json:"customer_id"`
-			Customer          struct {
+			ProductID         string     `json:"product_id"`
+			Product           struct {
+				ID string `json:"id"`
+			} `json:"product"`
+			Customer struct {
 				ID         string `json:"id"`
 				ExternalID string `json:"external_id"`
 				Email      string `json:"email"`
@@ -255,7 +311,10 @@ func ParseEvent(body []byte) (Event, error) {
 			return Event{}, errors.New("polar: malformed subscription")
 		}
 		uid, _ := strconv.ParseInt(o.Customer.ExternalID, 10, 64)
-		sub := &Subscription{ID: o.ID, CustomerID: o.CustomerID, Status: o.Status, CancelAtPeriodEnd: o.CancelAtPeriodEnd, UserID: uid, Email: o.Customer.Email}
+		sub := &Subscription{ID: o.ID, CustomerID: o.CustomerID, Status: o.Status, CancelAtPeriodEnd: o.CancelAtPeriodEnd, UserID: uid, Email: o.Customer.Email, ProductID: o.ProductID}
+		if sub.ProductID == "" {
+			sub.ProductID = o.Product.ID
+		}
 		if sub.CustomerID == "" {
 			sub.CustomerID = o.Customer.ID
 		}

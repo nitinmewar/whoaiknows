@@ -331,8 +331,11 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, u db.User) {
 
 func userView(u db.User) map[string]any {
 	return map[string]any{
-		"email":                u.Email,
-		"plan_status":          u.PlanStatus,
+		"email":       u.Email,
+		"plan_status": u.PlanStatus,
+		// Which tier, as opposed to what state it is in. The app reads its
+		// limits and its price from this; billing.Plans is the table.
+		"plan":                 u.Plan,
 		"period_end":           u.PeriodEnd,
 		"cancel_at_period_end": u.CancelAtPeriodEnd,
 		"has_password":         u.PasswordHash != "",

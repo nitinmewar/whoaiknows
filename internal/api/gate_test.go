@@ -440,7 +440,7 @@ func TestNoPlanCanStillClaimAndLapsedCanStillPay(t *testing.T) {
 	}
 	// Reaching the dashboard is one thing; reaching the till is the thing the
 	// whole wall depends on.
-	if st, out := c.post("/api/billing/checkout", nil, true); st != 200 || out["url"] != "https://polar.example/checkout" {
+	if st, out := c.post("/api/billing/checkout", map[string]any{"plan": billing.Default}, true); st != 200 || out["url"] != "https://polar.example/checkout" {
 		t.Fatalf("a lapsed account must still reach checkout: %d %v", st, out)
 	}
 	if _, err := s.DB.Exec(ctx,

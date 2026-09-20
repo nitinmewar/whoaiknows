@@ -27,6 +27,11 @@ const APP: Record<string, string> = {
   fixes: 'Fixes',
   drafts: 'Drafts',
   runs: 'Runs',
+  // Was missing, so the four steps between paying and the first report were
+  // the one screen whose tab said the brand and nothing else. scripts/
+  // routes.mjs found it the moment an unknown path started meaning
+  // "not found" rather than falling through to the brand.
+  onboarding: 'Set up tracking',
   profile: 'Profile',
   settings: 'Settings',
   billing: 'Billing',
@@ -43,7 +48,31 @@ const PUBLIC: Record<string, string> = {
 // the one the search engines and the link unfurls have.
 export const LANDING_TITLE = document.title
 
+// Every path the router has a screen for. A path that matches none of them
+// is the not-found screen, and the tab says so: "Overview" over a page that
+// says the screen does not exist is the page's own small lie, and it is the
+// version of it a bookmark keeps.
+const APP_PATHS = new Set(Object.keys(APP).map((k) => (k ? `/app/${k}` : '/app')))
+const PUBLIC_PATHS = new Set(['/', ...Object.keys(PUBLIC)])
+
+// A path under a section that takes an id (/app/runs/12, /app/drafts/7) is a
+// real screen; anything else under /app is not. The public side has exactly
+// the paths above plus /r/{slug}, which names itself once it loads.
+const withID = ['/app/runs/', '/app/drafts/']
+
+export function knownPath(pathname: string): boolean {
+  if (PUBLIC_PATHS.has(pathname) || APP_PATHS.has(pathname)) return true
+  if (pathname.startsWith('/r/')) return true
+  // The dev fixture is deliberately absent. Naming its path here put the
+  // string in the production bundle and scripts/no-fixture.mjs failed the
+  // build for it, which is exactly its job — that guard exists because the
+  // fixture's own data shipped to customers once. The fixture sets its own
+  // title from its own module, which never reaches a production build.
+  return withID.some((at) => pathname.startsWith(at) && pathname.length > at.length)
+}
+
 export function titleFor(pathname: string): string {
+  if (!knownPath(pathname)) return inApp(pathname) ? 'Page not found' : `Page not found · ${BRAND}`
   if (pathname === '/') return LANDING_TITLE
   if (PUBLIC[pathname]) return `${PUBLIC[pathname]} · ${BRAND}`
   if (pathname === '/app' || pathname.startsWith('/app/')) {

@@ -13,12 +13,17 @@ import (
 var ErrDuplicate = errors.New("already exists")
 
 type User struct {
-	ID                int64
-	Email             string
-	PasswordHash      string // empty for magic-link users
-	CustomerID        string
-	SubID             string
-	PlanStatus        string // none|active|past_due|canceled
+	ID           int64
+	Email        string
+	PasswordHash string // empty for magic-link users
+	CustomerID   string
+	SubID        string
+	PlanStatus   string // none|active|past_due|canceled
+	// Plan is which tier was bought: a billing.Plans key. Never empty — the
+	// column is NOT NULL DEFAULT billing.Default — so it is safe to hand
+	// straight to billing.Limits. It says nothing about whether the plan is
+	// live; that is PlanStatus and Entitled.
+	Plan              string
 	PeriodEnd         *time.Time
 	CancelAtPeriodEnd bool
 	CreatedAt         time.Time
@@ -112,12 +117,12 @@ func (u User) withinPeriod(now time.Time, grace time.Duration) bool {
 
 // Always qualified: the session lookup joins two tables that share column names.
 const userCols = `u.id, u.email, coalesce(u.password_hash, ''), coalesce(u.billing_customer_id, ''),
-	coalesce(u.billing_sub_id, ''), u.plan_status, u.period_end, u.cancel_at_period_end, u.created_at`
+	coalesce(u.billing_sub_id, ''), u.plan_status, u.plan, u.period_end, u.cancel_at_period_end, u.created_at`
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
 	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.CustomerID, &u.SubID,
-		&u.PlanStatus, &u.PeriodEnd, &u.CancelAtPeriodEnd, &u.CreatedAt)
+		&u.PlanStatus, &u.Plan, &u.PeriodEnd, &u.CancelAtPeriodEnd, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return u, ErrNotFound
 	}
@@ -260,7 +265,12 @@ func recordEvent(ctx context.Context, tx pgx.Tx, id, typ string) (bool, error) {
 // A nil eventAt cannot be ordered against anything, so it applies: Polar
 // always sends modified_at, and refusing an event because a field was missing
 // would be the plan silently not moving.
-func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID int64, customerID, subID, planStatus string, periodEnd *time.Time, cancelAtPeriodEnd bool, eventAt *time.Time) (bool, error) {
+// plan is the tier the product id resolved to. An empty plan leaves the
+// column where it was, which is what an unrecognised product id means: the
+// webhook logs the id and applies everything else, because refusing a
+// subscription event outright leaves a customer who has paid with no plan at
+// all. Money already changed hands; the tier is the part we are unsure of.
+func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID int64, customerID, subID, planStatus, plan string, periodEnd *time.Time, cancelAtPeriodEnd bool, eventAt *time.Time) (bool, error) {
 	tx, err := d.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -277,10 +287,11 @@ func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID 
 		  billing_customer_id = coalesce(nullif($2, ''), billing_customer_id),
 		  billing_sub_id = coalesce(nullif($3, ''), billing_sub_id),
 		  plan_status = $4, period_end = $5, cancel_at_period_end = $6,
-		  plan_event_at = greatest(plan_event_at, $7)
+		  plan_event_at = greatest(plan_event_at, $7),
+		  plan = coalesce(nullif($8, ''), plan)
 		WHERE id = $1
 		  AND ($7::timestamptz IS NULL OR plan_event_at IS NULL OR plan_event_at <= $7)`,
-		userID, customerID, subID, planStatus, periodEnd, cancelAtPeriodEnd, eventAt)
+		userID, customerID, subID, planStatus, periodEnd, cancelAtPeriodEnd, eventAt, plan)
 	if err != nil {
 		return false, err
 	}

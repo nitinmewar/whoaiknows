@@ -3,7 +3,8 @@ import { Alert, Box, Button, Stack, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
 import { Card, PageHead, Tag } from '../components/ui'
 import { ApiError, billingCheckout, billingPortal, createAPIToken, historyCSVHref, revokeAPIToken } from '../api'
-import { planMeta } from '../plan'
+import { PLANS, planMeta, pickedPlan, startPlanLabel } from '../plan'
+import { busyAction } from '../components/busy'
 
 // Every payment page is Polar's. This page only says where the account
 // stands and sends the customer there; the webhook brings the answer back.
@@ -15,6 +16,10 @@ export default function BillingPage() {
   const plan = planMeta(u)
   const paid = plan.entitled
   const [busy, setBusy] = useState(false)
+  // Which plan's checkout is opening, so the spinner is on the button that
+  // was pressed. `busy` alone put "Opening" on both cards at once, which
+  // reads as the page having started two checkouts.
+  const [opening, setOpening] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
   async function go(fn: () => Promise<{ url: string }>) {
@@ -34,9 +39,12 @@ export default function BillingPage() {
     // column; everything under it keeps the settings measure. A rule that
     // stops two thirds of the way across reads as unfinished.
     <Stack sx={{ gap: 2.5, '& > *': { maxWidth: 820 }, '& > header': { maxWidth: 'none' } }}>
+      {/* The lead no longer types the numbers out. It said "fifty tracked
+          queries, five competitors … $129 a month" beside a PRICE constant
+          that existed so the number would live in one place. */}
       <PageHead
         title="Billing"
-        lead="One plan: fifty tracked queries, five competitors, five engines, the full fix list. The first run starts as soon as you approve your questions, then every Monday, plus up to three you start yourself each week, one a day. $129 a month, cancel any time."
+        lead="Your buyer questions, asked of the assistants every Monday, with the pages they cite read for you and the fix written out. The first run starts as soon as you approve your questions, then one every Monday, plus up to three you start yourself each week, one a day. Cancel any time."
       />
 
       <Card sx={{ p: 3 }}>
@@ -46,24 +54,86 @@ export default function BillingPage() {
         </Stack>
         <Typography color="text.secondary" sx={{ mt: 1 }}>{plan.statusLine}</Typography>
         {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
-        <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>
-          {paid ? (
-            <Button variant="contained" disabled={busy} onClick={() => go(billingPortal)}>{busy ? 'Opening' : 'Manage billing'}</Button>
-          ) : (
-            <Button variant="contained" disabled={busy} onClick={() => go(billingCheckout)}>{busy ? 'Opening' : 'Start the plan'}</Button>
-          )}
-          {/* Not copy, so not in the table: which controls exist is this
-              page's business. Only a plan that once billed has invoices. */}
-          {u.plan_status === 'canceled' && (
-            <Button variant="outlined" disabled={busy} onClick={() => go(billingPortal)}>Past invoices</Button>
-          )}
-        </Stack>
+        {/* Rendered only when there is a control to put in it: an account
+            that has never paid has neither, and an empty row still took its
+            margin and left a hole under the status line. */}
+        {(paid || u.plan_status === 'canceled') && (
+          <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>
+            {paid && <Button variant="contained" {...busyAction(busy, 'Opening', 'Manage billing')} onClick={() => go(billingPortal)} />}
+            {/* Not copy, so not in the table: which controls exist is this
+                page's business. Only a plan that once billed has invoices. */}
+            {u.plan_status === 'canceled' && (
+              <Button variant="outlined" {...busyAction(busy, 'Opening', 'Past invoices')} onClick={() => go(billingPortal)} />
+            )}
+          </Stack>
+        )}
         <Typography variant="body2" color="text.disabled" sx={{ mt: 2 }}>
           Payment is handled by Polar. We never see your card.
         </Typography>
       </Card>
 
+      {/* The one place in the product that asks for money, and so the one
+          place the price and the plan name belong — inside the button, not in
+          fine print beside it. Every locked screen points here with a verb and
+          an object ("Choose a plan") and no number, because a price repeated
+          on fourteen teasers stops being an offer and becomes a nag. */}
+      {!paid && (
+        <PlanChoice
+          busy={busy}
+          opening={opening}
+          onPick={(plan) => { setOpening(plan); go(() => billingCheckout(plan)).finally(() => setOpening(null)) }}
+        />
+      )}
+
       <ApiAccess hasToken={u.has_api_token} paid={paid} />
+    </Stack>
+  )
+}
+
+// The two plans, from the one table. Adding a third is an edit to PLANS.
+//
+// Each card names only what that plan actually buys and what the server
+// actually enforces — the question and rival caps. spec/19 §4.1 fences more
+// than that (winning pages, the competitor board, the API token, CSV are
+// Company-only), and none of it is gated in the API yet, so none of it is
+// promised here. A card that lists a fence the server does not keep is worse
+// than a card that lists less.
+function PlanChoice({ busy, opening, onPick }: { busy: boolean; opening: string | null; onPick: (plan: string) => void }) {
+  const picked = pickedPlan()
+  return (
+    <Stack direction={{ xs: 'column', md: 'row' }} sx={{ gap: 2, alignItems: 'stretch' }}>
+      {PLANS.map((p) => (
+        <Card key={p.key} sx={{ p: 3, flex: 1, display: 'flex', flexDirection: 'column' }}>
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <Typography variant="h4" component="h2">{p.name}</Typography>
+            {/* Which one they clicked on the pricing page, carried through
+                sign-up. It marks their choice; it does not pick for them. */}
+            {picked === p.key && <Tag tone="good">You picked this</Tag>}
+          </Stack>
+          <Typography color="text.secondary" sx={{ mt: 0.5 }}>
+            {p.price}{p.perDomain ? ', per website' : ''}
+          </Typography>
+          {/* Named, not buttoned. Polar sells a year as a product of its own
+              and that product does not exist yet, so a second button here
+              would be a 503 with a price on it. */}
+          {p.yearPrice && (
+            <Typography variant="body2" color="text.disabled" sx={{ mt: 0.25 }}>
+              or {p.yearPrice} — email us to switch
+            </Typography>
+          )}
+          <Box component="ul" sx={{ m: 0, mt: 2, pl: 2.5, color: 'text.secondary', '& li': { mb: 0.5 } }}>
+            <li>{p.queries} buyer questions, asked every Monday</li>
+            <li>{p.rivals} rivals tracked beside you</li>
+          </Box>
+          <Button
+            variant={picked === p.key ? 'contained' : 'outlined'}
+            {...busyAction(opening === p.key, 'Opening', startPlanLabel(p.key))}
+            disabled={busy}
+            onClick={() => onPick(p.key)}
+            sx={{ mt: 'auto', pt: 1, alignSelf: 'flex-start' }}
+          />
+        </Card>
+      ))}
     </Stack>
   )
 }
@@ -127,13 +197,17 @@ function ApiAccess({ hasToken, paid }: { hasToken: boolean; paid: boolean }) {
       )}
 
       <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>
-        <Button variant={hasToken ? 'outlined' : 'contained'} disabled={busy} onClick={() => run(createAPIToken)}>
-          {hasToken ? 'Replace token' : 'Create token'}
-        </Button>
+        <Button
+          variant={hasToken ? 'outlined' : 'contained'}
+          {...busyAction(busy, hasToken ? 'Replacing' : 'Creating', hasToken ? 'Replace token' : 'Create token')}
+          onClick={() => run(createAPIToken)}
+        />
         {hasToken && (
-          <Button variant="text" disabled={busy} onClick={() => run(async () => { await revokeAPIToken(); return null })}>
-            Revoke
-          </Button>
+          <Button
+            variant="text"
+            {...busyAction(busy, 'Revoking', 'Revoke')}
+            onClick={() => run(async () => { await revokeAPIToken(); return null })}
+          />
         )}
       </Stack>
 

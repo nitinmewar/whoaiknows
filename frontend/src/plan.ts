@@ -3,9 +3,81 @@ import type { Tone } from './theme'
 
 type User = Me['user']
 
-// One plan, one price. Every surface that names the number reads it here, so
-// a price change is one edit and cannot half-land.
-export const PRICE = '$129 a month'
+// The plan table. Two tiers, and every price, name and cap the app says out
+// loud is in this one literal, so a price change is one edit and cannot
+// half-land.
+//
+// It mirrors `billing.Plans` in Go, which is the authority — the server
+// charges and enforces from its own copy. TestThePlanTableMatchesTheApp in
+// internal/billing reads this file and fails if the two disagree, so the
+// mirror cannot drift silently. Keep the shape of these lines: that test
+// matches them literally.
+export const PLANS = [
+  { key: 'indie', name: 'Indie', price: '$29 a month', queries: 10, rivals: 3, perDomain: true, yearPrice: '' },
+  { key: 'company', name: 'Company', price: '$129 a month', queries: 50, rivals: 5, perDomain: false, yearPrice: '$1,290 a year' },
+] as const
+
+// perDomain: the price is per tracked domain, not per account (spec/19
+// §4.1). One site per account is still all that is built — the unique
+// constraint and the 409 stand — so this is what the second one would cost.
+//
+// yearPrice: empty when the plan is sold monthly only. Polar's product
+// carries its own recurring interval, so the annual Company is a second
+// Polar product; it is named on the card but has no button, because nothing
+// sells it yet and a button that 503s is worse than a sentence.
+
+export type PlanKey = (typeof PLANS)[number]['key']
+
+// What an account is on before a webhook says otherwise: billing.Default.
+export const DEFAULT_PLAN: PlanKey = 'company'
+
+// A plan by key, falling back to the smallest — the same direction Go's
+// billing.Limits falls: an unrecognised key must not buy the biggest
+// allowance we sell.
+export const planFor = (key: string) => PLANS.find(p => p.key === key) ?? PLANS[0]
+
+// What the account may fill its lists with. The caps used to be two frozen
+// numbers in api.ts (50 and 5) that "mirrored" Go constants nothing checked.
+export const limitsFor = (key: string) => {
+  const p = planFor(key)
+  return { queries: p.queries, rivals: p.rivals }
+}
+
+// The ?plan= words the live landing's pricing CTAs send, mapped onto the
+// table. They are the page's own names for these two tiers and they are in
+// links already out in the world, so they resolve rather than being dropped.
+// Go's billing.PlanKey does the same for the checkout call; this copy is what
+// lets the Billing page mark the card the visitor clicked.
+const LEGACY: Record<string, PlanKey> = { starter: 'indie', full: 'company' }
+
+const planKey = (raw: string | null | undefined): PlanKey | null =>
+  !raw ? null : (PLANS.find(p => p.key === raw)?.key ?? LEGACY[raw] ?? null)
+
+// Carrying the pick from the pricing table to the till.
+//
+// A visitor clicks "Start at $129" on the landing, which is
+// /signup?plan=full, and then signs up, lands on the app, claims a rating and
+// approves its questions before they ever reach the Billing page. The choice
+// has to survive all of that, and none of those screens is a place to put it
+// in the URL. sessionStorage is a preference and not a credential: if it is
+// missing, stale or tampered with, the Billing page simply marks nothing and
+// the server refuses any tier it does not recognise anyway.
+const PICKED = 'wk.plan'
+
+export const rememberPlan = (raw: string | null | undefined) => {
+  const key = planKey(raw)
+  if (!key) return
+  try { sessionStorage.setItem(PICKED, key) } catch { /* private mode: the pick is a nicety */ }
+}
+
+export const pickedPlan = (): PlanKey | null => {
+  try { return planKey(sessionStorage.getItem(PICKED)) } catch { return null }
+}
+
+// The full report's price, for the surfaces that offer one: the public
+// result page and the locked report. Those sell the Company plan, which is
+// the one that carries the full weekly report.
+export const PRICE = planFor(DEFAULT_PLAN).price
 
 // How a plan state is presented, everywhere it is presented. The openpanel
 // pattern (packages/payments/src/subscription-state-meta.ts): one exhaustive
@@ -31,20 +103,27 @@ export type PlanMeta = {
   banner: { text: string; cta: { label: string; to: string } | null } | null
   // The sentence under "Your plan" on the Billing page.
   statusLine: string
-  // Whether the app replaces the dashboard with the billing wall outright,
-  // rather than showing it with the paid depth locked. This was `blockType:
-  // 'none' | 'ended' | null`, parked while the author decided which states
-  // block; the decision was "only an account that never paid", which leaves
-  // a union with one live member, and a value spelled `'none'` on a field
-  // called blockType reads at a glance as the opposite of what it meant.
+  // True for exactly one state: an account that has never paid.
   //
-  // True for exactly one state. An account whose plan ENDED keeps every
-  // screen it filled and sees `lockedAction` on the paid CTAs, because its
-  // run history cannot be backfilled and is the strongest argument this
-  // product has for coming back. An account that never paid has no history
-  // to keep, so there is nothing to show it but the offer. Read by
-  // AppLayout, which is a route guard and not a copy change.
-  blocked: boolean
+  // This was `blocked`, and it did what the name said — AppLayout replaced
+  // every route but three with one billing card, so a new customer's whole
+  // product was a single offer repeated fourteen times. The author saw it
+  // and asked for the opposite: the real screens, each in its own empty
+  // state, the way a product that expects you to stay behaves.
+  //
+  // So the flag no longer means "replace the app". It means "this account
+  // has nothing of its own yet": AppLayout draws `lockedScreens[path]`
+  // instead of the page, which is that screen's own empty state and not a
+  // wall. Nothing about the API changes — every dashboard read is still
+  // 402 behind `everPaid` on the server, and these screens are empty
+  // because there is genuinely nothing there, not because the browser is
+  // hiding it.
+  //
+  // An account whose plan ENDED is still not this: it keeps every screen it
+  // filled and sees `lockedAction` on the paid CTAs, because a run history
+  // cannot be backfilled and is the strongest argument this product has for
+  // coming back.
+  neverPaid: boolean
   // The wording for an action this state cannot perform, and where the
   // action goes instead. null means the action runs normally.
   lockedAction: { label: string; to: string } | null
@@ -90,7 +169,7 @@ export function planMeta(u: User): PlanMeta {
             ? `Ends on ${date}. Tracking continues until then.`
             : `Renews on ${date}.`)
           : '',
-        blocked: false,
+        neverPaid: false,
         lockedAction: lapsed,
       }
     case 'past_due':
@@ -106,7 +185,7 @@ export function planMeta(u: User): PlanMeta {
           cta: { label: 'Update card', to: '/app/billing' },
         },
         statusLine: 'Your last payment did not go through. Update your card to keep the weekly runs going.',
-        blocked: false,
+        neverPaid: false,
         lockedAction: lapsed,
       }
     case 'canceled':
@@ -121,16 +200,23 @@ export function planMeta(u: User): PlanMeta {
           cta: { label: 'Start the plan', to: '/app/billing' },
         },
         statusLine: 'Your plan has ended. Your history is kept; the weekly runs and the full report are paused until you start again.',
-        blocked: false,
+        neverPaid: false,
         lockedAction: { label: 'Unlock full report', to: '/app/billing' },
       }
     case 'none':
       return {
         entitled: false,
         badge: BADGES.none,
-        banner: null,
-        statusLine: 'Start the plan, approve your questions, and the first run starts there and then. After that one goes out every Monday.',
-        blocked: true,
+        // An account with no plan now sees the app, so it gets the one
+        // banner that says why every screen is empty. It carries no price:
+        // the price belongs in the button that asks for the money, on the
+        // Billing page, and not on every surface pointing at it.
+        banner: {
+          text: 'Your screens fill in as soon as the first run finishes. Pick a plan and it starts when you approve your questions.',
+          cta: { label: 'Choose a plan', to: '/app/billing' },
+        },
+        statusLine: 'Pick a plan, approve your questions, and the first run starts there and then. After that one goes out every Monday.',
+        neverPaid: true,
         lockedAction: { label: 'Unlock full report', to: '/app/billing' },
       }
   }
@@ -149,3 +235,99 @@ export function planMeta(u: User): PlanMeta {
 // rather than the markup.
 export const fullReportLink = (u: User, href: string) =>
   planMeta(u).lockedAction ?? { label: 'Full report', to: href }
+
+// What each screen says to an account that has never paid.
+//
+// One entry per /app route, because the author's note was that a new signup
+// met the same card fourteen times. A screen that has nothing in it yet says
+// what belongs there, in its own words, the way openpanel's route-level
+// empty states do: a title, one line, one action that performs the
+// unblocking thing. The action is the same on every screen because the block
+// is the same; the sentence is not, because the screens are not.
+//
+// `shape` is the schematic drawn above the words. It is deliberately
+// obviously fake — bars and blocks, never a number and never a name — so no
+// one can mistake it for their data at reduced fidelity, and so nobody is
+// invited to open the inspector to read what is "behind" it. There is
+// nothing behind it: the server answers 402 for every one of these reads.
+export type LockedScreen = { title: string; line: string; shape: 'rows' | 'bars' | 'board' | 'page' }
+
+export const lockedScreens: Record<string, LockedScreen> = {
+  '/app': {
+    title: 'Overview',
+    line: 'Where you stand on every buyer question, who is recommended instead, and the one change worth making this week. It fills in the moment your first run finishes.',
+    shape: 'page',
+  },
+  '/app/queries': {
+    title: 'Queries',
+    line: 'The buyer questions we put to the assistants every Monday. Yours are already drafted from your free rating — you approve them, edit them, or write your own.',
+    shape: 'rows',
+  },
+  '/app/competitors': {
+    title: 'Competitors',
+    line: 'Who gets named when you do not. Track your rivals and watch the share of answers move between you week by week.',
+    shape: 'board',
+  },
+  '/app/sources': {
+    title: 'Sources',
+    line: 'The pages the assistants cite when they answer your buyers. We read them, so you know which ones you have to beat.',
+    shape: 'bars',
+  },
+  '/app/perception': {
+    title: 'Perception',
+    line: 'How the assistants describe you in their own words, engine by engine — and anything they say about you that is wrong.',
+    shape: 'rows',
+  },
+  '/app/fixes': {
+    title: 'Fixes',
+    line: 'The changes worth making, ranked by what each one is worth, with the text to paste and a re-crawl afterwards to prove it landed.',
+    shape: 'rows',
+  },
+  '/app/drafts': {
+    title: 'Drafts',
+    line: 'Copy written for your own pages, against the questions you are losing. Kept here once a fix asks for one.',
+    shape: 'page',
+  },
+  '/app/runs': {
+    title: 'Runs',
+    line: 'Every Monday is kept: the same questions, the same engines, so a week that moved is visible next to the one before it.',
+    shape: 'rows',
+  },
+  '/app/onboarding': {
+    title: 'Set up your tracking',
+    line: 'Four steps between a plan and your first report: your market, your questions, your rivals, then approve. The run starts as you finish.',
+    shape: 'page',
+  },
+  '/app/settings': {
+    title: 'Settings',
+    line: 'Your site, the market its buyers are in, and the link to your public rating. The market steers every weekly run, so it applies once one is running.',
+    shape: 'rows',
+  },
+}
+
+// The screen for a path, including the ones with an id in them
+// (/app/runs/42, /app/drafts/7). Longest matching prefix wins, so a route
+// added under an existing section inherits that section's words rather than
+// falling through to nothing.
+//
+// null for a path that is no screen at all. That matters: /app/nope must be
+// a not-found screen and not the Overview's locked copy under a heading it
+// does not have. An unpaid account and a mistyped URL are different facts and
+// the reader is told which one they hit.
+export const lockedScreen = (path: string): LockedScreen | null =>
+  lockedScreens[path] ??
+  Object.entries(lockedScreens)
+    .filter(([at]) => at !== '/app' && path.startsWith(at + '/'))
+    .sort((a, b) => b[0].length - a[0].length)[0]?.[1] ??
+  null
+
+// The one CTA that leads to the till, and the only place the price and the
+// plan name belong is the buttons on the other end of it (the Billing page).
+export const CHOOSE_PLAN = { label: 'Choose a plan', to: '/app/billing' }
+
+// The label on the button that actually asks for the money. Verb, object,
+// plan and price, in the button: "Start Company — $129 a month".
+export const startPlanLabel = (key: string) => {
+  const p = planFor(key)
+  return `Start ${p.name} — ${p.price}`
+}

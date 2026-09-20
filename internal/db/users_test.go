@@ -221,3 +221,54 @@ func TestEntitlementIsBoundedByPeriodEnd(t *testing.T) {
 		}
 	}
 }
+
+// The shared-column-list lesson, applied to users.plan: userCols is one
+// const read by seven different lookups, and a column added to the struct but
+// not to that list reaches one caller and not the others. This reads the plan
+// back through every function that returns a User, so a lookup that grows its
+// own SELECT is caught here rather than by a customer whose limits change
+// depending on which screen loaded them.
+func TestThePlanIsReadBackThroughEveryUserLookup(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, err := d.CreateUser(ctx, "plan@b.co", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Not the default, or the test passes on a column that is never read.
+	if _, err := d.Exec(ctx, `UPDATE users SET plan = 'indie', billing_customer_id = 'cus_plan' WHERE id = $1`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CreateSession(ctx, u.ID, "hash_plan", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetAPIToken(ctx, u.ID, "token_plan"); err != nil {
+		t.Fatal(err)
+	}
+	lookups := map[string]func() (User, error){
+		"UserByID":       func() (User, error) { return d.UserByID(ctx, u.ID) },
+		"UserByEmail":    func() (User, error) { return d.UserByEmail(ctx, "plan@b.co") },
+		"UserBySession":  func() (User, error) { return d.UserBySession(ctx, "hash_plan") },
+		"UserByCustomer": func() (User, error) { return d.UserByCustomer(ctx, "cus_plan") },
+		"UserByAPIToken": func() (User, error) { return d.UserByAPIToken(ctx, "token_plan") },
+		"EnsureUser":     func() (User, error) { return d.EnsureUser(ctx, "plan@b.co") },
+	}
+	for name, get := range lookups {
+		got, err := get()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got.Plan != "indie" {
+			t.Fatalf("%s returned plan %q, want indie", name, got.Plan)
+		}
+	}
+	// And a brand-new account is on the default plan, never the empty string:
+	// billing.Limits is handed this value directly.
+	fresh, err := d.CreateUser(ctx, "fresh@b.co", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.UserByID(ctx, fresh.ID); got.Plan != "company" {
+		t.Fatalf("a new account starts on the default plan, got %q", got.Plan)
+	}
+}

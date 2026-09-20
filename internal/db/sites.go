@@ -113,11 +113,9 @@ type RetiredQuery struct {
 // retire a query: two, so one bad engine day does not throw a query away.
 const deadRunsToRetire = 2
 
-// MaxQueries and MaxCompetitors are the plan limits.
-const (
-	MaxQueries     = 50 // a weekly run at fifty on five engines keeps the plan profitable (spec/17)
-	MaxCompetitors = 5
-)
+// The query and competitor caps used to be constants here, 50 and 5 for
+// everyone. They are per-plan now and live with the plan table:
+// billing.Limits(user.Plan). spec/21 §8.
 
 func (d *DB) SiteByUser(ctx context.Context, userID int64) (Site, error) {
 	return scanSite(d.QueryRow(ctx, `

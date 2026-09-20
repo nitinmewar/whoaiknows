@@ -237,6 +237,9 @@ export type Me = {
   user: {
     email: string
     plan_status: 'none' | 'active' | 'past_due' | 'canceled'
+    // Which tier, as opposed to what state it is in: a billing.Plans key.
+    // Its price, name and caps come from PLANS in plan.ts.
+    plan: string
     period_end: string | null
     cancel_at_period_end: boolean
     // The server's own answer to "may this account use the plan", from
@@ -251,11 +254,11 @@ export type Me = {
 
 export const me = () => call<Me>('/api/me')
 
-// The tracked lists. A PUT sends the whole list and gets the stored list back;
-// the plan caps mirror db.MaxQueries and db.MaxCompetitors.
+// The tracked lists. A PUT sends the whole list and gets the stored list back.
+// The caps are the account's plan's — `limitsFor(me.user.plan)` in plan.ts —
+// and no longer two constants here that "mirrored" two Go constants with
+// nothing checking that they still did.
 export type Query = { id: number; text: string; source: 'auto' | 'user' }
-export const MAX_QUERIES = 50
-export const MAX_COMPETITORS = 5
 const put = <T,>(path: string, body: unknown) => call<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 // A retired query is one the runs stopped asking, with the reason. Sending
 // its text back in the list restores it.
@@ -310,7 +313,11 @@ export const getTrend = () => call<{ runs: TrendPoint[] }>('/api/site/trend')
 
 // Both return a Polar-hosted page to send the browser to. The plan itself
 // only changes when Polar's webhook says so.
-export const billingCheckout = () => post<{ url: string }>('/api/billing/checkout')
+// The tier is required and the server refuses a checkout without one: one
+// product id used to be posted whatever the customer picked, so the landing's
+// "Start at $79" opened a $129 checkout.
+export const billingCheckout = (plan: string) =>
+  post<{ url: string }>('/api/billing/checkout', { plan })
 export const billingPortal = () => post<{ url: string }>('/api/billing/portal')
 export const setCompetitors = (competitors: string[]) => put<{ competitors: string[] }>('/api/site/competitors', { competitors })
 export const createSite = (body: { slug: string } | { domain: string }) =>

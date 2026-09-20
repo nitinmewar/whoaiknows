@@ -1,8 +1,10 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom'
 import { Box, Button, Link, Stack, Tab, Tabs, TextField, Typography } from '@mui/material'
+import { rememberPlan } from '../plan'
 import { ApiError, login, magic, signup } from '../api'
 import { mono, useTokens } from '../theme'
+import { busyAction } from '../components/busy'
 
 // Signing in and signing up are the same page: the magic link cannot tell them
 // apart, and asking people to remember which one they used is a lost customer.
@@ -87,6 +89,12 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const nav = useNavigate()
   const [params] = useSearchParams()
   const claim = params.get('claim') ?? ''
+  // The landing's pricing CTAs link here as /signup?plan=starter and
+  // ?plan=full. Nothing used to read that, so the choice was lost between the
+  // pricing table and the till — and the till charged $129 either way.
+  // Remembered on render rather than on submit: a magic link leaves this page
+  // and comes back through /auth/magic, and the pick has to survive that.
+  rememberPlan(params.get('plan'))
   const next = params.get('next') || (claim ? `/app?claim=${encodeURIComponent(claim)}` : '/app')
 
   const [tab, setTab] = useState(0)
@@ -189,11 +197,17 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
             </Box>
           )}
           {err && !err.field && <Note tone="error">{err.msg}</Note>}
-          <Button type="submit" variant="contained" size="large" fullWidth disabled={busy} aria-busy={busy}>
-            {busy
-              ? (tab === 0 ? 'Sending…' : signingUp ? 'Creating your account…' : 'Signing you in…')
-              : (tab === 0 ? 'Email me a sign-in link' : signingUp ? 'Create account' : 'Sign in')}
-          </Button>
+          <Button
+            type="submit"
+            variant="contained"
+            size="large"
+            fullWidth
+            {...busyAction(
+              busy,
+              tab === 0 ? 'Sending' : signingUp ? 'Creating your account' : 'Signing you in',
+              tab === 0 ? 'Email me a sign-in link' : signingUp ? 'Create account' : 'Sign in',
+            )}
+          />
           <Note>{help}</Note>
         </Stack>
 

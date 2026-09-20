@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"time"
 
+	"geo/internal/billing"
 	"geo/internal/crawl"
 	"geo/internal/db"
 	"geo/internal/rating"
@@ -21,14 +22,14 @@ type siteReq struct {
 
 // seedFrom pulls the queries and competitors a free rating already worked out,
 // so a new customer starts with a filled-in account rather than a blank one.
-func seedFrom(raw []byte) (queries, competitors []string) {
+func seedFrom(raw []byte, maxCompetitors int) (queries, competitors []string) {
 	var r rating.Rating
 	if json.Unmarshal(raw, &r) != nil {
 		return nil, nil
 	}
 	queries = r.Queries
 	for i, c := range r.Competitors {
-		if i == db.MaxCompetitors {
+		if i == maxCompetitors {
 			break
 		}
 		competitors = append(competitors, c.Name)
@@ -57,7 +58,8 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, u db.User) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "That rating could not be found.", "field": "slug"})
 			return
 		}
-		queries, competitors := seedFrom(row.Result)
+		_, maxCompetitors := billing.Limits(u.Plan)
+		queries, competitors := seedFrom(row.Result, maxCompetitors)
 		site, err = s.DB.ClaimSite(ctx, u.ID, req.Slug, u.Email, queries, competitors)
 		if errors.Is(err, db.ErrNotFound) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{

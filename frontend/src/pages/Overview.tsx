@@ -21,6 +21,7 @@ import { fullReportLink, planMeta } from '../plan'
 import { citedQueries, coverageLine, losses, wins, type Loss } from '../overview'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
+import { busyAction } from '../components/busy'
 
 const when = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''
@@ -51,7 +52,7 @@ function ClaimCard({ slug, domain, onClaimed }: { slug: string; domain: string; 
       </Typography>
       {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
       <Stack direction="row" sx={{ gap: 1, mt: 2.5 }}>
-        <MuiButton variant="contained" onClick={claim} disabled={busy}>{busy ? 'Attaching' : `Use ${domain}`}</MuiButton>
+        <MuiButton variant="contained" onClick={claim} {...busyAction(busy, 'Attaching', `Use ${domain}`)} />
         <MuiButton component={RouterLink} to={`/r/${slug}`} variant="outlined">See the public page</MuiButton>
       </Stack>
     </Card>
@@ -92,9 +93,11 @@ function StartCard({ email, domain, onStarted }: { email: string; domain?: strin
             error={err?.field === 'domain'} helperText={err?.field === 'domain' ? err.msg : ' '}
           />
         )}
-        <MuiButton type="submit" variant="contained" size="large" disabled={busy} sx={{ flex: 'none', alignSelf: { xs: 'stretch', sm: 'flex-start' } }}>
-          {busy ? 'Starting' : 'Rate my site'}
-        </MuiButton>
+        <MuiButton
+          type="submit" variant="contained" size="large"
+          sx={{ flex: 'none', alignSelf: { xs: 'stretch', sm: 'flex-start' } }}
+          {...busyAction(busy, 'Starting', 'Rate my site')}
+        />
       </Stack>
       {err && !err.field && <Alert severity="error" sx={{ mt: 1 }}>{err.msg}</Alert>}
       <Typography variant="body2" color="text.disabled" sx={{ mt: domain ? 1.5 : 0 }}>Runs as {email}. One rating per domain a month.</Typography>
