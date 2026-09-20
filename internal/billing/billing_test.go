@@ -49,6 +49,16 @@ func TestSignatureAcceptsBothKeySchemesAndRejectsTheRest(t *testing.T) {
 	}
 }
 
+func TestAnEmptySecretRefusesEveryWebhook(t *testing.T) {
+	c := New("tok", "", "prod", "")
+	body := []byte(`{"type":"subscription.active","data":{}}`)
+	now := time.Now()
+	ts := fmt.Sprint(now.Unix())
+	if err := c.VerifySignature(body, "msg_1", ts, Sign("", "msg_1", now, body), now); err == nil {
+		t.Fatal("an unset secret must not verify")
+	}
+}
+
 // fakePolar records the last JSON body and path and answers with reply.
 func fakePolar(t *testing.T, reply string, status int) (*httptest.Server, *map[string]any, *http.Header) {
 	t.Helper()
