@@ -271,6 +271,10 @@ func paywallRoutes() []gated {
 		{pattern: "POST /api/auth/magic/verify"},
 		{pattern: "POST /api/billing/webhook"},
 		{pattern: "GET /healthz"},
+		// Two files a crawler asks for before it asks for anything else, and
+		// neither can be gated on a session it will never have.
+		{pattern: "GET /robots.txt"},
+		{pattern: "GET /sitemap.xml"},
 		{pattern: "GET /"},
 
 		// Signed in, and open in every state. This is the list that keeps the
