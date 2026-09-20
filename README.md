@@ -38,6 +38,7 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `SERPER_API_KEY` | | Google AI Overviews; missing = engine reported as n/a |
 | `GEO_JUDGE_MODEL` | `openai/gpt-5.4-mini` | profile extraction and judging: hundreds of calls a run |
 | `GEO_WRITER_MODEL` | `anthropic/claude-sonnet-5` | prompts, analysis, fixes, artifacts: what the customer reads |
+| `GEO_DECIDER_MODEL` | `typesafe/jev-1.13` | labels brands, sentiment and recommendation after the judge extracts them; empty disables the decider |
 | `GEO_MODEL_CHATGPT` etc. | see `internal/engine` | per-engine model slugs: the model a free user gets, measured in `spec/01` |
 | `GEO_ANSWER_TOKENS`, `GEO_SEARCH_CONTEXT`, `GEO_MAX_SEARCHES_CLAUDE` | 1500, unset, 0 | answer and search size per engine call; every cap tried narrowed the answers, see `spec/01` |
 | `GEO_RUN_MAX_USD`, `GEO_TRACKED_DAILY_USD` | 15, 25 | cost cap per tracked run, and across all tracked runs per UTC day |

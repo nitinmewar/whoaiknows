@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,9 +18,15 @@ import (
 
 // fakeRouter answers based on the task tag in the system prompt. calls is
 // guarded by a mutex: Judge now fans batches out concurrently, so more than
-// one request can land here at once.
-func fakeRouter(t *testing.T, calls *[]map[string]any, reply func(body map[string]any, n int) string) *httptest.Server {
+// one request can land here at once. Requests to /systemone are routed to
+// decide instead: a default that labels everything "competitor" unless a
+// test supplies its own (spec/28), so existing callers see no change.
+func fakeRouter(t *testing.T, calls *[]map[string]any, reply func(body map[string]any, n int) string, decide ...func(body map[string]any) string) *httptest.Server {
 	var mu sync.Mutex
+	d := defaultDecideReply
+	if len(decide) > 0 {
+		d = decide[0]
+	}
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-key" {
 			t.Errorf("missing auth header")
@@ -27,6 +34,10 @@ func fakeRouter(t *testing.T, calls *[]map[string]any, reply func(body map[strin
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]any
 		json.Unmarshal(raw, &body)
+		if strings.HasSuffix(r.URL.Path, "/systemone") {
+			fmt.Fprint(w, d(body))
+			return
+		}
 		mu.Lock()
 		*calls = append(*calls, body)
 		n := len(*calls)
@@ -34,6 +45,39 @@ func fakeRouter(t *testing.T, calls *[]map[string]any, reply func(body map[strin
 		content := reply(body, n)
 		fmt.Fprintf(w, `{"model":"m","choices":[{"message":{"role":"assistant","content":%q,"annotations":[{"type":"url_citation","url_citation":{"url":"https://cited.example/a"}}]}}],"usage":{"cost":0.0123}}`, content)
 	}))
+}
+
+// defaultDecideReply labels every choice question "alternative" when that
+// option exists, so a test that enables the decider without caring about its
+// answer sees every brand read as a competitor once rating.competitors
+// aggregates it.
+func defaultDecideReply(body map[string]any) string {
+	qs, _ := body["questions"].(map[string]any)
+	answers := map[string]any{}
+	for id, raw := range qs {
+		q, _ := raw.(map[string]any)
+		switch q["type"] {
+		case "choice":
+			crit, _ := q["criteria"].(map[string]any)
+			choice := "alternative"
+			if _, ok := crit["alternative"]; !ok {
+				for k := range crit {
+					choice = k
+					break
+				}
+			}
+			probs := map[string]float64{}
+			for k := range crit {
+				probs[k] = 0
+			}
+			probs[choice] = 1
+			answers[id] = map[string]any{"type": "choice", "choice": choice, "probabilities": probs, "confidence": 1}
+		case "noul":
+			answers[id] = map[string]any{"type": "noul", "noul": 0.0}
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{"model": "m", "answers": answers, "usage": map[string]any{"cost": 0.00002}})
+	return string(raw)
 }
 
 func msgs(body map[string]any) string {
@@ -244,6 +288,185 @@ func TestJudgeReturnsWrongClaims(t *testing.T) {
 	}
 	if !strings.Contains(msgs(calls[0]), "We are in Portland") {
 		t.Fatal("judge must see the homepage facts")
+	}
+}
+
+func TestDecideParsesChoiceNoulAndScoreAnswers(t *testing.T) {
+	var calls []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/systemone") {
+			t.Fatalf("wrong path: %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-key" {
+			t.Errorf("missing auth header")
+		}
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		json.Unmarshal(raw, &body)
+		calls = append(calls, body)
+		fmt.Fprint(w, `{"model":"typesafe/jev-1.13","answers":{"who":{"type":"choice","choice":"competitor","probabilities":{"competitor":1,"other":0},"confidence":1},"sev":{"type":"noul","noul":0.03},"q":{"type":"score","score":4,"probabilities":{"1":0,"2":0,"3":0,"4":1,"5":0},"confidence":0.9}},"usage":{"input_tokens":545,"output_tokens":114,"cost":0.00002289}}`)
+	}))
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL, c.DeciderModel = srv.URL, "typesafe/jev-1.13"
+	qs := map[string]Question{
+		"who": {Type: "choice", Instructions: "who is it", Criteria: map[string]string{"competitor": "x", "other": "y"}},
+		"sev": {Type: "noul", Instructions: "how severe"},
+		"q":   {Type: "score", Instructions: "rate it", Criteria: []string{"1", "2", "3", "4", "5"}},
+	}
+	ans, cost, err := c.Decide(context.Background(), "state text", qs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ans["who"].Choice != "competitor" || ans["who"].Probabilities["competitor"] != 1 {
+		t.Fatalf("choice: %+v", ans["who"])
+	}
+	if ans["sev"].Noul != 0.03 {
+		t.Fatalf("noul: %+v", ans["sev"])
+	}
+	if ans["q"].Score != 4 || ans["q"].Probabilities["4"] != 1 {
+		t.Fatalf("score: %+v", ans["q"])
+	}
+	if cost != 0.00002289 {
+		t.Fatalf("cost: %v", cost)
+	}
+	if calls[0]["model"] != "typesafe/jev-1.13" || calls[0]["state"] != "state text" {
+		t.Fatalf("request: %v", calls[0])
+	}
+}
+
+func TestDecideRetriesOn429OnceThenFails(t *testing.T) {
+	var n int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		w.WriteHeader(http.StatusTooManyRequests)
+		fmt.Fprint(w, `{"error":{"message":"rate limited"}}`)
+	}))
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL, c.DeciderModel = srv.URL, "typesafe/jev-1.13"
+	_, _, err := c.Decide(context.Background(), "s", map[string]Question{"a": {Type: "noul", Instructions: "x"}})
+	if err == nil {
+		t.Fatal("want an error after the retry is also rate-limited")
+	}
+	if n != 2 {
+		t.Fatalf("want one retry (2 attempts), got %d", n)
+	}
+}
+
+func TestDecideErrNoDeciderWhenModelIsUnset(t *testing.T) {
+	c := New("test-key", "judge-model")
+	_, _, err := c.Decide(context.Background(), "s", map[string]Question{"a": {Type: "noul", Instructions: "x"}})
+	if !errors.Is(err, ErrNoDecider) {
+		t.Fatalf("want ErrNoDecider, got %v", err)
+	}
+}
+
+// decideLabels answers every brand_N choice question "alternative" unless the
+// question's instructions name a brand in labels, and lets a test fix
+// sentiment and recommends too.
+func decideLabels(labels map[string]string, sentiment string) func(body map[string]any) string {
+	return func(body map[string]any) string {
+		qs, _ := body["questions"].(map[string]any)
+		answers := map[string]any{}
+		for id, raw := range qs {
+			q, _ := raw.(map[string]any)
+			switch id {
+			case "sentiment":
+				answers[id] = map[string]any{"type": "choice", "choice": sentiment, "probabilities": map[string]float64{sentiment: 1}, "confidence": 1}
+			case "recommends":
+				answers[id] = map[string]any{"type": "noul", "noul": 0.1}
+			default:
+				instr, _ := q["instructions"].(string)
+				choice := "alternative"
+				for brand, label := range labels {
+					if strings.Contains(instr, brand) {
+						choice = label
+					}
+				}
+				answers[id] = map[string]any{"type": "choice", "choice": choice, "probabilities": map[string]float64{choice: 1}, "confidence": 1}
+			}
+		}
+		raw, _ := json.Marshal(map[string]any{"model": "m", "answers": answers, "usage": map[string]any{"cost": 0.00002}})
+		return string(raw)
+	}
+}
+
+// The decider never filters Judgment.Brands, whatever label it gives a
+// brand: what counts as a competitor is decided once per run, on the mean
+// over every answer that named it (rating.competitors, spec/28 revision).
+// Judge only has to record what the decider said, in full, alongside the
+// text judge's own extraction.
+func TestJudgeRecordsDecisionsWithoutFilteringBrands(t *testing.T) {
+	var calls []map[string]any
+	decide := decideLabels(map[string]string{"Acme Widgets": "not_a_product", "Coursera": "source"}, "neutral")
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"answers":[{"brands":["Acme Widgets","Zety","Coursera"],"sentiment":"neutral","accuracy":"ok"}]}`
+	}, decide)
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL, c.DeciderModel = srv.URL, "typesafe/jev-1.13"
+	js, _, err := c.Judge(context.Background(), Profile{Name: "Acme Widgets"}, []string{"a1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Acme Widgets", "Zety", "Coursera"}; len(js[0].Brands) != len(want) {
+		t.Fatalf("the decider must never touch Brands, even the target's own odd label: %+v want %v", js[0].Brands, want)
+	} else {
+		for i, b := range want {
+			if js[0].Brands[i] != b {
+				t.Fatalf("Brands reordered or dropped: %+v want %v", js[0].Brands, want)
+			}
+		}
+	}
+	if p := js[0].Decisions.Brands["Acme Widgets"]["not_a_product"]; p != 1 {
+		t.Fatalf("the target's own decision is still recorded: %+v", js[0].Decisions)
+	}
+	if p := js[0].Decisions.Brands["Zety"]["alternative"]; p != 1 {
+		t.Fatalf("the default label's probability is recorded: %+v", js[0].Decisions)
+	}
+	if p := js[0].Decisions.Brands["Coursera"]["source"]; p != 1 {
+		t.Fatalf("a non-alternative label's probability is still recorded, not discarded: %+v", js[0].Decisions)
+	}
+}
+
+func TestJudgeSentimentComesFromTheDecider(t *testing.T) {
+	var calls []map[string]any
+	decide := decideLabels(nil, "negative")
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"answers":[{"brands":["Acme Widgets"],"sentiment":"positive","accuracy":"ok"}]}`
+	}, decide)
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL, c.DeciderModel = srv.URL, "typesafe/jev-1.13"
+	js, _, err := c.Judge(context.Background(), Profile{Name: "Acme Widgets"}, []string{"a1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if js[0].Sentiment != "negative" {
+		t.Fatalf("sentiment must come from the decider, got %q", js[0].Sentiment)
+	}
+}
+
+func TestJudgeKeepsTheTextJudgeUnchangedWhenTheDeciderFails(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string {
+		return `{"answers":[{"brands":["Acme Widgets","Coursera"],"sentiment":"positive","accuracy":"ok"}]}`
+	}, func(body map[string]any) string {
+		return `{"error":{"message":"decider is down"}}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL, c.DeciderModel = srv.URL, "typesafe/jev-1.13"
+	js, _, err := c.Judge(context.Background(), Profile{Name: "Acme Widgets"}, []string{"a1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(js[0].Brands) != 2 || js[0].Brands[0] != "Acme Widgets" || js[0].Brands[1] != "Coursera" || js[0].Sentiment != "positive" {
+		t.Fatalf("a decider failure must leave the judgment as the text model gave it: %+v", js[0])
+	}
+	if js[0].Decisions.Brands != nil {
+		t.Fatalf("a decider failure must record no decisions: %+v", js[0].Decisions)
 	}
 }
 
