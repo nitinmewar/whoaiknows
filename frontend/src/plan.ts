@@ -207,14 +207,20 @@ export function planMeta(u: User): PlanMeta {
       return {
         entitled: false,
         badge: BADGES.none,
-        // An account with no plan now sees the app, so it gets the one
-        // banner that says why every screen is empty. It carries no price:
-        // the price belongs in the button that asks for the money, on the
-        // Billing page, and not on every surface pointing at it.
-        banner: {
-          text: 'Your screens fill in as soon as the first run finishes. Pick a plan and it starts when you approve your questions.',
-          cta: { label: 'Choose a plan', to: '/app/billing' },
-        },
+        // No banner. This state used to carry one that said "Pick a plan"
+        // above every screen, and on the Overview of an account with no site
+        // that put two contradictory asks on one page: the banner said pay,
+        // and the claim card directly under it said "Rate my site" — which is
+        // free, is what a new account should do first, and is the thing that
+        // makes a plan worth buying. spec/26 §0 allows one question and one
+        // action per screen; that screen had two of each and they disagreed.
+        //
+        // So the ask moved into the screens. Each one now states its own
+        // situation and carries the single action that unblocks it, and the
+        // paywall rides on the actions that actually spend rather than on a
+        // strip above every route. `past_due` and `canceled` keep their
+        // banners: those are account problems that outlive any one screen.
+        banner: null,
         statusLine: 'Pick a plan, approve your questions, and the first run starts there and then. After that one goes out every Monday.',
         neverPaid: true,
         lockedAction: { label: 'Unlock full report', to: '/app/billing' },
@@ -236,72 +242,149 @@ export function planMeta(u: User): PlanMeta {
 export const fullReportLink = (u: User, href: string) =>
   planMeta(u).lockedAction ?? { label: 'Full report', to: href }
 
-// What each screen says to an account that has never paid.
+// What each screen says to an account that has never paid, and which of two
+// situations it is in. The author's note was that an empty screen must answer
+// "why is there nothing here?" and that the honest answer for a new account
+// is *no site yet* or *nothing tracked yet* — never "you have not paid". The
+// paywall belongs on the actions that spend, not on the description of a
+// state.
 //
-// One entry per /app route, because the author's note was that a new signup
-// met the same card fourteen times. A screen that has nothing in it yet says
-// what belongs there, in its own words, the way openpanel's route-level
-// empty states do: a title, one line, one action that performs the
-// unblocking thing. The action is the same on every screen because the block
-// is the same; the sentence is not, because the screens are not.
+// Two states, because they are two different facts and only one of them is
+// about money:
 //
-// `shape` is the schematic drawn above the words. It is deliberately
-// obviously fake — bars and blocks, never a number and never a name — so no
-// one can mistake it for their data at reduced fidelity, and so nobody is
-// invited to open the inspector to read what is "behind" it. There is
-// nothing behind it: the server answers 402 for every one of these reads.
-export type LockedScreen = { title: string; line: string; shape: 'rows' | 'bars' | 'board' | 'page' }
+//   noSite — the account has no site at all. Nothing exists anywhere, on any
+//     screen, and the thing that unblocks it is FREE: rate a site. No lock,
+//     no price, no mention of a plan. This is the state a new signup is in,
+//     and the rating is the hook that makes a plan worth buying later.
+//
+//   noRun — the site is claimed and nothing is tracked yet. Here the copy has
+//     to be careful, because claiming is not a no-op: db.ClaimSite seeds the
+//     queries and the competitors from the free rating, and /api/site/latest
+//     falls back to that rating, so its sources, perception and fixes exist
+//     too. "Nothing here yet" would be a lie on six of these screens. What is
+//     actually missing is a TRACKED run, so that is what each headline names,
+//     in its own screen's words. Only Drafts is genuinely empty.
+//
+// The action is the same on every screen in a given state because the block
+// is the same; the sentences are not, because the screens are not.
+export type LockedScreen = {
+  // The screen's own name. Page chrome stays intact at zero data, so this is
+  // still the h1 and the empty state sits under it as a section.
+  title: string
+  // The nav glyph for this screen, so the icon is the object of the page.
+  // ScreenEmpty maps these to components; the rail's own `groups` table holds
+  // the same glyph for the seven screens that are nav items.
+  icon: 'overview' | 'queries' | 'competitors' | 'sources' | 'perception' | 'fixes' | 'drafts' | 'runs' | 'onboarding'
+  // One line for an account with no site: what this screen holds once there
+  // is one. The headline above it is NO_SITE.head on every screen, because
+  // the missing thing genuinely is the same one thing.
+  noSite: string
+  // For a claimed site with nothing tracked: what is missing HERE, and why
+  // the screen looks like this.
+  noRun: { head: string; line: string }
+}
+
+// The free half of the funnel. Rating a site costs nothing, POST /api/site is
+// deliberately open, and the Overview is where that flow lives.
+export const NO_SITE = {
+  head: 'No site yet',
+  action: { label: 'Rate my site', to: '/app' },
+}
+
+// The paid half — and the only place a plan is named on these screens. It is
+// a CTA that spends, so it is the CTA that carries the lock, which is exactly
+// where the author asked the paywall to sit. The label says what it starts;
+// the price is on the Billing page, where the money is actually asked for.
+export const NO_RUN = {
+  action: { label: 'Start weekly tracking', to: '/app/billing' },
+}
 
 export const lockedScreens: Record<string, LockedScreen> = {
   '/app': {
     title: 'Overview',
-    line: 'Where you stand on every buyer question, who is recommended instead, and the one change worth making this week. It fills in the moment your first run finishes.',
-    shape: 'page',
+    icon: 'overview',
+    noSite: 'Where you stand on every buyer question, who is recommended instead, and the one change worth making this week.',
+    noRun: {
+      head: 'Nothing tracked yet',
+      line: 'Your free rating is published on your public page. This screen is the tracked version of it: the same questions asked every Monday, so a week that moved is visible next to the one before it.',
+    },
   },
   '/app/queries': {
     title: 'Queries',
-    line: 'The buyer questions we put to the assistants every Monday. Yours are already drafted from your free rating — you approve them, edit them, or write your own.',
-    shape: 'rows',
+    icon: 'queries',
+    noSite: 'The buyer questions we put to the assistants every Monday, in the words your buyers actually use.',
+    noRun: {
+      head: 'Your questions are drafted',
+      line: 'They came across from your free rating when you claimed it. Approving them is what starts the first run, and you can edit them or write your own before you do.',
+    },
   },
   '/app/competitors': {
     title: 'Competitors',
-    line: 'Who gets named when you do not. Track your rivals and watch the share of answers move between you week by week.',
-    shape: 'board',
+    icon: 'competitors',
+    noSite: 'Who gets named when you do not, and how much of the answer they take.',
+    noRun: {
+      head: 'Your rivals are listed',
+      line: 'They came across from your free rating. Tracking is what turns a list into a share of answers you can watch move between you week by week.',
+    },
   },
   '/app/sources': {
     title: 'Sources',
-    line: 'The pages the assistants cite when they answer your buyers. We read them, so you know which ones you have to beat.',
-    shape: 'bars',
+    icon: 'sources',
+    noSite: 'The pages the assistants cite when they answer your buyers. We read them, so you know which ones you have to beat.',
+    noRun: {
+      head: 'Read once, not yet weekly',
+      line: 'Your free rating read the pages behind one set of answers. Tracking reads them again every Monday, so you can see which ones are gaining on you.',
+    },
   },
   '/app/perception': {
     title: 'Perception',
-    line: 'How the assistants describe you in their own words, engine by engine — and anything they say about you that is wrong.',
-    shape: 'rows',
+    icon: 'perception',
+    noSite: 'How the assistants describe you in their own words, engine by engine — and anything they say about you that is wrong.',
+    noRun: {
+      head: 'Read once, not yet weekly',
+      line: 'Your free rating captured what the engines say about you today. Tracking watches that description change, and flags a wrong claim the week it appears.',
+    },
   },
   '/app/fixes': {
     title: 'Fixes',
-    line: 'The changes worth making, ranked by what each one is worth, with the text to paste and a re-crawl afterwards to prove it landed.',
-    shape: 'rows',
+    icon: 'fixes',
+    noSite: 'The changes worth making, ranked by what each one is worth, with the text to paste.',
+    noRun: {
+      head: 'Your first fixes are ready',
+      line: 'Your free rating worked out what to change and what it is worth. Tracking is what re-crawls the page afterwards and re-asks its questions, so you find out whether it landed.',
+    },
   },
   '/app/drafts': {
     title: 'Drafts',
-    line: 'Copy written for your own pages, against the questions you are losing. Kept here once a fix asks for one.',
-    shape: 'page',
+    icon: 'drafts',
+    noSite: 'Copy written for your own pages, against the questions you are losing.',
+    noRun: {
+      head: 'No drafts yet',
+      line: 'A draft is written when you ask a fix for one, and nothing has been written for this site. They are kept here once they are.',
+    },
   },
   '/app/runs': {
     title: 'Runs',
-    line: 'Every Monday is kept: the same questions, the same engines, so a week that moved is visible next to the one before it.',
-    shape: 'rows',
+    icon: 'runs',
+    noSite: 'Every Monday is kept: the same questions, the same engines, so two weeks can be read side by side.',
+    noRun: {
+      head: 'One rating, no weekly runs',
+      line: 'Your free rating is the only one on file. Tracking adds a run every Monday, which is what makes a change in your score mean something.',
+    },
   },
   '/app/onboarding': {
     title: 'Set up your tracking',
-    line: 'Four steps between a plan and your first report: your market, your questions, your rivals, then approve. The run starts as you finish.',
-    shape: 'page',
-  },
-  '/app/settings': {
-    title: 'Settings',
-    line: 'Your site, the market its buyers are in, and the link to your public rating. The market steers every weekly run, so it applies once one is running.',
-    shape: 'rows',
+    icon: 'onboarding',
+    noSite: 'Four steps between a rating and your first report: your market, your questions, your rivals, then approve.',
+    // The one screen where the paywall IS the state. It is not a report with
+    // nothing in it — it is a flow whose last step queues a run that costs
+    // real money (POST /api/site/onboarding/done is `active`), so "nothing
+    // tracked yet" would be describing the wrong thing. It says what the four
+    // steps are and that they open with the plan, which is true.
+    noRun: {
+      head: 'Setup opens with your plan',
+      line: 'Four steps — your market, your questions, your rivals, then approve. The first run starts the moment you finish, and that run is the thing a plan pays for.',
+    },
   },
 }
 
@@ -320,10 +403,6 @@ export const lockedScreen = (path: string): LockedScreen | null =>
     .filter(([at]) => at !== '/app' && path.startsWith(at + '/'))
     .sort((a, b) => b[0].length - a[0].length)[0]?.[1] ??
   null
-
-// The one CTA that leads to the till, and the only place the price and the
-// plan name belong is the buttons on the other end of it (the Billing page).
-export const CHOOSE_PLAN = { label: 'Choose a plan', to: '/app/billing' }
 
 // The label on the button that actually asks for the money. Verb, object,
 // plan and price, in the button: "Start Company — $129 a month".

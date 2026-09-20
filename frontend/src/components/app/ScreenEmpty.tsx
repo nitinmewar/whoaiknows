@@ -1,77 +1,72 @@
-import { LockIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+import {
+  BoltIcon, FileTextIcon, GlobeIcon, HistoryIcon, LayoutGridIcon, ListChecksIcon, ListIcon, LockIcon,
+  SmileIcon, UsersIcon,
+} from 'lucide-react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 import { PageHead } from '../ui'
-import { CHOOSE_PLAN, type LockedScreen } from '../../plan'
+import { RouteEmpty } from '../RouteEmpty'
+import { NO_RUN, NO_SITE, type LockedScreen } from '../../plan'
 
-// The screen an account that has never paid sees, on the screen it asked
-// for. It replaced a single billing card that stood in front of fourteen
-// routes alike; the author's note was that a new signup meets the same wall
-// everywhere and never sees what it bought.
+// The screen an account that has never paid sees, on the screen it asked for.
 //
-// The shape of it is openpanel's route-level empty state and its paywall
-// rule, in one: the screen's own title and chrome, one sentence about what
-// belongs here, one action that performs the unblocking thing — and a
-// schematic where the content goes.
+// It used to be a schematic of bars under the words "Starts with a plan" and
+// a "Choose a plan" button — the same offer, on every route, described as if
+// the screen were a preview of something withheld. The author rejected that:
+// an empty screen answers "why is there nothing here?", and for a new account
+// the honest answer is that there is no site yet, or that nothing has been
+// tracked yet. Neither of those is "you have not paid".
 //
-// The schematic is bars and blocks. It is never real data at reduced
-// fidelity and it is never blurred: a blur reads as a dark pattern, invites
-// the inspector, and there is nothing behind this one to find — every read
-// these screens make is 402 on the server, for an account with no runs and
-// so no data of its own. It is not a zeroed layout either. A dashboard full
-// of 0% is a lie about a measurement that never ran.
-const shapes: Record<LockedScreen['shape'], string[]> = {
-  // Widths in percent, per bar. Uneven on purpose: an even stack reads as a
-  // loading skeleton that is about to resolve, and this one never will.
-  rows: ['72%', '54%', '81%', '46%', '63%'],
-  bars: ['88%', '61%', '47%', '33%', '22%'],
-  board: ['64%', '52%', '38%'],
-  page: ['76%', '58%'],
+// So this is the reference's route-level empty state and nothing more: the
+// page's own chrome above, one thin line-art icon that is the screen's own
+// nav glyph, a headline naming what is missing, one line, and ONE button that
+// performs the unblocking action. The bars went with the sell — a schematic
+// of data that does not exist is still a picture of an offer, and the shape
+// of a locked preview invites someone to look for what is behind it.
+//
+// Which action that button is, is the whole of the paywall on these screens:
+// with no site it is the free rating, and it carries no lock and names no
+// plan; with a site it is the thing that starts a tracked run, which does
+// cost money, so it wears the lock. The paywall sits on the CTA that spends.
+const icons: Record<LockedScreen['icon'], ReactNode> = {
+  overview: <LayoutGridIcon />,
+  queries: <ListIcon />,
+  competitors: <UsersIcon />,
+  sources: <GlobeIcon />,
+  perception: <SmileIcon />,
+  fixes: <BoltIcon />,
+  drafts: <FileTextIcon />,
+  runs: <HistoryIcon />,
+  // Onboarding is the one screen here with no nav item to borrow a glyph
+  // from: it is reached from the rail's footer and from the Billing page.
+  // Four steps with a tick is what the screen is.
+  onboarding: <ListChecksIcon />,
 }
 
-export default function ScreenEmpty({ screen }: { screen: LockedScreen }) {
-  const bars = shapes[screen.shape]
+export default function ScreenEmpty({ screen, hasSite }: { screen: LockedScreen; hasSite: boolean }) {
+  const state = hasSite
+    ? { head: screen.noRun.head, line: screen.noRun.line, action: NO_RUN.action, spends: true }
+    : { head: NO_SITE.head, line: screen.noSite, action: NO_SITE.action, spends: false }
   return (
     <>
+      {/* The screen's own heading stays, the way the page head, the top-right
+          action and the filter bar stay at zero data. The empty state is a
+          section under it, so its headline is an h2 and the route still has
+          exactly one h1. */}
       <PageHead title={screen.title} />
-      {/* Labelled by the lock line rather than by a heading of its own: the
-          screen's name is already the h1 above, and printing it twice was
-          the first thing the 390px capture showed. */}
-      <section className="mt-4 overflow-hidden rounded-xl border border-rule bg-card" aria-labelledby="locked-lede">
-        {/* The schematic. aria-hidden and presentational: it carries no
-            information, and a screen reader reading five empty bars is
-            noise in front of the sentence that matters. */}
-        <div
-          aria-hidden="true"
-          className={cn(
-            'flex flex-col gap-3 border-b border-rule bg-sunken p-5 md:p-6',
-            screen.shape === 'board' && 'md:flex-row md:items-end md:gap-4',
-          )}
-        >
-          {bars.map((w, i) => (
-            <div
-              key={i}
-              className={cn(
-                'rounded-md bg-rule/70',
-                screen.shape === 'board' ? 'h-16 w-full md:h-24' : 'h-3.5',
-                screen.shape === 'page' && i === 0 && 'h-16',
-              )}
-              style={screen.shape === 'board' ? undefined : { width: w }}
-            />
-          ))}
-        </div>
-        <div className="p-5 md:p-6">
-          <p id="locked-lede" className="m-0 flex items-center gap-1.5 text-sm font-medium text-ink">
-            <LockIcon className="size-3.5" aria-hidden="true" />
-            Starts with a plan
-          </p>
-          <p className="mb-0 mt-2 max-w-[60ch] text-sm text-muted-foreground">{screen.line}</p>
-          <Button asChild className="mt-5 w-fit">
-            <RouterLink to={CHOOSE_PLAN.to}>{CHOOSE_PLAN.label}</RouterLink>
-          </Button>
-        </div>
-      </section>
+      <RouteEmpty as="h2" icon={icons[screen.icon]} title={state.head} line={state.line}>
+        <Button asChild>
+          <RouterLink to={state.action.to}>
+            {/* The lock is on the button, not over the screen: it marks the
+                one control here that needs a plan, and it is absent entirely
+                on the free one. aria-hidden because the label already says
+                what the button does and where it goes. */}
+            {state.spends && <LockIcon aria-hidden="true" />}
+            {state.action.label}
+          </RouterLink>
+        </Button>
+      </RouteEmpty>
     </>
   )
 }

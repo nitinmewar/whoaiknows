@@ -17,10 +17,17 @@ import type { ReactNode } from 'react'
 //
 // The icon is 1px-stroked against the UI's default 2, which is what keeps an
 // empty state recessive rather than shouty.
-export function RouteEmpty({ icon, title, line, children }: {
+// `as` exists because this shape is used in two places that differ in one
+// way. A not-found screen replaces the whole page, so its headline IS the
+// page's heading. A route-level empty state inside the app keeps its screen's
+// chrome — the reference is explicit that the h1 and the page head stay
+// intact at zero data — so there its headline is a second-level heading under
+// the screen's own h1, and two h1s never land on one route.
+export function RouteEmpty({ icon, title, line, as: Heading = 'h1', children }: {
   icon: ReactNode
   title: string
   line: string
+  as?: 'h1' | 'h2'
   children?: ReactNode
 }) {
   return (
@@ -31,7 +38,7 @@ export function RouteEmpty({ icon, title, line, children }: {
       >
         {icon}
       </span>
-      <h1 className="m-0 text-xl font-medium leading-snug tracking-[-0.005em]">{title}</h1>
+      <Heading className="m-0 text-xl font-medium leading-snug tracking-[-0.005em]">{title}</Heading>
       <p className="mb-0 mt-3 text-muted-foreground">{line}</p>
       {children && <div className="mt-6 flex flex-wrap justify-center gap-2">{children}</div>}
     </section>
