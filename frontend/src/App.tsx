@@ -4,6 +4,7 @@ import { ThemeProvider, CssBaseline, Box } from '@mui/material'
 import { ThemeModeCtx, boxSx, makeTheme, readStoredMode, storeMode } from './theme'
 import { me as fetchMe, type Me } from './api'
 import { SessionCtx } from './session'
+import { useRouteTitle } from './title'
 import { SiteFooter, SiteHeader } from './components/PublicChrome'
 import Landing from './pages/Landing'
 import ResultPage from './pages/Result'
@@ -62,6 +63,13 @@ function PublicShell() {
 // link to /#pricing changed the address and scrolled nowhere. This scrolls on
 // every navigation: to the named element when there is a hash, retrying for
 // a moment so a page that renders after a fetch still lands, else to the top.
+// The tab's title is a per-screen fact, set at the router so no page has to
+// remember and the next route added inherits it. See title.ts.
+function RouteTitle() {
+  useRouteTitle()
+  return null
+}
+
 function ScrollOnNavigate() {
   const { pathname, hash, key } = useLocation()
   useEffect(() => {
@@ -99,6 +107,7 @@ export default function App() {
     <ThemeModeCtx.Provider value={{ dark: stored, toggle }}>
       <ThemeProvider theme={theme}>
         <CssBaseline />
+        <RouteTitle />
         <ScrollOnNavigate />
         <Routes>
           <Route element={<PublicShell />}>

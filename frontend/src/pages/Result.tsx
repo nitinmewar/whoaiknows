@@ -1,10 +1,10 @@
-import { useEffect } from 'react'
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import { Button, Skeleton, Stack, Typography } from '@mui/material'
 import { CopyButton } from '../components/ui'
 import ResultView from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
 import { useSession } from '../session'
+import { usePageTitle } from '../title'
 
 export default function ResultPage() {
   const { slug = '' } = useParams()
@@ -15,9 +15,7 @@ export default function ResultPage() {
   const full = `/r/${slug}/full`
   const fullHref = session ? full : `/signup?next=${encodeURIComponent(full)}`
 
-  useEffect(() => {
-    if (row?.rating) document.title = `${row.domain} scores ${row.rating.Overall.Score}/100 on AI visibility`
-  }, [row])
+  usePageTitle(row?.rating ? `${row.domain} scores ${row.rating.Overall.Score} of 100` : null)
 
   if (err && !row) {
     return (

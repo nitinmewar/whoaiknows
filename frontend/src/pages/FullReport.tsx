@@ -12,6 +12,7 @@ import {
   type Answer, type Artifact, type Rating, type RatingRow, type Result,
 } from '../api'
 import { EngineStrip, Gain, QueryGrid, ScoreRing, bandTone } from '../components/ResultView'
+import { usePageTitle } from '../title'
 import { EngineName } from '../components/EngineLogo'
 import { Card, CopyButton, Stat, StatRow, Tag, tabular } from '../components/ui'
 import { mono, useTokens } from '../theme'
@@ -413,9 +414,7 @@ export default function FullReportPage() {
       })
   }, [slug, nav])
 
-  useEffect(() => {
-    if (row) document.title = `Full report: ${row.domain}`
-  }, [row])
+  usePageTitle(row ? `Full report: ${row.domain}` : null)
 
   if (locked) return <LockedReport back={{ label: 'Back to the rating', to: `/r/${slug}` }} />
   if (err) {
@@ -461,9 +460,7 @@ export function RunReportPage() {
       })
   }, [id, nav])
 
-  useEffect(() => {
-    if (row) document.title = `Full report: ${row.domain}`
-  }, [row])
+  usePageTitle(row ? `Full report: ${row.domain}` : null)
 
   if (locked) return <LockedReport back={{ label: 'Back to runs', to: '/app/runs' }} />
   if (err) {
