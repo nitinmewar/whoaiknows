@@ -18,7 +18,7 @@ import (
 
 var engineLabel = map[string]string{
 	"chatgpt": "ChatGPT", "gemini": "Gemini", "perplexity": "Perplexity",
-	"aio": "Google AI Overviews", "claude": "Claude", "grok": "Grok",
+	"aio": "Google AI Overviews", "claude": "Claude",
 }
 
 func label(engine string) string {
