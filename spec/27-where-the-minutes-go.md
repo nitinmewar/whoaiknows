@@ -60,7 +60,7 @@ Three things are serial that need not be:
 
 | run | before | after |
 |---|---|---|
-| goresume.io, 10 queries, 5 engines (no aio key), CLI, 2026-09-21 | crawl 1s · profile 2s · queries 14s · engines 51s/50 calls (chatgpt 50s, gemini 40s, perplexity 37s, claude 51s) · judge 11s/4 calls · analyze 45s/3 calls · total 125s, $1.34 | |
+| goresume.io, 10 queries, 5 engines (no aio key), CLI, 2026-09-21 | crawl 1s · profile 2s · queries 14s · engines 51s/50 calls (chatgpt 50s, gemini 40s, perplexity 37s, claude 51s) · judge 11s/4 calls · analyze 45s/3 calls · total 125s, $1.34 | crawl 1s · profile 3s · queries 18s · engines 54s/50 calls (chatgpt 30s, gemini 18s, perplexity 13s, claude 54s) · judge 4s/4 calls · analyze 45s/3 calls · total 125s |
 
 The first line says where the second and third cuts land: at ten queries the
 engines are already parallel, the writer stage is as large as the engines,
@@ -68,3 +68,20 @@ and the judge is small. At fifty queries the engine pool of 8 becomes the
 wall and the judge grows to 25 serial calls; the writer stage does not grow
 with queries. So per-engine concurrency is the cut that pays at plan size,
 and the parallel judge second.
+
+After: at ten queries the total did not move. The judge fell from 11s to 4s
+and three engines finished in half the time, but the wall is the slowest
+engine (Claude with search, 54s for ten calls at four in flight, so about
+20s a call) plus the writer stage (45s) plus the query writer (18s). The
+per-engine pool pays only where the pool was the wall, which is plan size
+(25 to 50 queries), not ten; the next measurement is a real tracked run.
+The two levers this line points at next are Claude's per-call time (its
+search and token settings, spec/01) and the writer stage, which is a fixed
+45s whatever the plan.
+
+Both live runs also lost the artifacts call to malformed JSON from the
+writer (a raw newline in a string, then a reply starting with `<`). Two of
+two is not a fluke: the paste-ready deliverables are failing in production
+and the Go fallbacks hide it. That is its own fix (repair control
+characters and strip a non-JSON preamble before parsing in `jsonTaskOn`),
+filed beside this spec.

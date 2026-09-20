@@ -21,9 +21,11 @@ import (
 )
 
 type Deps struct {
-	Crawler     *crawl.Client
-	LLM         *llm.Client
-	Engines     []engine.Engine
+	Crawler *crawl.Client
+	LLM     *llm.Client
+	Engines []engine.Engine
+	// Concurrency is the cap per engine, not shared across them: with five
+	// engines, up to five times this many calls run together (spec/27).
 	Concurrency int
 }
 
@@ -304,6 +306,29 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	prog.Stage = "judge"
 	report()
 
+	var costMu sync.Mutex // guards r.CostUSD: the judge and the scouts spend concurrently
+
+	// Scouts start the moment the tracked answers are in, beside the judge
+	// rather than after it, on what is left of the budget once the tracked
+	// answers are paid for (r.CostUSD right now). Timed on its own start
+	// stamp and joined before scoring, so no scout judgment ever reaches
+	// Results (spec/25 §2, spec/27).
+	scoutBudget := r.CostUSD
+	scoutsStart := time.Now()
+	var scoutsWG sync.WaitGroup
+	var scoutAnswers []engine.Answer
+	if len(scoutQs) > 0 {
+		scoutsWG.Add(1)
+		go func() {
+			defer scoutsWG.Done()
+			scouts, answers, cost := askScouts(ctx, d, r.Profile, scoutQs, o, m, scoutBudget)
+			costMu.Lock()
+			r.CostUSD += cost
+			costMu.Unlock()
+			r.Scouts, scoutAnswers = scouts, answers
+		}()
+	}
+
 	r.Results = make([]Result, len(r.Answers))
 	byEngine := map[string][]int{}
 	for i, a := range r.Answers {
@@ -312,21 +337,32 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 			byEngine[a.Engine] = append(byEngine[a.Engine], i)
 		}
 	}
-	// One judge call per engine covers all its answers.
+	// One judge call per engine covers all its answers; engines run
+	// concurrently, each writing only its own answers' indices, so a
+	// Company run's judge calls fan out instead of queueing behind each
+	// other (spec/27).
+	var judgeWG sync.WaitGroup
 	for _, idx := range byEngine {
-		texts := make([]string, len(idx))
-		for k, i := range idx {
-			texts[k] = r.Answers[i].Text
-		}
-		js, cost, err := d.LLM.Judge(ctx, r.Profile, texts)
-		r.CostUSD += cost
-		if err != nil {
-			continue // matcher still decides mentions; position/accuracy default
-		}
-		for k, i := range idx {
-			r.Results[i].Brands, r.Results[i].Sentiment, r.Results[i].Accuracy, r.Results[i].Claims = js[k].Brands, js[k].Sentiment, js[k].Accuracy, js[k].WrongClaims
-		}
+		judgeWG.Add(1)
+		go func(idx []int) {
+			defer judgeWG.Done()
+			texts := make([]string, len(idx))
+			for k, i := range idx {
+				texts[k] = r.Answers[i].Text
+			}
+			js, cost, err := d.LLM.Judge(ctx, r.Profile, texts)
+			costMu.Lock()
+			r.CostUSD += cost
+			costMu.Unlock()
+			if err != nil {
+				return // matcher still decides mentions; position/accuracy default
+			}
+			for k, i := range idx {
+				r.Results[i].Brands, r.Results[i].Sentiment, r.Results[i].Accuracy, r.Results[i].Claims = js[k].Brands, js[k].Sentiment, js[k].Accuracy, js[k].WrongClaims
+			}
+		}(idx)
 	}
+	judgeWG.Wait()
 	for i, a := range r.Answers {
 		res := &r.Results[i]
 		if res.Missing {
@@ -352,14 +388,16 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	}
 	finishStage("judge", len(byEngine))
 
-	// After the tracked queries, on what is left of the budget, and judged on
-	// their own: no scout answer is ever in Results (spec/25 §2).
-	var scoutAnswers []engine.Answer
+	// Scouts may still be running past the judge; join before scoring so no
+	// scout judgment can reach Results, and time them on their own stamps so
+	// neither stage's clock borrows from the other.
+	scoutsWG.Wait()
 	if len(scoutQs) > 0 {
-		var cost float64
-		r.Scouts, scoutAnswers, cost = askScouts(ctx, d, r.Profile, scoutQs, o, m, r.CostUSD)
-		r.CostUSD += cost
-		finishStage("scouts", len(scoutAnswers))
+		s := Stage{Name: "scouts", Seconds: time.Since(scoutsStart).Seconds(), Calls: len(scoutAnswers)}
+		r.Stages = append(r.Stages, s)
+		prog.Stages = append(prog.Stages, s)
+		stageStart = time.Now() // the next stage starts its clock after the join, not after the judge
+		report()
 	}
 
 	r.Overall = score.Compute(toScore(r.Results, ""), r.Signals)

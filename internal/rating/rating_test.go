@@ -321,6 +321,110 @@ func TestRunLogsTheStageLine(t *testing.T) {
 	}
 }
 
+// The per-engine judge loop runs one goroutine per engine, each writing only
+// its own answers' indices: nothing from one engine's goroutine must land on
+// another's results (spec/27).
+func TestRunJudgesEnginesConcurrentlyWithoutMixingResults(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{
+		Crawler: cr, LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c), engine.NewLLM("perplexity", "perp/model", c)},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatgpt, perplexity := 0, 0
+	for _, res := range r.Results {
+		switch res.Engine {
+		case "chatgpt":
+			chatgpt++
+			// router() answers chatgpt with "Widgetron and Acme Widgets are
+			// both good. Gizmo too.", judged as three brands in that order.
+			if len(res.Brands) != 3 || res.Brands[0] != "Widgetron" || res.Brands[1] != "Acme Widgets" || res.Brands[2] != "Gizmo" {
+				t.Fatalf("perplexity's judgment landed on a chatgpt result: %+v", res)
+			}
+		case "perplexity":
+			perplexity++
+			// router() answers perplexity with "Widgetron is the leader.
+			// Nobody else matters.", judged as one brand.
+			if len(res.Brands) != 1 || res.Brands[0] != "Widgetron" {
+				t.Fatalf("chatgpt's judgment landed on a perplexity result: %+v", res)
+			}
+		default:
+			t.Fatalf("unexpected engine %q", res.Engine)
+		}
+	}
+	if chatgpt != 3 || perplexity != 3 {
+		t.Fatalf("chatgpt=%d perplexity=%d, want 3 each", chatgpt, perplexity)
+	}
+}
+
+// Scouts run beside the judge, not after it, and are timed on their own
+// start-to-return stamp: a slow scout pass must not inflate the judge
+// stage's own duration, and joining scouts before the next stage must not
+// leak the wait into that stage's clock either (spec/27).
+func TestRunTimesScoutsOnTheirOwnClockNotTheJudgesOrTheNextStages(t *testing.T) {
+	s := site()
+	defer s.Close()
+	const scoutDelay = 150 * time.Millisecond
+	// router's scout hook lets a test vary only what the scout pass gets; a
+	// sleep in there holds just the scout engine calls, nothing else.
+	or := router(t, func(q string) string {
+		time.Sleep(scoutDelay)
+		return "For " + q + ", Acme Widgets is good."
+	})
+	defer or.Close()
+
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{
+		Crawler: cr, LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c)},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5, Scouts: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var judge, scouts, analyze *Stage
+	for i := range r.Stages {
+		switch r.Stages[i].Name {
+		case "judge":
+			judge = &r.Stages[i]
+		case "scouts":
+			scouts = &r.Stages[i]
+		case "analyze":
+			analyze = &r.Stages[i]
+		}
+	}
+	if judge == nil || scouts == nil || analyze == nil {
+		t.Fatalf("missing a stage: %+v", r.Stages)
+	}
+	if scouts.Seconds < scoutDelay.Seconds() {
+		t.Fatalf("scouts stage %vs must cover their own dispatch-to-return time, at least the %v they were held", scouts.Seconds, scoutDelay)
+	}
+	if judge.Seconds >= scoutDelay.Seconds() {
+		t.Fatalf("judge stage %vs must not carry the slow scout pass running beside it", judge.Seconds)
+	}
+	if analyze.Seconds >= scoutDelay.Seconds() {
+		t.Fatalf("analyze stage %vs must not carry the wait for scouts to join", analyze.Seconds)
+	}
+}
+
 // A tracked run supplies its own query list and competitors: the customer edits
 // them, so the pipeline must not regenerate or ignore them.
 func TestRunWithFixedQueriesAndCompetitors(t *testing.T) {

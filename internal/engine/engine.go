@@ -178,10 +178,13 @@ func Run(ctx context.Context, engines []Engine, queries []string, concurrency in
 	return RunBudget(ctx, engines, queries, concurrency, 0, m, nil)
 }
 
-// RunBudget is Run with a cap in dollars; zero means no cap. Dispatch stops
-// once the money already spent reaches the cap, so the overshoot is bounded by
-// one in-flight call per worker. The answers not asked are recorded as skipped
-// rather than left missing, so the run can be failed with the reason.
+// RunBudget is Run with a cap in dollars; zero means no cap. concurrency is
+// the cap per engine, not shared across them, so five engines run up to five
+// times concurrency calls together and one slow engine cannot hold up the
+// others' slots (spec/27). Dispatch stops once the money already spent
+// reaches the cap, so the overshoot is bounded by one in-flight call per
+// worker. The answers not asked are recorded as skipped rather than left
+// missing, so the run can be failed with the reason.
 //
 // each, when set, sees every answer the moment it is decided, skipped ones
 // included, so a live page can fill its grid. It is called from the worker
@@ -192,7 +195,9 @@ func RunBudget(ctx context.Context, engines []Engine, queries []string, concurre
 		q string
 	}
 	var jobs []job
+	sems := make(map[Engine]chan struct{}, len(engines))
 	for _, e := range engines {
+		sems[e] = make(chan struct{}, concurrency)
 		for _, q := range queries {
 			jobs = append(jobs, job{e, q})
 		}
@@ -204,7 +209,6 @@ func RunBudget(ctx context.Context, engines []Engine, queries []string, concurre
 			each(a)
 		}
 	}
-	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	spent := 0.0
@@ -212,6 +216,7 @@ func RunBudget(ctx context.Context, engines []Engine, queries []string, concurre
 		wg.Add(1)
 		go func(i int, j job) {
 			defer wg.Done()
+			sem := sems[j.e]
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			mu.Lock()

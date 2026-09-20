@@ -26,7 +26,11 @@ func scoutPipeline(t *testing.T, text string, o Options) *Rating {
 	cr := crawl.NewClient()
 	cr.AllowPrivate = true
 	deps := Deps{
-		Crawler: cr, LLM: c, Concurrency: 4,
+		// Concurrency 1: with 3 tracked queries fitting inside a higher
+		// per-engine cap (spec/27), none would ever be dispatched after the
+		// cost cap trips, and TestScoutsAreSkippedFirstAtTheCostCap needs at
+		// least one skipped tracked answer to prove the cap was hit.
+		Crawler: cr, LLM: c, Concurrency: 1,
 		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c), engine.NewLLM("perplexity", "perp/model", c)},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

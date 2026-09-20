@@ -8,13 +8,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"geo/internal/crawl"
 )
 
-// fakeRouter answers based on the task tag in the system prompt.
+// fakeRouter answers based on the task tag in the system prompt. calls is
+// guarded by a mutex: Judge now fans batches out concurrently, so more than
+// one request can land here at once.
 func fakeRouter(t *testing.T, calls *[]map[string]any, reply func(body map[string]any, n int) string) *httptest.Server {
+	var mu sync.Mutex
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-key" {
 			t.Errorf("missing auth header")
@@ -22,8 +27,11 @@ func fakeRouter(t *testing.T, calls *[]map[string]any, reply func(body map[strin
 		raw, _ := io.ReadAll(r.Body)
 		var body map[string]any
 		json.Unmarshal(raw, &body)
+		mu.Lock()
 		*calls = append(*calls, body)
-		content := reply(body, len(*calls))
+		n := len(*calls)
+		mu.Unlock()
+		content := reply(body, n)
 		fmt.Fprintf(w, `{"model":"m","choices":[{"message":{"role":"assistant","content":%q,"annotations":[{"type":"url_citation","url_citation":{"url":"https://cited.example/a"}}]}}],"usage":{"cost":0.0123}}`, content)
 	}))
 }
@@ -367,8 +375,10 @@ func TestJudgeBatchesLongRuns(t *testing.T) {
 
 func TestJudgeSurvivesOneFailedBatch(t *testing.T) {
 	var calls []map[string]any
+	// Batches now run concurrently, so a fake router must route by what the
+	// prompt asks for, never by call order (CLAUDE.md).
 	srv := fakeRouter(t, &calls, func(body map[string]any, n int) string {
-		if n <= 2 { // the first batch, both its attempts
+		if strings.Contains(msgs(body), "answer 0") { // "answer 0" only appears in the first batch (0-9), never "answer 10".."14"
 			return "not json"
 		}
 		items := make([]string, strings.Count(msgs(body), "Answer "))
@@ -391,6 +401,78 @@ func TestJudgeSurvivesOneFailedBatch(t *testing.T) {
 	}
 	if len(js) != 15 || len(js[0].Brands) != 0 || len(js[12].Brands) != 1 {
 		t.Fatalf("failed batch should be empty, later batches intact: %+v", js)
+	}
+}
+
+// Three batches on a router that sleeps 50ms per call must finish in well
+// under the sum of the sleeps, since judgeParallel runs them together, and
+// each result must still land at its own index however the batches finish
+// (spec/27).
+func TestJudgeBatchesRunInParallel(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
+		time.Sleep(50 * time.Millisecond)
+		msgs := body["messages"].([]any)
+		user := msgs[len(msgs)-1].(map[string]any)["content"].(string)
+		var items []string
+		for _, line := range strings.Split(user, "\n") {
+			if strings.HasPrefix(line, "answer-") {
+				items = append(items, fmt.Sprintf(`{"brands":[%q],"sentiment":"neutral","accuracy":"ok"}`, line))
+			}
+		}
+		return `{"answers":[` + strings.Join(items, ",") + `]}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+
+	answers := make([]string, 25) // 3 batches: 10, 10, 5
+	for i := range answers {
+		answers[i] = fmt.Sprintf("answer-%02d", i)
+	}
+	start := time.Now()
+	js, cost, err := c.Judge(context.Background(), Profile{Name: "Acme"}, answers)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if elapsed > 120*time.Millisecond {
+		t.Fatalf("3 batches of 50ms took %v: not running in parallel", elapsed)
+	}
+	if len(calls) != 3 {
+		t.Fatalf("want 3 batch calls, got %d", len(calls))
+	}
+	if cost <= 0 {
+		t.Fatal("cost must be summed across the concurrent batches")
+	}
+	for i, j := range js {
+		want := fmt.Sprintf("answer-%02d", i)
+		if len(j.Brands) != 1 || j.Brands[0] != want {
+			t.Fatalf("judgment %d = %+v, want brand %q: results must land at their own index", i, j, want)
+		}
+	}
+}
+
+// A run where every batch fails is still an error, even fanned out.
+func TestJudgeAllBatchesFailingIsAnError(t *testing.T) {
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(map[string]any, int) string { return "not json" })
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+
+	answers := make([]string, 25) // 3 batches, all of them fail
+	for i := range answers {
+		answers[i] = fmt.Sprintf("answer %d", i)
+	}
+	js, _, err := c.Judge(context.Background(), Profile{Name: "Acme"}, answers)
+	if err == nil {
+		t.Fatal("all batches failing must be an error")
+	}
+	for i, j := range js {
+		if len(j.Brands) != 0 {
+			t.Fatalf("judgment %d should be empty: %+v", i, j)
+		}
 	}
 }
 
