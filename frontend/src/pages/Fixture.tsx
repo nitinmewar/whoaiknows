@@ -100,6 +100,11 @@ const account: Me = {
 // `?plan=none|canceled|past_due` swaps the plan state, so every surface the
 // entitlement table drives — the banner, the billing page, the four full
 // report CTAs — can be seen in each state without touching an account.
+//
+// `?plan=none` now shows the billing wall instead of this page: the layout
+// stubs its /api/me, so the wall reads the fixture account like everything
+// else does. That is the state, not a broken fixture. `?plan=canceled` is
+// the one that renders the whole dashboard with its paid actions locked.
 function fixtureAccount(): Me {
   const plan = new URLSearchParams(location.search).get('plan') as Me['user']['plan_status'] | null
   if (!plan) return account

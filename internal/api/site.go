@@ -101,9 +101,12 @@ type marketReq struct {
 	Language string `json:"language"`
 }
 
-// setMarket stores the country and language tracked runs ask in. It needs a
-// session but not a plan: a customer picks their market before paying, and
-// the run that spends money is gated where the money is spent.
+// setMarket stores the country and language tracked runs ask in. It is
+// s.everPaid: it used to be s.authed, on the reasoning that a customer picks
+// their market before paying, which was true while the whole setup lived in
+// front of the paywall. Setup is now behind it (PRD §7.2, §8), so the market
+// belongs to an account that has a plan or once had one. It still spends
+// nothing, which is why a lapsed customer may change it.
 func (s *Server) setMarket(w http.ResponseWriter, r *http.Request, u db.User) {
 	var req marketReq
 	if !decode(w, r, &req) {

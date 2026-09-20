@@ -1,5 +1,18 @@
 # Spec 07: The live run (proposed 2026-09-09)
 
+> **Amended 2026-09-20 by the paywall change (PRD §8, spec/05 §Decisions).**
+> The in-app half of this spec is behind the plan now. An account that has
+> never paid gets the billing prompt on every `/app` route, so the domain
+> field, the in-app live page and the in-app reveal are screens a customer
+> reaches after checkout, not before. Nothing about the *rating* changed:
+> `POST /api/rate` is still open, the public `/r/{slug}` page still runs the
+> whole live page for anyone, the landing form still prefills a signed-in
+> address, and a finished rating still arrives as `claimable` on `/api/me`
+> and is still attachable by an account with no plan. What moved is where a
+> signed-up visitor starts one — on the public page rather than inside the
+> app — and the billing prompt links there when the account has no domain of
+> its own yet.
+
 A rating takes about two minutes. Today the page shows grey boxes for all of
 it, and a signed-in account has to leave the app to start one. This spec makes
 the wait the most convincing two minutes of the product, and keeps a signed-in
@@ -55,10 +68,13 @@ one column per engine, cells landing as a tick or a cross as answers arrive,
 and a running "named in x of y" line. On `retry` one plain sentence says the
 last attempt failed and another is starting.
 
-In the app: no site and nothing claimable shows a domain field; a pending
-claimable shows the live page; done shows the score ring, attaches the site in
-the background and offers the dashboard. The public shell shows "Dashboard"
-when a session exists, and the landing form prefills the email.
+In the app, for an account with a plan (see the note at the top): no site
+and nothing claimable shows a domain field; a pending claimable shows the
+live page; done shows the score ring, attaches the site in the background and
+offers the dashboard. An account with no plan sees the billing prompt on all
+three, and starts its first rating from the public page. The public shell
+shows "Dashboard" when a session exists, and the landing form prefills the
+email.
 
 Not in this spec: progress for weekly runs (`runs` has no column; the
 callback is there when it is wanted).

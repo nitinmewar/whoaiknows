@@ -51,6 +51,7 @@ func TestFixesDoneKeepTheirBaselineAndShowTheMove(t *testing.T) {
 	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
 	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
 	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@b.co")
 	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
 
 	before := rating.Rating{
@@ -122,8 +123,11 @@ func TestFixesDoneKeepTheirBaselineAndShowTheMove(t *testing.T) {
 	if st != 200 || len(fixes) != 0 {
 		t.Fatalf("unmark: %d %v", st, out)
 	}
-	// Another account cannot mark or read anything of this site's.
+	// Another account cannot mark or read anything of this site's. The
+	// stranger pays too, so what refuses them is ownership and not money —
+	// otherwise the paywall answers first and this proves nothing.
 	other := signedIn(t, s, srv, "stranger@b.co")
+	activate(t, s, "stranger@b.co")
 	if st, _ := other.post("/api/site/fixes/done", map[string]string{"key": "faq"}, true); st != 404 {
 		t.Fatalf("stranger: %d", st)
 	}
@@ -138,6 +142,7 @@ func TestFixesCarryTheirVerificationBack(t *testing.T) {
 	slug := finishedRating(t, s, "acme.com", "owner@v.co")
 	c := signedIn(t, s, srv, "owner@v.co")
 	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@v.co")
 	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@v.co").ID)
 	runWith(t, s, site.ID, rating.Rating{
 		Overall: score.Breakdown{Score: 30},
@@ -234,6 +239,7 @@ func TestFixesCarryTheirBucketToTheApp(t *testing.T) {
 	s.DB.CreateUser(ctx, "owner@bk.co", auth.HashPassword("rightpassword"))
 	c.post("/api/auth/login", map[string]string{"email": "owner@bk.co", "password": "rightpassword"}, true)
 	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@bk.co")
 	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@bk.co").ID)
 	runWith(t, s, site.ID, rt)
 	_, out = c.get("/api/site/latest")
