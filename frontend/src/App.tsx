@@ -24,6 +24,8 @@ import AdminPage from './pages/Admin'
 import PerceptionPage from './pages/Perception'
 import { ProfilePage, SettingsPage } from './pages/Account'
 import { AppNotFound, PublicNotFound } from './pages/NotFound'
+import { PrivacyPage, TermsPage } from './pages/Legal'
+import { ConsentBanner } from './components/Consent'
 // Dev only, and LAZY on purpose. A static import did not shake out: the module
 // installs a fetch stub at load, so the bundler kept it and the fixture's own
 // data ("Bike Gallery") shipped to customers in the production bundle. Behind a
@@ -110,6 +112,10 @@ export default function App() {
         <CssBaseline />
         <RouteTitle />
         <ScrollOnNavigate />
+        {/* Before the routes, so a keyboard reaches the question first rather
+            than after a whole page of links. It draws itself at the foot of
+            the screen and disappears the moment it is answered either way. */}
+        <ConsentBanner />
         <Routes>
           <Route element={<PublicShell />}>
             <Route path="/" element={<Landing />} />
@@ -118,6 +124,13 @@ export default function App() {
             <Route path="/login" element={<AuthPage mode="login" />} />
             <Route path="/signup" element={<AuthPage mode="signup" />} />
             <Route path="/auth/magic" element={<MagicVerifyPage />} />
+            {/* The footer has linked to both of these since the chrome came
+                out of Landing.tsx, and neither had a route: spa() answered
+                index.html for them, so /privacy and /terms were the marketing
+                page under a 200. They sit inside PublicShell so they wear the
+                landing's header and footer like the auth pages do. */}
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
             {/* Every public path that matches nothing. Inside PublicShell, so
                 it wears the landing's header and footer like the auth pages
                 do — without the landing's own files being touched. */}
