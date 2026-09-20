@@ -167,15 +167,52 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/r/{slug}", s.result)
 	mux.HandleFunc("GET /api/r/{slug}/full", s.full)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	// Ahead of the catch-all, and exact patterns so Go's mux prefers them:
+	// both used to fall through spa() and answer index.html as text/html.
+	mux.HandleFunc("GET /robots.txt", s.robots)
+	mux.HandleFunc("GET /sitemap.xml", s.sitemap)
 	mux.Handle("GET /", spa())
 	return s.headers(s.csrf(mux))
 }
 
-// spa serves the built frontend; unknown paths fall back to index.html so
-// client-side routes like /r/{slug} load.
+// clientRoute is every path the React router has a screen for
+// (frontend/src/App.tsx). It lives here because the STATUS CODE is a fact only
+// the server can state, and a crawler reads the status and not the page.
+//
+// Without it /nope answered 200 with a whole page behind it, so every made-up
+// URL on the domain was an indexable page and a mistyped link was a real one.
+// frontend/src/components/RouteEmpty.tsx carries useNoIndex, which was the
+// half of this a browser can do; this is the other half, and the one a crawler
+// that does not run JavaScript ever sees.
+//
+// Yes, it is App.tsx's route table written twice. The alternative is a soft
+// 404 forever. A public route added there and not here answers 404 while
+// rendering fine, which is a visible break rather than a silent one.
+func clientRoute(p string) bool {
+	switch p {
+	case "/", "/login", "/signup", "/auth/magic", "/privacy", "/terms":
+		return true
+	}
+	if p == "/app" || strings.HasPrefix(p, "/app/") {
+		return true
+	}
+	// /r/{slug} and /r/{slug}/full. The slug is not checked against anything:
+	// whether a rating exists is /api/r/{slug}'s answer, not this handler's.
+	if rest, ok := strings.CutPrefix(p, "/r/"); ok {
+		rest = strings.TrimSuffix(rest, "/full")
+		return rest != "" && !strings.Contains(rest, "/")
+	}
+	return false
+}
+
+// spa serves the built frontend; a path with no file behind it falls back to
+// index.html so client-side routes like /r/{slug} load. A path that is no
+// route either gets the same body with a 404 status, so the reader still sees
+// the not-found screen inside the landing's chrome and a crawler is told.
 func spa() http.Handler {
 	sub, _ := fs.Sub(dist, "dist")
 	files := http.FileServer(http.FS(sub))
+	index, _ := fs.ReadFile(sub, "index.html")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/")
 		if p == "" {
@@ -193,8 +230,11 @@ func spa() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		r.URL.Path = "/"
-		files.ServeHTTP(w, r)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if !clientRoute(r.URL.Path) {
+			w.WriteHeader(http.StatusNotFound)
+		}
+		w.Write(index)
 	})
 }
 

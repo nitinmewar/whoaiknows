@@ -1,0 +1,530 @@
+import type { ReactNode } from 'react'
+import { Link as RouterLink } from 'react-router-dom'
+import { Box, Link, Typography } from '@mui/material'
+import { AuthHead } from './Auth'
+import { AnalyticsChoice } from '../components/Consent'
+import { PLANS } from '../plan'
+import { mono, useTokens } from '../theme'
+
+// The two pages the footer has linked to since the chrome was lifted out of
+// Landing.tsx, neither of which existed: /privacy and /terms both fell through
+// spa() to index.html and answered 200, so the footer of every public page —
+// on a product taking subscription payments — pointed at the marketing page.
+//
+// ---------------------------------------------------------------------------
+// AUTHOR REVIEW REQUIRED BEFORE MERGE.
+//
+// Every factual claim below was read out of this repository's own code and
+// schema, and nothing describes a practice the product does not have. That is
+// as far as an engineer can take it. What the company *promises* — who the
+// contracting entity is, where it is, whose law governs, what a refund is
+// worth, what liability is capped at — is not in the code and is not invented
+// here. Those sit in the text as [BRACKETED CAPITALS] and must be filled in or
+// struck out by the author, who is the one who will be held to them.
+//
+// The placeholders, in one list, so none is missed:
+//   [COMPANY LEGAL NAME]            the contracting entity, both pages
+//   [REGISTERED ADDRESS]            privacy §1 and terms §1
+//   [COUNTRY OF INCORPORATION]      terms §1
+//   [GOVERNING LAW AND COURTS]      terms §14
+//   [REFUND POLICY]                 terms §7 — see the PR notes; there is no
+//                                   refund policy anywhere in the product today
+//   [LIABILITY CAP]                 terms §12
+//   [EU/UK REPRESENTATIVE]          privacy §9, only if the entity sits outside
+//                                   the EU and UK and sells into them
+//   [SUPERVISORY AUTHORITY]         privacy §9, follows from the jurisdiction
+// ---------------------------------------------------------------------------
+
+const UPDATED = '21 September 2026'
+const CONTACT = 'hello@whoaiknows.com'
+
+// The reading measure for a document. The product's own prose sits at 40ch
+// because it is captions and notes; this is a page someone reads end to end.
+const measure = { fontSize: 17, lineHeight: 1.62, maxWidth: '68ch' } as const
+
+function P({ children }: { children: ReactNode }) {
+  return <Typography sx={{ ...measure, mt: 2 }}>{children}</Typography>
+}
+
+function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  const t = useTokens()
+  return (
+    <Box component="section" sx={{ mt: { xs: 5, md: 6 } }}>
+      <Typography
+        variant="h2"
+        sx={{ fontSize: 'clamp(1.1875rem, 1.05rem + 0.5vw, 1.375rem)', lineHeight: 1.25, letterSpacing: '-0.015em', m: 0 }}
+      >
+        <Box component="span" sx={{ fontFamily: mono, fontSize: 13, color: t.faint, mr: 1.5 }}>{n}</Box>
+        {title}
+      </Typography>
+      {children}
+    </Box>
+  )
+}
+
+// Rows under hairlines. The system has no bulleted list and no card; a list
+// here is the same object as a list anywhere else in the product.
+function Rows({ children }: { children: ReactNode }) {
+  return <Box component="ul" sx={{ ...measure, listStyle: 'none', m: 0, mt: 2.5, p: 0 }}>{children}</Box>
+}
+
+function Row({ children }: { children: ReactNode }) {
+  const t = useTokens()
+  return (
+    <Box
+      component="li"
+      sx={{ py: 1.5, borderTop: 1, borderColor: t.border, '&:first-of-type': { borderTop: 0, pt: 0 } }}
+    >
+      {children}
+    </Box>
+  )
+}
+
+// The thing a row is about, named before it is described. 500 is the heaviest
+// weight General Sans ships and the heaviest the system allows.
+function Term({ children }: { children: ReactNode }) {
+  return <Box component="span" sx={{ fontWeight: 500 }}>{children}</Box>
+}
+
+// A value quoted from the code — a cookie name, a storage key — is evidence,
+// and evidence is set in mono everywhere in this product.
+function Code({ children }: { children: ReactNode }) {
+  const t = useTokens()
+  return <Box component="code" sx={{ fontFamily: mono, fontSize: '0.9em', color: t.muted }}>{children}</Box>
+}
+
+function Updated() {
+  const t = useTokens()
+  return (
+    <Typography sx={{ fontFamily: mono, fontSize: 13, color: t.faint, mt: 3 }}>
+      Last updated {UPDATED}
+    </Typography>
+  )
+}
+
+function Mail() {
+  return <Link href={`mailto:${CONTACT}`}>{CONTACT}</Link>
+}
+
+// ---------------------------------------------------------------------------
+
+export function PrivacyPage() {
+  return (
+    <AuthHead label="Privacy" head="What we keep," lead="and who else sees it.">
+      <Updated />
+
+      <Section n={1} title="Who this is about">
+        <P>
+          Who AI Knows is run by [COMPANY LEGAL NAME], of [REGISTERED ADDRESS]. We decide what
+          happens to the personal data described here, which makes us its controller. Write to us
+          at <Mail /> about anything on this page.
+        </P>
+      </Section>
+
+      <Section n={2} title="What we collect, and when">
+        <P>
+          We collect four things, and each one has a moment it arrives in. Nothing is bought from
+          anyone, and nothing is inferred about you from anywhere else.
+        </P>
+        <Rows>
+          <Row>
+            <Term>When you run a free rating.</Term> Your email address, the domain you typed, and
+            a one-way hash of your IP address. The hash is what stops one person spending the
+            day&rsquo;s free ratings; we do not store the address itself and we do not write it to
+            our logs.
+          </Row>
+          <Row>
+            <Term>When you make an account.</Term> Your email address. If you set a password we
+            store it hashed with argon2id, never the password. Sign-in links and session tokens are
+            stored only as hashes, so a copy of our database does not sign anyone in.
+          </Row>
+          <Row>
+            <Term>When you pay.</Term> We never see your card. Polar is the merchant of record and
+            takes the payment; we keep the customer and subscription references Polar gives us,
+            which plan you are on, whether it is live, and when the period ends.
+          </Row>
+          <Row>
+            <Term>When we produce a rating.</Term> We fetch the pages of the domain you gave us and
+            the third-party pages the AI assistants cited in their answers, and we keep that text,
+            the assistants&rsquo; answers and our analysis of them. Those pages are written by other
+            people and can contain personal data — a founder&rsquo;s name on an about page, an author
+            byline on a review. We keep them as they were published, and we do not go looking for
+            the people in them.
+          </Row>
+        </Rows>
+      </Section>
+
+      <Section n={3} title="Your rating page is public">
+        <P>
+          A finished free rating gets a page at a public address. Anyone with the link can read it.
+          It shows the domain and the score; it never shows the email address that asked for it.
+          The address itself contains the domain, so the link is not a secret — treat it as
+          something you can share, because that is what it is.
+        </P>
+        <P>
+          The full report behind it is not public. It needs you to be signed in, to be the account
+          the rating belongs to, and to have a live plan.
+        </P>
+        <P>
+          Anyone can ask us to rate any domain, including one they have nothing to do with. If a
+          page rates a website of yours and you want it taken down, write to <Mail /> and say which
+          one. We will remove it.
+        </P>
+      </Section>
+
+      <Section n={4} title="Cookies, and what else your browser keeps">
+        <P>
+          Two cookies, both strictly necessary, neither used to follow you anywhere.
+        </P>
+        <Rows>
+          <Row>
+            <Term><Code>sid</Code></Term> — your signed-in session. It is
+            HttpOnly, so the page cannot read it, SameSite=Lax, Secure in production, and it lasts
+            30 days. Signing out deletes it.
+          </Row>
+          <Row>
+            <Term><Code>csrf</Code></Term> — a token the page reads and sends
+            back on every write, which is how we know a request came from our own screens and not
+            from someone else&rsquo;s. It is deliberately readable by the page, SameSite=Strict,
+            Secure in production, and it lasts a day.
+          </Row>
+        </Rows>
+        <P>
+          Your browser also keeps three preferences for you, on your own machine, that never reach
+          us: <Code>theme</Code> (dark or light), <Code>wk.plan</Code> (the plan you clicked, so
+          the choice survives the way to the till) and <Code>wk.analytics</Code> (your answer to
+          section 5).
+        </P>
+        <P>
+          The analytics SDK we bundle sets no cookie and keeps its own identifiers in memory for
+          the life of the page.
+        </P>
+      </Section>
+
+      <Section n={5} title="Analytics, and your choice">
+        <P>
+          We count page views with OpenPanel so we can see which pages get read. It does not run
+          until you say yes, and saying no is one click and keeps working.
+        </P>
+        <P>
+          What it never receives: your email address, and the domain you asked us to rate. The
+          address of every page you are on is rewritten before it leaves the browser — a rating
+          page is reported as <Code>/r/:slug</Code> and never as the domain, the page title is
+          dropped because a rating page titles itself after the business, and the page you arrived
+          from is reduced the same way.
+        </P>
+        <AnalyticsChoice />
+      </Section>
+
+      <Section n={6} title="Who else receives data">
+        <P>
+          These are the companies that process something on our behalf, and the one thing each of
+          them gets. We do not sell personal data to anyone, and there is no advertising network
+          anywhere in this product.
+        </P>
+        <Rows>
+          <Row>
+            <Term>Polar</Term> — payments, as merchant of record. Your email address and an account
+            reference when you start a checkout. They hold the card, we never do.
+          </Row>
+          <Row>
+            <Term>Resend</Term> — email. Your address and the message: a sign-in link, or your
+            weekly report.
+          </Row>
+          <Row>
+            <Term>OpenRouter</Term> — the language models that produce every rating. The pages we
+            read and the questions we ask. Not your email address, and not your IP address.
+          </Row>
+          <Row>
+            <Term>Serper</Term> — Google AI Overviews. The buying question, a country code and a
+            language code. Nothing about you.
+          </Row>
+          <Row>
+            <Term>OpenPanel</Term> — page-view analytics, and only after you have said yes.
+          </Row>
+          <Row>
+            <Term>DuckDuckGo</Term> — one image. The dashboard draws the favicon of the domain you
+            track, which means asking their icon service for it. Every other logo in the product is
+            drawn as a monogram, so your competitors are never named to anyone.
+          </Row>
+          <Row>
+            <Term>Our own crawler</Term> — not a third party, but worth saying plainly: producing a
+            rating means fetching the domain you gave us and the third-party pages the assistants
+            cited. Those websites see the request and our user agent in their own logs, as they
+            would any other visitor.
+          </Row>
+          <Row>
+            <Term>[HOSTING AND CDN PROVIDER]</Term> — running the service. Their edge logs contain
+            IP addresses, as the logs of any web host do.
+          </Row>
+        </Rows>
+      </Section>
+
+      <Section n={7} title="How long we keep it">
+        <P>
+          Expired sessions, and sign-in links that have been used or have run out, are deleted by a
+          cleanup that runs weekly — so within about a week of expiring.
+        </P>
+        <P>
+          Everything else we keep until you ask us to delete it: your account, your ratings, the
+          runs behind them and the pages we read to produce them. There is no automatic expiry on
+          any of it, and we would rather say so than print a number we do not keep.
+        </P>
+      </Section>
+
+      <Section n={8} title="Getting a copy, or getting it deleted">
+        <P>
+          Write to <Mail /> from the address on the account and say what you want: a copy of what
+          we hold, a correction, or deletion. We will do it within 30 days.
+        </P>
+        <P>
+          There is no button for this in the product yet. It is done by hand, which is why it is an
+          email address and not a screen. If that changes, this page changes with it.
+        </P>
+      </Section>
+
+      <Section n={9} title="Your rights">
+        <P>
+          If you are in the UK or the EU, the law gives you the right to see what we hold, to have
+          it corrected, to have it deleted, to get it in a portable form, to object to how we use
+          it, and to ask us to restrict what we do with it while something is being sorted out.
+          Section 8 is how you use any of them. You can also complain to [SUPERVISORY AUTHORITY].
+        </P>
+        <P>
+          Our lawful bases: performing the contract, for everything the product does for a paying
+          account; legitimate interests, for keeping the free rating from being abused and for
+          keeping the service secure; and consent, for analytics, which you can withdraw in
+          section 5 as easily as you gave it.
+        </P>
+        <P>[EU/UK REPRESENTATIVE, IF THE ENTITY IS OUTSIDE BOTH.]</P>
+      </Section>
+
+      <Section n={10} title="Where the data is">
+        <P>
+          The service and its database run in [HOSTING REGION]. The companies in section 6 process
+          data in their own regions, which may be outside the UK and the EU; where that is so,
+          transfers rely on the standard contractual clauses or the provider&rsquo;s own approved
+          transfer mechanism.
+        </P>
+      </Section>
+
+      <Section n={11} title="Children">
+        <P>
+          This is a tool for businesses. It is not meant for anyone under 16, and we do not
+          knowingly keep data about them. If you think we have some, tell us and it goes.
+        </P>
+      </Section>
+
+      <Section n={12} title="Changes">
+        <P>
+          When this page changes, the date at the top changes. If a change means something
+          materially different happens to data we already hold, we will email the account before it
+          takes effect rather than quietly editing this page.
+        </P>
+        <P>
+          The terms that go with this are at <Link component={RouterLink} to="/terms">Terms</Link>.
+        </P>
+      </Section>
+    </AuthHead>
+  )
+}
+
+// ---------------------------------------------------------------------------
+
+export function TermsPage() {
+  return (
+    <AuthHead label="Terms" head="What you are buying," lead="and what we owe you.">
+      <Updated />
+
+      <Section n={1} title="Who you are agreeing with">
+        <P>
+          These terms are between you and [COMPANY LEGAL NAME], a company incorporated in
+          [COUNTRY OF INCORPORATION] at [REGISTERED ADDRESS]. Using Who AI Knows means accepting
+          them. If you are agreeing on behalf of a company, you are saying you may.
+        </P>
+      </Section>
+
+      <Section n={2} title="What the service does">
+        <P>
+          We ask AI assistants the questions your buyers ask, and measure whether they recommend
+          you. We read your website and the pages those assistants cite, score what we find, and
+          list the changes worth making. A free rating does this once. A plan does it every week
+          and keeps the history, so a change means something.
+        </P>
+      </Section>
+
+      <Section n={3} title="Your account">
+        <P>
+          One account, one email address. Keep it to yourself — anything done through your account
+          is treated as done by you. Tell us at <Mail /> if you think someone else is in it.
+        </P>
+      </Section>
+
+      <Section n={4} title="The plans">
+        <P>
+          Three plans. What separates them is how many buying questions we track and how many
+          competitors we watch beside you.
+        </P>
+        <Rows>
+          {PLANS.map((p) => (
+            <Row key={p.key}>
+              <Term>{p.name}</Term> — {p.price}
+              {p.yearPrice ? `, or ${p.yearPrice}` : ''}. {p.queries} questions and {p.rivals}{' '}
+              competitors, tracked weekly
+              {p.perDomain ? ', priced for each domain you track' : ''}.
+            </Row>
+          ))}
+        </Rows>
+        <P>
+          Prices exclude any tax that applies where you are; Polar adds it at the checkout. The
+          current prices and what each plan includes are always the ones on
+          the <Link component={RouterLink} to="/#pricing">pricing section</Link>, and those are the
+          ones you are charged.
+        </P>
+      </Section>
+
+      <Section n={5} title="Paying, and renewing">
+        <P>
+          Payment goes through Polar, who are the merchant of record for every sale. That means
+          your contract for the payment itself is with them, they handle the card and the tax, and
+          the receipt comes from them. We never see or store card details.
+        </P>
+        <P>
+          A plan renews automatically at the end of each period, at the price then published, until
+          you cancel it. If a payment fails we will keep the plan running for a short while and
+          tell you to update the card; if it keeps failing, the plan lapses.
+        </P>
+      </Section>
+
+      <Section n={6} title="Cancelling, and what happens to your data">
+        <P>
+          Cancel whenever you like, from the billing screen. There is no notice period and nothing
+          to ask us for.
+        </P>
+        <Rows>
+          <Row>
+            <Term>Until the period ends</Term> — nothing changes. You have paid for it and the
+            weekly runs keep going.
+          </Row>
+          <Row>
+            <Term>After it ends</Term> — the weekly runs stop, and so do new full reports, new
+            drafts and the exports. Everything you had already is still there: every run, every
+            score, the whole history. A week of AI answers that went unmeasured cannot be bought
+            back later, so we do not delete the ones you paid for.
+          </Row>
+          <Row>
+            <Term>If you want it gone</Term> — cancelling does not delete anything. Ask us, and we
+            delete it. That is section 8 of the{' '}
+            <Link component={RouterLink} to="/privacy">privacy policy</Link>.
+          </Row>
+        </Rows>
+      </Section>
+
+      <Section n={7} title="Refunds">
+        <P>[REFUND POLICY. There is none anywhere in the product today, and this page must not
+          invent one. Decide the answer to two questions and write it here in plain English: is a
+          part-used period refundable, and within what window. Note for the author, to be deleted
+          before this ships: a refund issued in Polar does not cancel the subscription or close off
+          access in the product — that is a separate action, and today it is a manual one.]</P>
+      </Section>
+
+      <Section n={8} title="What you may not do">
+        <Rows>
+          <Row>Resell the service, or run it for other people as if it were yours.</Row>
+          <Row>
+            Use it to attack, overload or probe anything — ours, or the websites we fetch on your
+            behalf.
+          </Row>
+          <Row>
+            Ask us to crawl a domain you have no legitimate interest in, or use the free rating in
+            bulk to build a list of other people&rsquo;s scores.
+          </Row>
+          <Row>
+            Work around the limits of your plan — with extra accounts, or any other way.
+          </Row>
+          <Row>
+            Break the law with it, or use it to harass a business or the people behind one.
+          </Row>
+        </Rows>
+        <P>
+          If you do any of these we may suspend the account. Where the problem can be fixed, we
+          will say what it is first.
+        </P>
+      </Section>
+
+      <Section n={9} title="What a rating is, and what it is not">
+        <P>
+          Every rating is produced by third-party language models. We do not control them, we did
+          not train them, and their answers change — the same question can be answered differently
+          an hour later, and a model can be replaced by its vendor without telling anyone.
+        </P>
+        <P>
+          So a score is a measurement of one sample at one moment, not a fact about your business
+          and not a promise about what any assistant will say tomorrow. The fixes we list are
+          suggestions from a model about what tends to help; they are not professional advice, and
+          doing them does not guarantee that a score moves. Anything an assistant says about you,
+          right or wrong, is that assistant&rsquo;s, not ours — we report it, we do not endorse it.
+        </P>
+        <P>
+          Decide what to do with your own website the way you would with any other measurement.
+        </P>
+      </Section>
+
+      <Section n={10} title="Your website, and your content">
+        <P>
+          You keep everything of yours. By entering a domain you confirm you may ask us to fetch it,
+          and you let us fetch it, read it and store what we read for as long as we run ratings for
+          you. The copy we draft for your pages is yours to use however you like.
+        </P>
+        <P>
+          We fetch pages the way any well-behaved crawler does, and we read each site&rsquo;s
+          robots.txt before we do.
+        </P>
+      </Section>
+
+      <Section n={11} title="Availability">
+        <P>
+          We do not promise an uptime figure, because we do not measure one yet and a number we do
+          not measure is not a commitment. The service is provided as it is. If a weekly run does
+          not happen because something of ours broke, tell us and we will run it.
+        </P>
+      </Section>
+
+      <Section n={12} title="Limits on what we owe you">
+        <P>
+          Nothing here limits liability for death or personal injury caused by negligence, for
+          fraud, or for anything else the law does not let us limit.
+        </P>
+        <P>
+          Beyond that: we are not liable for lost profits, lost revenue, lost business or lost
+          data, or for anything that follows indirectly from using the service — including any
+          decision made on the strength of a rating. Our total liability for everything else is
+          capped at [LIABILITY CAP].
+        </P>
+      </Section>
+
+      <Section n={13} title="Changes">
+        <P>
+          We change the product often; that is what a subscription to this kind of tool is. If we
+          change these terms in a way that matters to you, we will email the account at least 30
+          days before it takes effect, and you can cancel before it does. The date at the top says
+          when this page last changed.
+        </P>
+      </Section>
+
+      <Section n={14} title="Law">
+        <P>
+          These terms are governed by the law of [GOVERNING LAW AND COURTS], and that is where any
+          dispute is settled. If you are a consumer rather than a business, this does not take away
+          rights your own country gives you.
+        </P>
+      </Section>
+
+      <Section n={15} title="Getting hold of us">
+        <P>
+          <Mail />. One inbox, read by the people who built this.
+        </P>
+      </Section>
+    </AuthHead>
+  )
+}
