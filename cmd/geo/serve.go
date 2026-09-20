@@ -452,7 +452,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		fail(err)
 		return
 	}
-	if !user.Entitled() {
+	if !user.Entitled(time.Now()) {
 		// Not an error to retry: the account stopped paying between queueing and running.
 		d.FinishRun(ctx, runID, nil, 0, "plan not active")
 		d.FinishJob(ctx, job.ID, nil)

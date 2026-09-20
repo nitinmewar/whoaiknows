@@ -143,7 +143,7 @@ func (d *DB) Runs(ctx context.Context, siteID int64) ([]Run, error) {
 // ponytail: reads every users row and filters in Go. That is fine while the
 // accounts are in the hundreds and this runs once a week from the cron; if
 // the table grows, narrow the SELECT, never the rule.
-func (d *DB) entitled(ctx context.Context) (map[int64]bool, error) {
+func (d *DB) entitled(ctx context.Context, now time.Time) (map[int64]bool, error) {
 	rows, err := d.Query(ctx, `SELECT id, plan_status, period_end, cancel_at_period_end FROM users`)
 	if err != nil {
 		return nil, err
@@ -155,7 +155,7 @@ func (d *DB) entitled(ctx context.Context) (map[int64]bool, error) {
 		if err := rows.Scan(&u.ID, &u.PlanStatus, &u.PeriodEnd, &u.CancelAtPeriodEnd); err != nil {
 			return nil, err
 		}
-		if u.Entitled() {
+		if u.Entitled(now) {
 			out[u.ID] = true
 		}
 	}
@@ -166,7 +166,7 @@ func (d *DB) entitled(ctx context.Context) (map[int64]bool, error) {
 // is for. The decision is User.Entitled, the same function the API gate and
 // the worker's re-check ask.
 func (d *DB) ActiveSites(ctx context.Context) ([]Site, error) {
-	paying, err := d.entitled(ctx)
+	paying, err := d.entitled(ctx, time.Now())
 	if err != nil {
 		return nil, err
 	}

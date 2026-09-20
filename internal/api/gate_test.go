@@ -124,3 +124,51 @@ func TestOneEntitlementDecisionWithOneStatusCode(t *testing.T) {
 		t.Fatalf("me must carry the decision: %v", out["user"])
 	}
 }
+
+// The wiring for the rule above, end to end: a status alone is not a plan.
+// An account left `active` by a webhook that never arrived is refused at the
+// gate and dropped by the weekly scheduler, instead of being run and billed
+// for every Monday until somebody notices.
+func TestALapsedActivePlanIsRefusedAndNotScheduled(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+	ctx := context.Background()
+	site := siteOf(t, s, "owner@b.co")
+
+	period := func(interval string) {
+		t.Helper()
+		if _, err := s.DB.Exec(ctx,
+			`UPDATE users SET plan_status = 'active', period_end = now() - $2::interval WHERE id = $1`,
+			site.UserID, interval); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Still `active`, and the period ended a month ago: nothing ever told us
+	// it was over.
+	period("30 days")
+	if st, out := c.post("/api/site/runs", nil, true); st != 402 {
+		t.Fatalf("a lapsed plan must not start a run: %d %v", st, out)
+	}
+	if _, out := c.get("/api/me"); out["user"].(map[string]any)["entitled"] != false {
+		t.Fatalf("a lapsed plan is not entitled: %v", out["user"])
+	}
+	sites, err := s.DB.ActiveSites(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sites) != 0 {
+		t.Fatalf("the Monday enqueue must not pick up a lapsed plan: %+v", sites)
+	}
+
+	// The same row an hour past its period end is a customer whose renewal
+	// webhook is merely in flight, and nothing is taken away.
+	period("1 hour")
+	if st, out := c.post("/api/site/runs", nil, true); st != 201 {
+		t.Fatalf("a renewal in flight must not lock the customer out: %d %v", st, out)
+	}
+	if sites, err := s.DB.ActiveSites(ctx); err != nil || len(sites) != 1 {
+		t.Fatalf("the enqueue keeps them: %+v %v", sites, err)
+	}
+}

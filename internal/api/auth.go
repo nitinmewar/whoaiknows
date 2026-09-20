@@ -92,7 +92,7 @@ func (s *Server) authed(h handler) http.HandlerFunc {
 // remaining 403s are both "not yours", and 402 is always "not paid for".
 func (s *Server) active(h handler) http.HandlerFunc {
 	return s.authed(func(w http.ResponseWriter, r *http.Request, u db.User) {
-		if !u.Entitled() {
+		if !u.Entitled(time.Now()) {
 			writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "subscription required"})
 			return
 		}
@@ -302,7 +302,7 @@ func userView(u db.User) map[string]any {
 		// plan_status, which was safe only while the rule was "active or
 		// past_due"; the moment the rule reads a date as well, a browser
 		// deriving it is a browser guessing. One decision, sent.
-		"entitled": u.Entitled(),
+		"entitled": u.Entitled(time.Now()),
 	}
 }
 

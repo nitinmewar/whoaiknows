@@ -171,3 +171,53 @@ func TestAPITokenIsOnePerAccountAndReplacedNotAdded(t *testing.T) {
 		t.Fatal("HasAPIToken is false after revoking")
 	}
 }
+
+// Entitlement is plan_status AND period_end, so a webhook that never arrives
+// lapses the plan instead of granting it forever. Every case here sits one
+// hour either side of a boundary, because every way this can be wrong is an
+// off-by-one-grace-period: before this, period_end was never compared to the
+// clock anywhere in the product and cancel_at_period_end was read by no
+// authorisation decision at all.
+func TestEntitlementIsBoundedByPeriodEnd(t *testing.T) {
+	now := time.Date(2026, 9, 20, 12, 0, 0, 0, time.UTC)
+	ago := func(d time.Duration) *time.Time { at := now.Add(-d); return &at }
+	hour := time.Hour
+
+	for _, c := range []struct {
+		name string
+		u    User
+		want bool
+	}{
+		{"active, period still running", User{PlanStatus: "active", PeriodEnd: ago(-30 * 24 * hour)}, true},
+		// The reason the grace exists: a renewal charges, the period rolls
+		// over, and for a moment period_end is in the past because the webhook
+		// carrying the new one has not landed yet.
+		{"active, renewal webhook an hour late", User{PlanStatus: "active", PeriodEnd: ago(hour)}, true},
+		{"active, an hour inside the renewal grace", User{PlanStatus: "active", PeriodEnd: ago(renewalGrace - hour)}, true},
+		// The case this whole change is for: the webhook never came.
+		{"active, an hour past the renewal grace", User{PlanStatus: "active", PeriodEnd: ago(renewalGrace + hour)}, false},
+
+		// Cancelling at period end says no renewal is coming, so there is no
+		// late webhook to wait for and no grace to give.
+		{"cancelling, an hour before the end", User{PlanStatus: "active", CancelAtPeriodEnd: true, PeriodEnd: ago(-hour)}, true},
+		{"cancelling, an hour after the end", User{PlanStatus: "active", CancelAtPeriodEnd: true, PeriodEnd: ago(hour)}, false},
+
+		// A failed card gets longer than a late renewal, because Polar is
+		// still retrying it and the customer is about to pay.
+		{"past_due, well inside the dunning window", User{PlanStatus: "past_due", PeriodEnd: ago(renewalGrace + hour)}, true},
+		{"past_due, an hour inside the dunning window", User{PlanStatus: "past_due", PeriodEnd: ago(dunningGrace - hour)}, true},
+		{"past_due, an hour past the dunning window", User{PlanStatus: "past_due", PeriodEnd: ago(dunningGrace + hour)}, false},
+
+		// A date in the future never rescues a status that already ended.
+		{"canceled with a period still running", User{PlanStatus: "canceled", PeriodEnd: ago(-30 * 24 * hour)}, false},
+		{"never paid", User{PlanStatus: "none"}, false},
+
+		// No date stored is no bound to apply: trust the status rather than
+		// revoke a paying customer over a field Polar omitted.
+		{"active with no period stored", User{PlanStatus: "active"}, true},
+	} {
+		if got := c.u.Entitled(now); got != c.want {
+			t.Errorf("%s: Entitled = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

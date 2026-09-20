@@ -161,7 +161,7 @@ func TestWebhookAppliesSubscriptionStateOnce(t *testing.T) {
 	}
 	body = sub("subscription.past_due", "past_due", false)
 	c.webhook("evt_3", body, sign("evt_3", body))
-	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "past_due" || !got.Entitled() {
+	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "past_due" || !got.Entitled(time.Now()) {
 		t.Fatalf("past_due keeps access: %+v", got)
 	}
 
@@ -169,7 +169,7 @@ func TestWebhookAppliesSubscriptionStateOnce(t *testing.T) {
 	// carries no external id.
 	rev := []byte(`{"type":"subscription.revoked","data":{"id":"sub_1","status":"canceled","cancel_at_period_end":false,"customer_id":"cus_1","customer":{"id":"cus_1","external_id":null}}}`)
 	c.webhook("evt_4", rev, sign("evt_4", rev))
-	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "canceled" || got.Entitled() {
+	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "canceled" || got.Entitled(time.Now()) {
 		t.Fatalf("revoked subscription: %+v", got)
 	}
 

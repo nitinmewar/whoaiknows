@@ -34,7 +34,62 @@ type User struct {
 //
 // past_due counts: the card is the problem, not the access, and Polar is
 // still retrying it. canceled and none never count.
-func (u User) Entitled() bool { return u.PlanStatus == "active" || u.PlanStatus == "past_due" }
+//
+// It reads period_end as well as plan_status, because before that nothing in
+// the product ever compared period_end to the clock. Entitlement rested
+// entirely on Polar delivering the `canceled` webhook at the right moment, so
+// a rotated signing secret, an exhausted retry or an outage left an account
+// `active` past its period end indefinitely, still spending on engine calls
+// every Monday. Reading the date means a missed webhook degrades to "the plan
+// lapsed" instead of "the plan is free forever".
+func (u User) Entitled(now time.Time) bool {
+	switch u.PlanStatus {
+	case "active":
+		// A subscription that renews normally has a period_end in the past for
+		// the moment between the renewal and the webhook that carries the new
+		// date, so a hard cutoff would lock out a paying customer over a few
+		// seconds of delivery lag. The grace is the slack for that, sized for
+		// a weekend outage rather than for a clock skew: past it, the renewal
+		// is not late, the integration is broken.
+		//
+		// Except when the customer has already told us there will be no
+		// renewal. cancel_at_period_end means no further webhook is coming, so
+		// there is nothing to be late and no reason to hand out three more
+		// days. This is the only thing in the product that reads that flag,
+		// and it is why it is worth storing.
+		if u.CancelAtPeriodEnd {
+			return u.withinPeriod(now, 0)
+		}
+		return u.withinPeriod(now, renewalGrace)
+	case "past_due":
+		// A failed payment needs a bound of its own or it is a free plan with
+		// a warning label. Polar dunns a card for about two weeks before it
+		// gives up and revokes, so cutting sooner would take access off a
+		// customer whose card is still being retried and who is about to pay.
+		// Two weeks past the period end is "Polar has finished trying and we
+		// never heard how it went", which is the case this bound is for.
+		return u.withinPeriod(now, dunningGrace)
+	}
+	return false
+}
+
+// How long past period_end a plan_status is still believed. Both are bounds
+// on a missing webhook, not on a customer: inside them we trust the status we
+// were last told, outside them we stop.
+const (
+	renewalGrace = 3 * 24 * time.Hour
+	dunningGrace = 14 * 24 * time.Hour
+)
+
+// withinPeriod is the date half of the decision. A nil period_end means no
+// bound: it is what a subscription that never carried a period looks like,
+// and the safe reading of "we were told active and told no date" is to trust
+// the status rather than to revoke a paying customer over a field Polar
+// omitted. Every real subscription carries one, and only our own webhook ever
+// writes it, so this is not an input a customer can reach.
+func (u User) withinPeriod(now time.Time, grace time.Duration) bool {
+	return u.PeriodEnd == nil || now.Before(u.PeriodEnd.Add(grace))
+}
 
 // Always qualified: the session lookup joins two tables that share column names.
 const userCols = `u.id, u.email, coalesce(u.password_hash, ''), coalesce(u.billing_customer_id, ''),

@@ -275,7 +275,7 @@ func (s *Server) full(w http.ResponseWriter, r *http.Request) {
 	case !strings.EqualFold(u.Email, row.Email):
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this report belongs to another account"})
 		return
-	case !u.Entitled():
+	case !u.Entitled(time.Now()):
 		// Was `PlanStatus != "none"`, which let a cancelled customer keep this
 		// one report forever while every other paid route refused them.
 		writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "subscription required"})
