@@ -44,16 +44,17 @@ func serve() error {
 	}
 	dp := deps()
 	s := &api.Server{
-		DB:             d,
-		LLM:            dp.LLM,
-		AdminEmails:    strings.Split(os.Getenv("GEO_ADMIN_EMAILS"), ","),
-		Mail:           mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
-		Billing:        billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL()),
-		BaseURL:        strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
-		Limits:         db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
-		HashSalt:       salt,
-		TrustedProxies: trustedProxies(),
-		Secure:         os.Getenv("GEO_SECURE") == "1",
+		DB:               d,
+		LLM:              dp.LLM,
+		AdminEmails:      strings.Split(os.Getenv("GEO_ADMIN_EMAILS"), ","),
+		Mail:             mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
+		Billing:          billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL()),
+		BaseURL:          strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
+		Limits:           db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
+		HashSalt:         salt,
+		TrustedProxies:   trustedProxies(),
+		BehindCloudflare: os.Getenv("GEO_BEHIND_CLOUDFLARE") == "1",
+		Secure:           os.Getenv("GEO_SECURE") == "1",
 	}
 	go worker(ctx, d, dp, s.Mail, s.BaseURL)
 

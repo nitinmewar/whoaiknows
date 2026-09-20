@@ -16,8 +16,9 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
+import { Card } from '@/components/ui/card'
 import { ApiError, fullHref, getLatest, logout, me as fetchMe, type Latest, type Me } from './api'
-import { planMeta } from './plan'
+import { PRICE, planMeta } from './plan'
 import { SiteMark } from './components/ui'
 import { useThemeMode } from './theme'
 
@@ -106,6 +107,64 @@ function PlanBanner({ me }: { me: Me }) {
         <Button asChild size="sm"><RouterLink to={banner.cta.to}>{banner.cta.label}</RouterLink></Button>
       )}
     </Alert>
+  )
+}
+
+// The routes the billing wall does not cover. Everything else under /app is
+// walled by default, deliberately: a page added without a thought about the
+// plan lands BEHIND the wall, which is a complaint, where the other default
+// is the product given away — which is what ten `authed` dashboard reads had
+// been doing while the browser drew a lock over them.
+//
+// Each of these three is here because walling it would break the thing the
+// wall exists to produce. Billing is where the wall sends you. Profile is the
+// password and the way out of the session, which is account security and was
+// never sold. Admin is an operator screen the server answers 404 for anyway,
+// and an operator with no plan still has to be able to open it.
+const openWithoutAPlan = ['/app/billing', '/app/profile', '/app/admin']
+
+// What an account that has never paid sees on every other /app route. There
+// is no half-open version: the screens are all one thing, a week of engine
+// answers about one domain, and a sample of that costs six engine calls to
+// produce. The public rating page is the free look, and it already exists.
+//
+// A plan that ENDED never lands here. That account keeps every screen it
+// filled and gets the locked CTAs plan.ts draws, because a run history cannot
+// be rebuilt — a week of AI answers nobody measured is gone for good — and
+// "everything you built is still here" is a better argument for coming back
+// than an empty room. planMeta owns which of the two an account is.
+function BillingWall({ me }: { me: Me }) {
+  // Their own domain, from the site they track or from the free rating
+  // waiting to be attached. The offer is about one website, so it names it.
+  const domain = me.site?.domain ?? me.claimable?.domain
+  return (
+    <Card className="mx-auto mt-8 max-w-[34rem] p-5 md:p-7">
+      <h1 className="m-0 text-xl font-medium leading-snug tracking-[-0.005em]">
+        {domain ? `Start tracking ${domain}` : 'Start the plan'}
+      </h1>
+      <p className="mb-0 mt-3 text-muted-foreground">
+        Every Monday we ask the AI engines the questions your buyers ask, show you who
+        gets recommended instead, and hand you the one change to make — with the text
+        to paste.
+      </p>
+      <Button asChild className="mt-6 w-fit">
+        <RouterLink to="/app/billing">See the plan</RouterLink>
+      </Button>
+      <p className="mb-0 mt-4 text-sm text-muted-foreground">{PRICE}. Cancel any time.</p>
+      {/* The one case where the offer alone is a dead end: an account that
+          signed up before it ever rated a site has never seen its own score,
+          and asking it to buy one sight unseen is the worst version of this
+          screen. spec/07 put that first rating inside the app, on a screen
+          this wall now covers; the free rating itself is untouched and still
+          runs from the public page, which prefills the address of a session
+          that already exists. An account with a domain here has seen its
+          score already, so it gets the offer and nothing else. */}
+      {!domain && (
+        <p className="mb-0 mt-3 text-sm text-muted-foreground">
+          Not rated yet? <a href="/" className="underline decoration-rule underline-offset-[0.2em] hover:text-ink">Rate your site free first</a> — it takes about three minutes.
+        </p>
+      )}
+    </Card>
   )
 }
 
@@ -358,6 +417,7 @@ function RailBands({ me, onNavigate, inSheet }: { me: Me; onNavigate?: () => voi
 
 export default function AppLayout({ children }: { children?: ReactNode }) {
   const navigate = useNavigate()
+  const path = useLocation().pathname
   const [me, setMe] = useState<Me | null>(null)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
@@ -449,7 +509,9 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
           </div>
           <div className="min-w-0">
             <PlanBanner me={me} />
-            {children ?? <Outlet />}
+            {planMeta(me.user).blocked && !openWithoutAPlan.includes(path)
+              ? <BillingWall me={me} />
+              : children ?? <Outlet />}
           </div>
         </div>
       </div>

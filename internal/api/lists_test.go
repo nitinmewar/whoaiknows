@@ -10,8 +10,15 @@ import (
 	"geo/internal/db"
 )
 
-// ownerWithSite signs in the rating's owner and claims it, so the account has
-// the seeded lists to read and edit.
+// ownerWithSite signs in the rating's owner, claims it, and puts the account
+// on a live plan, so the account has the seeded lists to read and edit.
+//
+// The plan is part of the fixture now. It did not used to be, because the
+// dashboard was `authed` and a claim was the whole setup — which was the bug:
+// a signed-in account with no plan read the entire product. Every screen this
+// helper sets up for is behind the plan today, so a test that renders one is
+// a test about a customer. The gate itself is not tested through here: it has
+// its own table (gate_test.go), which drives all three plan states.
 func ownerWithSite(t *testing.T, s *Server, c *client) {
 	t.Helper()
 	slug := finishedRating(t, s, "acme.com", "owner@b.co")
@@ -20,6 +27,7 @@ func ownerWithSite(t *testing.T, s *Server, c *client) {
 	if st, _ := c.post("/api/site", map[string]string{"slug": slug}, true); st != 201 {
 		t.Fatalf("claim: %d", st)
 	}
+	activate(t, s, "owner@b.co")
 }
 
 func texts(out map[string]any, key string) []string {
@@ -40,6 +48,9 @@ func TestListsAreSeededAndReplacedWhole(t *testing.T) {
 	c := newClient(t, srv)
 	s.DB.CreateUser(context.Background(), "owner@b.co", auth.HashPassword("rightpassword"))
 	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	// Paying, and between checkout and the claim: the thing missing here is
+	// the site, not the plan, or the gate answers before the handler does.
+	activate(t, s, "owner@b.co")
 
 	// Before a site exists there is nothing to list.
 	if st, _ := c.get("/api/site/queries"); st != 404 {
@@ -151,6 +162,7 @@ func TestRetiredQueriesAreShownAndRestoredByReAdding(t *testing.T) {
 	s.DB.CreateUser(context.Background(), "owner@b.co", auth.HashPassword("rightpassword"))
 	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
 	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@b.co")
 	site, _ := s.DB.SiteByUser(context.Background(), mustUser(t, s, "owner@b.co").ID)
 	for i := 0; i < 2; i++ {
 		if _, err := s.DB.RecordQueryResults(context.Background(), site.ID, []string{"widgets for teams"}); err != nil {

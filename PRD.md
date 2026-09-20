@@ -155,9 +155,18 @@ Navigation: General (Overview, Queries, Competitors, Sources, Perception),
 Optimize (Fixes, Runs), Account (Billing, and Admin for operator accounts).
 The site's domain is shown at the top of the navigation.
 
+Every screen below is behind the plan (§8). An account that has never paid
+gets the billing prompt in place of all of them except Billing, Profile and
+Admin — it names the domain the account is about to track and offers one
+action, the plan. An account whose plan has ended sees every screen and its
+whole history, with the actions that spend — Run now, Mark done, a rewrite,
+an outreach draft, the audit, the full report, the exports — replaced by the
+offer to start again. Checkout, the portal, the password, signing out and
+attaching a finished free rating to the account are never behind either.
+
 **Overview (`/app`).** The dashboard for the newest finished run (a tracked
 run when one exists, else the free rating the site was claimed from). States
-before that:
+before that, all of them after checkout:
 - No site and a free rating is waiting for this email: a claim card (attach
   this rating to the account).
 - No site and that rating is still running: the live run, in the app.
@@ -219,9 +228,10 @@ now). Without a run: rate the site first.
 **Runs (`/app/runs`).** History, newest first: kind (free or weekly), status
 (pending, done, failed), started and finished times, score. Done runs open
 their full report; the free rating opens its public page. "Run now" starts a
-tracked run (active plan only), refused while one is pending or after three
-runs in seven days. Without a plan the page offers the plan. Exports: this
-run's answers as CSV, the score history as CSV.
+tracked run (live plan only), refused while one is pending or after three
+runs in seven days. A plan that has ended keeps the whole history here and
+replaces "Run now" and the exports with the offer to start again. Exports:
+this run's answers as CSV, the score history as CSV.
 
 **Billing (`/app/billing`).** Plan status (none, active, past due,
 cancelled), period end and whether it cancels then; one action: start the
@@ -250,11 +260,25 @@ and per answer. Recent runs and billing events.
 One plan, $129/month: 1 domain, 50 tracked queries, 5 competitors, every
 supported engine, a weekly run every Monday plus up to three runs per site
 in any seven days, one market, CSV export, one read-only API token, the full
-report for every run, the winning pages read. Lists are editable before
-paying; anything that spends money or shows paid detail (runs, full report
-of a tracked run, exports) needs an active plan, checked on the server and
-re-checked by the worker before spending. Payment pages are hosted by the
-billing provider; the app never shows a card field.
+report for every run, the winning pages read.
+
+The app is the plan. An account that has never paid sees a billing prompt in
+place of every app screen and nothing behind it; the free rating and its
+public page are what a visitor gets for nothing. An account whose plan has
+ended keeps reading everything it built — runs, lists, fixes, drafts,
+history — and the edits that spend nothing, because a record of what the
+engines said week by week cannot be backfilled and is the reason to come
+back. It gets no new runs, drafts, exports or full reports. Anything that
+spends money or shows paid detail needs a live plan, checked on the server
+and re-checked by the worker before spending, and every refusal is 402.
+
+This replaced "lists are editable before paying" (amended 2026-09-20): the
+setup screens were in front of the paywall and the dashboard reads behind
+them were not gated at all, so a signed-in account with no plan read the
+whole product. spec/05 §Decisions carries the detail.
+
+Payment pages are hosted by the billing provider; the app never shows a card
+field.
 
 ## 9. Trust rules the pages must keep
 

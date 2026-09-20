@@ -142,3 +142,81 @@ func TestSpoofedForwardedForCannotBuyExtraFreeRatings(t *testing.T) {
 		t.Fatal("rotating the leftmost X-Forwarded-For entry bought unlimited free ratings")
 	}
 }
+
+// Cloudflare proxies this origin (the apex record is orange-cloud, checked in
+// the dashboard 2026-09-20 — the README said grey cloud and was wrong). With a
+// second hop in front, a trusted count of 1 reads Cloudflare's own edge
+// address and every visitor behind that edge shares one bucket: not a bypass,
+// but a limit that punishes strangers for each other. CF-Connecting-IP is the
+// entry Cloudflare writes itself and strips from the caller, so it is the one
+// value that survives both problems and does not move when the chain does.
+func TestBehindCloudflareTheClientIsTheHeaderCloudflareWrites(t *testing.T) {
+	s := &Server{HashSalt: "test", BehindCloudflare: true, TrustedProxies: 1}
+	key := func(cf, xff string) string {
+		r := httptest.NewRequest("POST", "/api/rate", nil)
+		r.RemoteAddr = "10.0.0.7:4000"
+		if cf != "" {
+			r.Header.Set("CF-Connecting-IP", cf)
+		}
+		if xff != "" {
+			r.Header.Set("X-Forwarded-For", xff)
+		}
+		return s.hashIP(r)
+	}
+
+	// The whole point: one client keeps one bucket however they dress the
+	// forwarded chain, because Cloudflare decided who they are.
+	real1 := key("203.0.113.9", "1.1.1.1, 203.0.113.9, 172.16.0.1")
+	if real1 != key("203.0.113.9", "9.9.9.9") || real1 != key("203.0.113.9", "") {
+		t.Fatal("X-Forwarded-For must not move the key when Cloudflare named the client")
+	}
+	// And two real clients are still two buckets, or the limit is global.
+	if real1 == key("203.0.113.10", "") {
+		t.Fatal("two clients behind Cloudflare must not share a bucket")
+	}
+	// The trusted-count path was the bug this replaces: with Cloudflare in
+	// front it reads the edge, so everyone behind it collides.
+	counted := &Server{HashSalt: "test", TrustedProxies: 1}
+	a := httptest.NewRequest("POST", "/api/rate", nil)
+	a.RemoteAddr = "10.0.0.7:4000"
+	a.Header.Set("X-Forwarded-For", "203.0.113.9, 172.16.0.1")
+	b := httptest.NewRequest("POST", "/api/rate", nil)
+	b.RemoteAddr = "10.0.0.7:4000"
+	b.Header.Set("X-Forwarded-For", "203.0.113.10, 172.16.0.1")
+	if counted.hashIP(a) != counted.hashIP(b) {
+		t.Fatal("this pins the reason the flag exists: one hop short and the edge becomes the key")
+	}
+
+	// A header that is not an address is not an address — fall through to the
+	// counted path rather than hash a string a caller invented. Proved by
+	// landing on exactly the key the counted path gives on its own, not by
+	// expecting two chains to differ: with one trusted proxy they both end at
+	// the same proxy and legitimately share a bucket. (The first draft of this
+	// asserted they differed and went red; the code was right and the test was
+	// wrong, which is the same trap the leftmost-XFF assertion fell into.)
+	fellThrough := key("not-an-ip", "203.0.113.9, 172.16.0.1")
+	countedOnly := func() string {
+		r := httptest.NewRequest("POST", "/api/rate", nil)
+		r.RemoteAddr = "10.0.0.7:4000"
+		r.Header.Set("X-Forwarded-For", "203.0.113.9, 172.16.0.1")
+		return (&Server{HashSalt: "test", TrustedProxies: 1}).hashIP(r)
+	}()
+	if fellThrough != countedOnly {
+		t.Fatal("an unparseable CF-Connecting-IP must fall through to the counted path")
+	}
+	// Off by default: a direct request to the origin can write this header
+	// freely, so it is only the client when Cloudflare is really in front.
+	off := &Server{HashSalt: "test", TrustedProxies: 1}
+	direct := httptest.NewRequest("POST", "/api/rate", nil)
+	direct.RemoteAddr = "10.0.0.7:4000"
+	direct.Header.Set("CF-Connecting-IP", "203.0.113.9")
+	direct.Header.Set("X-Forwarded-For", "198.51.100.4")
+	if off.hashIP(direct) != func() string {
+		r := httptest.NewRequest("POST", "/api/rate", nil)
+		r.RemoteAddr = "10.0.0.7:4000"
+		r.Header.Set("X-Forwarded-For", "198.51.100.4")
+		return off.hashIP(r)
+	}() {
+		t.Fatal("CF-Connecting-IP must be ignored unless BehindCloudflare is set")
+	}
+}

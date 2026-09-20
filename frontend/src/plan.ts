@@ -31,12 +31,20 @@ export type PlanMeta = {
   banner: { text: string; cta: { label: string; to: string } | null } | null
   // The sentence under "Your plan" on the Billing page.
   statusLine: string
-  // What a full-page block would be, for a surface that chose to block
-  // outright. Nothing reads it yet, deliberately: whether the dashboard is
-  // visible-with-locks or replaced wholesale is the author's open call, and
-  // this field is here so the table can express either answer without being
-  // reshaped. Wiring it is a route guard, not a copy change.
-  blockType: 'none' | 'ended' | null
+  // Whether the app replaces the dashboard with the billing wall outright,
+  // rather than showing it with the paid depth locked. This was `blockType:
+  // 'none' | 'ended' | null`, parked while the author decided which states
+  // block; the decision was "only an account that never paid", which leaves
+  // a union with one live member, and a value spelled `'none'` on a field
+  // called blockType reads at a glance as the opposite of what it meant.
+  //
+  // True for exactly one state. An account whose plan ENDED keeps every
+  // screen it filled and sees `lockedAction` on the paid CTAs, because its
+  // run history cannot be backfilled and is the strongest argument this
+  // product has for coming back. An account that never paid has no history
+  // to keep, so there is nothing to show it but the offer. Read by
+  // AppLayout, which is a route guard and not a copy change.
+  blocked: boolean
   // The wording for an action this state cannot perform, and where the
   // action goes instead. null means the action runs normally.
   lockedAction: { label: string; to: string } | null
@@ -82,7 +90,7 @@ export function planMeta(u: User): PlanMeta {
             ? `Ends on ${date}. Tracking continues until then.`
             : `Renews on ${date}.`)
           : '',
-        blockType: null,
+        blocked: false,
         lockedAction: lapsed,
       }
     case 'past_due':
@@ -98,7 +106,7 @@ export function planMeta(u: User): PlanMeta {
           cta: { label: 'Update card', to: '/app/billing' },
         },
         statusLine: 'Your last payment did not go through. Update your card to keep the weekly runs going.',
-        blockType: null,
+        blocked: false,
         lockedAction: lapsed,
       }
     case 'canceled':
@@ -113,7 +121,7 @@ export function planMeta(u: User): PlanMeta {
           cta: { label: 'Start the plan', to: '/app/billing' },
         },
         statusLine: 'Your plan has ended. Your history is kept; the weekly runs and the full report are paused until you start again.',
-        blockType: 'ended',
+        blocked: false,
         lockedAction: { label: 'Unlock full report', to: '/app/billing' },
       }
     case 'none':
@@ -122,7 +130,7 @@ export function planMeta(u: User): PlanMeta {
         badge: BADGES.none,
         banner: null,
         statusLine: 'Start the plan and the first run goes out on Monday, then one every week.',
-        blockType: 'none',
+        blocked: true,
         lockedAction: { label: 'Unlock full report', to: '/app/billing' },
       }
   }

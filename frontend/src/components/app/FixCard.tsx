@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { cn } from '@/lib/utils'
+import { useApp } from '../../AppLayout'
+import { planMeta } from '../../plan'
 import {
   ApiError, bucketLabel, categoryLabel, markFixDone, requestRewrite, unmarkFix,
   type Artifact, type Diagnosis, type Fix, type FixDone, type Fixes,
@@ -172,6 +174,8 @@ export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, ran
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
+  // Both callers are /app pages, so the layout's account is in context.
+  const entitled = planMeta(useApp().me.user).entitled
 
   const target = fixTarget(f.Key, domain)
   const art = artifactBody(f, rating.Artifacts)
@@ -255,7 +259,12 @@ export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, ran
               <RouterLink to={`/app/drafts/${f.Artifact}`}>Open the draft</RouterLink>
             </Button>
           )}
-          {target && !f.Key.startsWith('rewrite:') && <Rewrite fix={f} url={target} />}
+          {/* A rewrite is a model call, so it belongs to a live plan like the
+              rest of the spending. A plan that ended keeps the fix and the
+              paste-ready artifact below; what it loses is having us write a
+              new one. The footer carries the single offer, so this goes
+              quietly rather than adding a second pitch to the same card. */}
+          {target && entitled && !f.Key.startsWith('rewrite:') && <Rewrite fix={f} url={target} />}
         </div>
         {art && (
           <Collapsible open={open} onOpenChange={setOpen} className="mt-2">
@@ -283,11 +292,27 @@ export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, ran
         <p className="max-w-[75ch] text-muted-foreground">{verifyLine(f, target)}</p>
       </Field>
 
-      {/* 6 · Mark done. */}
+      {/* 6 · Mark done. Marking one queues a re-crawl of the page and
+          freezes the baseline the next run is judged against, so it needs a
+          live plan (POST /api/site/fixes/done is `active`). A plan that ended
+          still reads this whole card and can still take the fix back — DELETE
+          queues nothing — so only the one arm that spends is locked, and it is
+          locked rather than left to answer 402 under the customer's hand. */}
       <footer className="flex min-w-0 flex-wrap items-center gap-2 border-t border-rule px-4 py-3">
-        <Button variant={done ? 'ghost' : 'default'} size="sm" onClick={toggle} disabled={busy}>
-          {done ? 'Not done after all' : 'Mark done'}
-        </Button>
+        {entitled || done ? (
+          <Button variant={done ? 'ghost' : 'default'} size="sm" onClick={toggle} disabled={busy}>
+            {done ? 'Not done after all' : 'Mark done'}
+          </Button>
+        ) : (
+          <>
+            <Button asChild variant="outline" size="sm">
+              <RouterLink to="/app/billing">Start the plan</RouterLink>
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Marking a fix done starts the check that it went live.
+            </span>
+          </>
+        )}
         {done && (
           <Badge tone={done.verified_at ? 'good' : 'neutral'}>
             {done.verified_at ? `Verified live ${shortDate(done.verified_at)}` : `Done ${shortDate(done.marked_at)} · checking within a day`}

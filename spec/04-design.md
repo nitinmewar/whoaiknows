@@ -212,7 +212,9 @@ Sidebar left, content right with TopBar, VerdictLine, then the grid. Under
 
 ### Overview (the dashboard)
 Rendered from the site's own rating (`GET /api/r/{slug}`, the slug carried on
-`me.site`), never from example data. Before a site exists the page is one
+`me.site`), never from example data. Before a plan exists the page is one card and so is every
+other app screen: the billing prompt (PRD §7.2), which names the domain when
+the account has one. With a plan and before a site exists the page is one
 card: the claim card when a rating is waiting for this email, otherwise a
 prompt to run one. With a single run there is no trend, so the chart card
 shows per-engine bars and says a trend line appears after the second run.

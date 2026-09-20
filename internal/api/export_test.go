@@ -66,6 +66,7 @@ func TestResultsCSVCarriesEveryAnswerAndCannotCarryAFormula(t *testing.T) {
 
 	// Export is a paid feature, gated on the server like every other one,
 	// and every paid gate answers 402.
+	noPlan(t, s, "owner@b.co")
 	if st, _, _ := c.csvGet(path); st != 402 {
 		t.Fatalf("without a plan: %d", st)
 	}

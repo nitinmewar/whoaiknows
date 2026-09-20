@@ -41,7 +41,17 @@ type Server struct {
 	// process, which is what decides which X-Forwarded-For entry is the real
 	// client. 0 ignores the header entirely and uses RemoteAddr.
 	TrustedProxies int
-	Secure         bool // set Secure cookies (prod)
+	// BehindCloudflare says Cloudflare proxies this origin, which makes
+	// CF-Connecting-IP the client and makes the hop count irrelevant:
+	// Cloudflare sets that header itself and strips whatever the caller sent,
+	// so it cannot be forged through the orange cloud. Counting X-Forwarded-For
+	// entries is the fallback, and it is fragile — it changes whenever the
+	// chain does, and the README described this deployment as grey-cloud while
+	// the apex record was already Proxied. Only set this when Cloudflare really
+	// is in front: a request that reaches the origin directly can write the
+	// header freely.
+	BehindCloudflare bool
+	Secure           bool // set Secure cookies (prod)
 	// AdminEmails may open /api/admin; everyone else gets 404 there.
 	AdminEmails []string
 	// LLM is the OpenRouter client, for the key's own meter on the admin view.
@@ -71,39 +81,80 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
 	mux.HandleFunc("POST /api/auth/magic", s.magic)
 	mux.HandleFunc("POST /api/auth/magic/verify", s.magicVerify)
+	// Four gates, and which one a route wears is the whole paywall.
+	//
+	//   (none)     anonymous. The funnel and the public rating.
+	//   s.authed   signed in. Identity, account security, and the two steps
+	//              that turn a visitor into a customer: checkout and the
+	//              claim. Nothing here renders the product.
+	//   s.everPaid signed in, and a plan has existed on this account. Every
+	//              read that draws the dashboard, and the edits that spend
+	//              nothing. A lapsed customer keeps these: the run history
+	//              is unbackfillable and it is the reason to come back.
+	//   s.active   signed in, and the plan is live right now (db.Entitled).
+	//              Anything that spends money, queues work, or hands over
+	//              new paid output: runs, drafts, the audit, the full
+	//              report, the exports.
+	//
+	// The dashboard reads used to be s.authed, all ten of them, so a signed-in
+	// account with no plan read the whole product — including every rewrite
+	// and outreach draft in full, and the opportunity list the public page
+	// caps at three. The frontend locked the CTAs; the data was open, which
+	// made the lock decoration. This is a spec amendment and not a drift fix:
+	// PRD §8 and spec/05 said lists were editable before paying, and they
+	// have been amended in the commit that moved these.
 	mux.HandleFunc("POST /api/auth/password", s.authed(s.setPassword))
 	mux.HandleFunc("GET /api/me", s.authed(s.me))
+	// Claiming a finished free rating, or naming a domain to track. Left open
+	// on purpose: an account with a rating waiting for it must be able to
+	// attach it, and a customer who cannot become a customer is the paywall
+	// eating the business it protects. It spends nothing and reveals nothing
+	// — the rating it claims is already on a public page.
 	mux.HandleFunc("POST /api/site", s.authed(s.createSite))
-	mux.HandleFunc("GET /api/site/queries", s.authed(s.getQueries))
-	mux.HandleFunc("PUT /api/site/queries", s.authed(s.putQueries))
-	mux.HandleFunc("GET /api/site/competitors", s.authed(s.getCompetitors))
-	mux.HandleFunc("PUT /api/site/competitors", s.authed(s.putCompetitors))
-	mux.HandleFunc("GET /api/site/runs", s.authed(s.getRuns))
+	mux.HandleFunc("GET /api/site/queries", s.everPaid(s.getQueries))
+	mux.HandleFunc("PUT /api/site/queries", s.everPaid(s.putQueries))
+	mux.HandleFunc("GET /api/site/competitors", s.everPaid(s.getCompetitors))
+	mux.HandleFunc("PUT /api/site/competitors", s.everPaid(s.putCompetitors))
+	mux.HandleFunc("GET /api/site/runs", s.everPaid(s.getRuns))
 	mux.HandleFunc("POST /api/site/runs", s.active(s.postRun))
-	mux.HandleFunc("GET /api/site/trend", s.authed(s.getTrend))
-	mux.HandleFunc("GET /api/site/share", s.authed(s.getShareTrend))
-	mux.HandleFunc("GET /api/site/latest", s.authed(s.getLatest))
-	mux.HandleFunc("GET /api/site/fixes", s.authed(s.getFixes))
-	mux.HandleFunc("GET /api/site/opportunities", s.authed(s.getOpportunities))
-	mux.HandleFunc("PUT /api/site/opportunities", s.authed(s.putOpportunityStatus))
+	mux.HandleFunc("GET /api/site/trend", s.everPaid(s.getTrend))
+	mux.HandleFunc("GET /api/site/share", s.everPaid(s.getShareTrend))
+	mux.HandleFunc("GET /api/site/latest", s.everPaid(s.getLatest))
+	mux.HandleFunc("GET /api/site/fixes", s.everPaid(s.getFixes))
+	// Uncapped, where the public page shows publicOpportunities and says how
+	// many it is holding back. While this was s.authed, signing up free and
+	// claiming your own rating walked straight past that cap.
+	mux.HandleFunc("GET /api/site/opportunities", s.everPaid(s.getOpportunities))
+	mux.HandleFunc("PUT /api/site/opportunities", s.everPaid(s.putOpportunityStatus))
 	mux.HandleFunc("POST /api/site/outreach", s.active(s.postOutreach))
-	mux.HandleFunc("GET /api/site/audit", s.authed(s.getAudit))
+	mux.HandleFunc("GET /api/site/audit", s.everPaid(s.getAudit))
 	mux.HandleFunc("POST /api/site/audit", s.active(s.postAudit))
-	mux.HandleFunc("POST /api/site/fixes/done", s.authed(s.postFixDone))
-	mux.HandleFunc("DELETE /api/site/fixes/done/{key}", s.authed(s.deleteFixDone))
+	// Marking a fix done queues a verify crawl (fixes.go), so it spends the
+	// worker and belongs to the live plan. Unmarking queues nothing, and a
+	// customer who is no longer paying may still tidy their own board.
+	mux.HandleFunc("POST /api/site/fixes/done", s.active(s.postFixDone))
+	mux.HandleFunc("DELETE /api/site/fixes/done/{key}", s.everPaid(s.deleteFixDone))
 	// Drafts: copy written for one of the customer's own pages (spec/22 §3).
+	// Writing one spends; reading one back does not. They were bought, they
+	// are kept, and s.everPaid is what keeps them from being a signed-in
+	// stranger's endpoint.
 	mux.HandleFunc("POST /api/site/rewrite", s.active(s.postRewrite))
-	mux.HandleFunc("GET /api/site/drafts", s.authed(s.getDrafts))
-	mux.HandleFunc("GET /api/site/drafts/{id}", s.authed(s.getDraft))
+	mux.HandleFunc("GET /api/site/drafts", s.everPaid(s.getDrafts))
+	mux.HandleFunc("GET /api/site/drafts/{id}", s.everPaid(s.getDraft))
 	mux.HandleFunc("GET /api/site/runs/{id}/full", s.active(s.getRunReport))
 	// Export: the same data the pages show, as a file. Paid, like the pages.
 	mux.HandleFunc("GET /api/site/runs/{id}/results.csv", s.active(s.getResultsCSV))
 	mux.HandleFunc("GET /api/site/history.csv", s.active(s.getHistoryCSV))
-	// One read-only API token per account, so the data can leave the app.
-	mux.HandleFunc("PUT /api/site/market", s.authed(s.setMarket))
+	mux.HandleFunc("PUT /api/site/market", s.everPaid(s.setMarket))
+	// One read-only API token per account, so the data can leave the app. The
+	// token is a credential and not data: every route it can reach is gated
+	// above, so minting one on an account with no plan opens nothing. Both
+	// stay s.authed, and revoking in particular is never refused for money.
 	mux.HandleFunc("POST /api/token", s.authed(s.createAPIToken))
 	mux.HandleFunc("DELETE /api/token", s.authed(s.deleteAPIToken))
 	mux.HandleFunc("GET /api/admin/overview", s.admin(s.adminOverview))
+	// Never gated, in any state. A paywall that traps an account away from
+	// checkout or the portal has no way to stop being a paywall.
 	mux.HandleFunc("POST /api/billing/checkout", s.authed(s.checkout))
 	mux.HandleFunc("POST /api/billing/portal", s.authed(s.portal))
 	mux.HandleFunc("POST /api/billing/webhook", s.billingWebhook)
@@ -359,6 +410,15 @@ func validEmail(s string) (string, bool) {
 // number a stranger chose.
 func (s *Server) hashIP(r *http.Request) string {
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if s.BehindCloudflare {
+		// Cloudflare overwrites this on every proxied request, so it is the
+		// one entry the caller cannot choose. Parsed rather than trusted: a
+		// header that is not an address is not an address.
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(cf) != nil {
+			sum := sha256.Sum256([]byte(s.HashSalt + cf))
+			return hex.EncodeToString(sum[:])
+		}
+	}
 	if n := s.TrustedProxies; n > 0 {
 		if raw := r.Header.Get("X-Forwarded-For"); raw != "" {
 			if parts := strings.Split(raw, ","); len(parts) >= n {
