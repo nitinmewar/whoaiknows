@@ -236,6 +236,10 @@ export type Me = {
     plan_status: 'none' | 'active' | 'past_due' | 'canceled'
     period_end: string | null
     cancel_at_period_end: boolean
+    // The server's own answer to "may this account use the plan", from
+    // db.User.Entitled. plan_status alone no longer decides it — period_end
+    // does too — so this is read, never re-derived.
+    entitled: boolean
     has_password: boolean
     has_api_token: boolean
     admin: boolean // on GEO_ADMIN_EMAILS; shows the Admin page
@@ -314,6 +318,10 @@ export type Latest = RatingRow & { kind: RunKind; id?: number }
 export type FixState = { queries?: string[]; named: number; score: number; mentioned: number; attempted: number; at: string }
 export type FixDone = {
   key: string; marked_at: string; baseline: FixState; now?: FixState
+  // The fix's own title, frozen when it was marked done. A done fix has left
+  // the run's fix list, so this is the only place left to read it from.
+  // Empty on rows marked before the server started sending it.
+  title?: string
   // Verification by re-crawl (spec 21): the first date the change was seen
   // live, else what is still missing; both absent until the worker has looked.
   verified_at?: string | null; verify_note?: string

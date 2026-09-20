@@ -24,9 +24,72 @@ type User struct {
 	CreatedAt         time.Time
 }
 
-// Paid reports whether the account may use the paid features. past_due keeps
-// access while Polar retries the card; canceled keeps reads only.
-func (u User) Paid() bool { return u.PlanStatus == "active" || u.PlanStatus == "past_due" }
+// Entitled is the one decision in the product: may this account use what the
+// plan pays for? Every gate asks it and nothing else asks the question its
+// own way. It used to be answered in five places in four shapes — this
+// method, `PlanStatus != "none"` on the free rating's full report, a SQL
+// literal in ActiveSites, and the worker's re-check — and `PlanStatus !=
+// "none"` was strictly the most permissive, so a cancelled customer was
+// refused every paid route except the one full report they kept forever.
+//
+// past_due counts: the card is the problem, not the access, and Polar is
+// still retrying it. canceled and none never count.
+//
+// It reads period_end as well as plan_status, because before that nothing in
+// the product ever compared period_end to the clock. Entitlement rested
+// entirely on Polar delivering the `canceled` webhook at the right moment, so
+// a rotated signing secret, an exhausted retry or an outage left an account
+// `active` past its period end indefinitely, still spending on engine calls
+// every Monday. Reading the date means a missed webhook degrades to "the plan
+// lapsed" instead of "the plan is free forever".
+func (u User) Entitled(now time.Time) bool {
+	switch u.PlanStatus {
+	case "active":
+		// A subscription that renews normally has a period_end in the past for
+		// the moment between the renewal and the webhook that carries the new
+		// date, so a hard cutoff would lock out a paying customer over a few
+		// seconds of delivery lag. The grace is the slack for that, sized for
+		// a weekend outage rather than for a clock skew: past it, the renewal
+		// is not late, the integration is broken.
+		//
+		// Except when the customer has already told us there will be no
+		// renewal. cancel_at_period_end means no further webhook is coming, so
+		// there is nothing to be late and no reason to hand out three more
+		// days. This is the only thing in the product that reads that flag,
+		// and it is why it is worth storing.
+		if u.CancelAtPeriodEnd {
+			return u.withinPeriod(now, 0)
+		}
+		return u.withinPeriod(now, renewalGrace)
+	case "past_due":
+		// A failed payment needs a bound of its own or it is a free plan with
+		// a warning label. Polar dunns a card for about two weeks before it
+		// gives up and revokes, so cutting sooner would take access off a
+		// customer whose card is still being retried and who is about to pay.
+		// Two weeks past the period end is "Polar has finished trying and we
+		// never heard how it went", which is the case this bound is for.
+		return u.withinPeriod(now, dunningGrace)
+	}
+	return false
+}
+
+// How long past period_end a plan_status is still believed. Both are bounds
+// on a missing webhook, not on a customer: inside them we trust the status we
+// were last told, outside them we stop.
+const (
+	renewalGrace = 3 * 24 * time.Hour
+	dunningGrace = 14 * 24 * time.Hour
+)
+
+// withinPeriod is the date half of the decision. A nil period_end means no
+// bound: it is what a subscription that never carried a period looks like,
+// and the safe reading of "we were told active and told no date" is to trust
+// the status rather than to revoke a paying customer over a field Polar
+// omitted. Every real subscription carries one, and only our own webhook ever
+// writes it, so this is not an input a customer can reach.
+func (u User) withinPeriod(now time.Time, grace time.Duration) bool {
+	return u.PeriodEnd == nil || now.Before(u.PeriodEnd.Add(grace))
+}
 
 // Always qualified: the session lookup joins two tables that share column names.
 const userCols = `u.id, u.email, coalesce(u.password_hash, ''), coalesce(u.billing_customer_id, ''),
@@ -165,7 +228,20 @@ func recordEvent(ctx context.Context, tx pgx.Tx, id, typ string) (bool, error) {
 // ApplySubscription sets the plan from a subscription event, once per event
 // id. periodEnd nil clears the date, which is what a deleted subscription
 // carries.
-func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID int64, customerID, subID, planStatus string, periodEnd *time.Time, cancelAtPeriodEnd bool) (bool, error) {
+//
+// eventAt is the subscription's own modified_at, and it is what makes this
+// ordered as well as idempotent. Polar does not guarantee delivery order and
+// retries a failed delivery up to ten times with exponential backoff, so a
+// `canceled` that errored can land after the `active` that was sent later and
+// got through first. This used to apply whatever arrived, which resurrected
+// the cancelled plan. An event older than what the plan was last set from is
+// recorded — Polar stops retrying it — and changes nothing, which is what the
+// false return says.
+//
+// A nil eventAt cannot be ordered against anything, so it applies: Polar
+// always sends modified_at, and refusing an event because a field was missing
+// would be the plan silently not moving.
+func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID int64, customerID, subID, planStatus string, periodEnd *time.Time, cancelAtPeriodEnd bool, eventAt *time.Time) (bool, error) {
 	tx, err := d.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -175,16 +251,23 @@ func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID 
 	if err != nil || !fresh {
 		return false, err
 	}
-	if _, err := tx.Exec(ctx, `
+	// GREATEST ignores a NULL argument in Postgres, so the stamp only ever
+	// moves forward and an unstamped event does not erase the one stored.
+	tag, err := tx.Exec(ctx, `
 		UPDATE users SET
 		  billing_customer_id = coalesce(nullif($2, ''), billing_customer_id),
 		  billing_sub_id = coalesce(nullif($3, ''), billing_sub_id),
-		  plan_status = $4, period_end = $5, cancel_at_period_end = $6
-		WHERE id = $1`,
-		userID, customerID, subID, planStatus, periodEnd, cancelAtPeriodEnd); err != nil {
+		  plan_status = $4, period_end = $5, cancel_at_period_end = $6,
+		  plan_event_at = greatest(plan_event_at, $7)
+		WHERE id = $1
+		  AND ($7::timestamptz IS NULL OR plan_event_at IS NULL OR plan_event_at <= $7)`,
+		userID, customerID, subID, planStatus, periodEnd, cancelAtPeriodEnd, eventAt)
+	if err != nil {
 		return false, err
 	}
-	return true, tx.Commit(ctx)
+	// Committed either way: the event id is recorded, so a stale redelivery is
+	// acknowledged and never tried again.
+	return tag.RowsAffected() == 1, tx.Commit(ctx)
 }
 
 // SetAPIToken stores the digest of a read-only API token, replacing any the

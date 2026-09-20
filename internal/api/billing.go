@@ -99,10 +99,40 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		status := billing.PlanStatus(sub.Status)
-		if userID == 0 || status == "" {
-			// Nobody we know, or a payment still pending: record it so the
-			// retry stops; there is nothing to apply.
+		if status == "" {
+			// A payment still pending: there is genuinely nothing to apply
+			// yet. Record it so the retry stops.
 			_, err = s.DB.RecordBillingEvent(ctx, eventID, ev.Type)
+			break
+		}
+		if userID == 0 {
+			// A subscription we cannot attach to an account. This used to be
+			// folded into the branch above: the id was recorded, so Polar
+			// stopped retrying, and nothing was logged. userID comes from
+			// customer.external_id, which only our own checkout sets, so a
+			// subscription started any other way — a Polar payment link, the
+			// Polar dashboard, a migrated customer — has none, the
+			// UserByCustomer fallback finds nothing, and the plan is never
+			// applied. The customer has paid and sees "no plan", and there is
+			// no trace of it anywhere. It is the most likely cause of a real
+			// "I paid and nothing happened".
+			//
+			// Not matched by customer_email, deliberately. Our own sign-up
+			// does not verify that the person typing an address owns it, so
+			// users.email is a claim and not a proof; matching on it would
+			// hand a stranger's paid plan to whoever had already registered
+			// that address here. The failure mode of not matching is one
+			// operator action on a rare event. The failure mode of matching
+			// is a plan on the wrong account, which nobody would notice.
+			//
+			// So: loud in the log, and recorded under a type the admin page's
+			// billing list shows for what it is. Recorded rather than left for
+			// Polar to retry because the retry cannot succeed either — the
+			// external_id will never appear — and an event that is retried
+			// until Polar gives up leaves nothing behind at all.
+			log.Printf("BILLING UNMATCHED: %s %s names no account: sub=%s customer=%s email=%q status=%s — attach this plan by hand",
+				eventID, ev.Type, sub.ID, sub.CustomerID, sub.Email, sub.Status)
+			_, err = s.DB.RecordBillingEvent(ctx, eventID, ev.Type+" UNMATCHED customer="+sub.CustomerID)
 			break
 		}
 		var periodEnd *time.Time
@@ -110,7 +140,12 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			t := sub.PeriodEnd
 			periodEnd = &t
 		}
-		applied, err = s.DB.ApplySubscription(ctx, eventID, ev.Type, userID, sub.CustomerID, sub.ID, status, periodEnd, sub.CancelAtPeriodEnd)
+		var eventAt *time.Time
+		if !sub.ModifiedAt.IsZero() {
+			at := sub.ModifiedAt
+			eventAt = &at
+		}
+		applied, err = s.DB.ApplySubscription(ctx, eventID, ev.Type, userID, sub.CustomerID, sub.ID, status, periodEnd, sub.CancelAtPeriodEnd, eventAt)
 	default:
 		_, err = s.DB.RecordBillingEvent(ctx, eventID, ev.Type)
 	}

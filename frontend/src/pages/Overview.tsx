@@ -326,11 +326,9 @@ function counts(s: FixState | undefined): { named: number; attempted: number } |
   return { named, attempted }
 }
 
-// A done fix is no longer in the run's fix list — Go drops what is finished —
-// so its title is not in this payload and the row fell back to printing the
-// raw key ("technical:publish-llms-txt") to the customer. This is the
-// frontend half of the fix.
-// ponytail: delete when /api/site/fixes returns the title it already knows.
+// A done fix is no longer in the run's fix list — Go drops what is finished.
+// The server now freezes the title into the baseline and sends it back, so
+// this is only reached by rows marked before that shipped.
 function humanKey(key: string): string {
   const last = key.split(':').pop() ?? key
   const words = last.replace(/[-_]/g, ' ').trim()
@@ -444,7 +442,11 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
   const top = openFixes[0]
   const nextTwo = openFixes.slice(1, 3)
   const doneRows = [...saved.fixes].sort((a, c) => +new Date(c.marked_at) - +new Date(a.marked_at))
-  const titleFor = (key: string) => allFixes.find((f) => f.Key === key)?.Title ?? humanKey(key)
+  // The fix's own title, in order of how much it is worth trusting: what the
+  // server froze when it was marked done, then the open fix list if it is
+  // somehow still there, then the humanised key for rows older than either.
+  const titleFor = (d: FixDone) =>
+    d.title || allFixes.find((f) => f.Key === d.key)?.Title || humanKey(d.key)
 
   const rank = (i: number) => (
     <span className="w-4 flex-none text-right font-mono tabular-nums text-faint">{i + 1}</span>
@@ -631,7 +633,7 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
         <Block title="Did my last change work">
           <Panel bodyClassName="">
             <ul className="min-w-0">
-              {doneRows.map((d) => <DoneRow key={d.key} done={d} title={titleFor(d.key)} />)}
+              {doneRows.map((d) => <DoneRow key={d.key} done={d} title={titleFor(d)} />)}
             </ul>
           </Panel>
         </Block>

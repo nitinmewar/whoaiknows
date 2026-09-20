@@ -27,15 +27,16 @@ var dummyHash = auth.HashPassword("password-that-is-never-used")
 // handler is a route that needs a signed-in user.
 type handler func(w http.ResponseWriter, r *http.Request, u db.User)
 
-// user resolves the session cookie. The second result is false for anonymous
-// requests, which is not an error.
-func (s *Server) user(r *http.Request) (db.User, bool) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
+// sessionUser resolves the session cookie, and only the cookie. No cookie is
+// (User{}, false) here; whether that request is anonymous or a bearer token
+// is user()'s question, not this one's.
+func (s *Server) sessionUser(r *http.Request) (db.User, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil || c.Value == "" {
-		return s.tokenUser(ctx, r)
+		return db.User{}, false
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
 	u, err := s.DB.UserBySession(ctx, auth.Hash(c.Value))
 	if err != nil {
 		if !errors.Is(err, db.ErrNotFound) {
@@ -44,6 +45,19 @@ func (s *Server) user(r *http.Request) (db.User, bool) {
 		return db.User{}, false
 	}
 	return u, true
+}
+
+// user resolves the session cookie, falling back to an API token. The second
+// result is false for anonymous requests, which is not an error.
+func (s *Server) user(r *http.Request) (db.User, bool) {
+	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+		// A cookie present is the answer, right or wrong: a dead session does
+		// not fall through to a bearer token.
+		return s.sessionUser(r)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	return s.tokenUser(ctx, r)
 }
 
 // tokenUser authenticates an API token, and only for reads. A bearer POST is
@@ -78,11 +92,22 @@ func (s *Server) authed(h handler) http.HandlerFunc {
 }
 
 // active requires a session and a live subscription. Gating happens here, on
-// the server, never on what the browser believes about the plan.
+// the server, never on what the browser believes about the plan. The decision
+// is db.User.Entitled and only ever that: see the comment on it.
+//
+// 402, deliberately, and everywhere. The two walls used to answer differently
+// — 403 here, 402 on the free rating's full report — which was an accident of
+// who wrote them, not a distinction. 402 is the only status whose meaning is
+// exactly this one, and picking it leaves 403 to mean one thing: you are
+// signed in and this is not yours. /api/r/{slug}/full needs that separation
+// already — it answers 403 for another account's report — and a customer who
+// is told to pay for something that is not theirs to buy is worse than either
+// error alone. The CSRF gate is the other 403 in the product, so the two
+// remaining 403s are both "not yours", and 402 is always "not paid for".
 func (s *Server) active(h handler) http.HandlerFunc {
 	return s.authed(func(w http.ResponseWriter, r *http.Request, u db.User) {
-		if !u.Paid() {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "subscription required"})
+		if !u.Entitled(time.Now()) {
+			writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "subscription required"})
 			return
 		}
 		h(w, r, u)
@@ -102,9 +127,15 @@ func (s *Server) isAdmin(u db.User) bool {
 // admin requires a session on the admin list. Anyone else gets 404, the
 // same answer as an unknown path, so the route's existence is never
 // confirmed to a customer or a stranger.
+//
+// sessionUser, not user: this used to fall through to tokenUser on a GET, so
+// a read-only API token belonging to an admin returned every customer's
+// email, plan and spend. The token is offered as "your data, exportable",
+// and a value pasted into a script or a spreadsheet integration was quietly
+// an admin console. The admin view needs a browser somebody signed into.
 func (s *Server) admin(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		u, ok := s.user(r)
+		u, ok := s.sessionUser(r)
 		if !ok || !s.isAdmin(u) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return
@@ -287,6 +318,11 @@ func userView(u db.User) map[string]any {
 		"period_end":           u.PeriodEnd,
 		"cancel_at_period_end": u.CancelAtPeriodEnd,
 		"has_password":         u.PasswordHash != "",
+		// The answer, not the ingredients. plan.ts used to re-derive this from
+		// plan_status, which was safe only while the rule was "active or
+		// past_due"; the moment the rule reads a date as well, a browser
+		// deriving it is a browser guessing. One decision, sent.
+		"entitled": u.Entitled(time.Now()),
 	}
 }
 

@@ -17,11 +17,12 @@ export const PRICE = '$129 a month'
 // the banner promised "your reports stay available" while the server was
 // already answering 403 for exactly that request.
 export type PlanMeta = {
-  // Entitled is `u.Paid()` on the Go side (internal/db/users.go:29): active
-  // or past_due, and nothing else. It is what the `s.active` middleware
-  // enforces, so it is what every paid surface in the product is really
-  // gated on. Do not redefine it here — a second definition of "paying" is
-  // how a frontend starts lying about a 403.
+  // Entitled is `db.User.Entitled` on the Go side, sent on `/api/me` as
+  // `user.entitled` and copied through here unchanged. It is a function of
+  // plan_status AND period_end, so a browser cannot derive it from the
+  // status alone — an `active` account past its period end plus grace is
+  // not entitled, and a frontend that guessed would put a button in front
+  // of a 402. Do not redefine it here.
   entitled: boolean
   // The Billing page's status mark. Always present: that page always shows
   // where the account stands, including "No plan".
@@ -63,10 +64,15 @@ const on = (iso: string | null) =>
 
 export function planMeta(u: User): PlanMeta {
   const date = on(u.period_end)
+  // `active` and `past_due` are normally entitled, but the server also reads
+  // period_end, so an account whose renewal webhook never arrived is one of
+  // those states and not entitled. It must be offered the paywall, not a
+  // button that will answer 402.
+  const lapsed = u.entitled ? null : { label: 'Unlock full report', to: '/app/billing' }
   switch (u.plan_status) {
     case 'active':
       return {
-        entitled: true,
+        entitled: u.entitled,
         badge: BADGES.active,
         banner: u.cancel_at_period_end && date
           ? { text: `Your plan ends on ${date}. Tracking continues until then.`, cta: null }
@@ -77,13 +83,15 @@ export function planMeta(u: User): PlanMeta {
             : `Renews on ${date}.`)
           : '',
         blockType: null,
-        lockedAction: null,
+        lockedAction: lapsed,
       }
     case 'past_due':
-      // Still entitled: Paid() counts past_due, and so does `s.active`. The
-      // card is the problem, not the access, and nothing is taken away yet.
+      // Normally still entitled: past_due counts, because the card is the
+      // problem and not the access. The server stops counting it once
+      // period_end plus the dunning window has passed, which is why this
+      // reads the answer rather than asserting it.
       return {
-        entitled: true,
+        entitled: u.entitled,
         badge: BADGES.past_due,
         banner: {
           text: 'Your last payment did not go through. Update your card to keep weekly tracking running.',
@@ -91,7 +99,7 @@ export function planMeta(u: User): PlanMeta {
         },
         statusLine: 'Your last payment did not go through. Update your card to keep the weekly runs going.',
         blockType: null,
-        lockedAction: null,
+        lockedAction: lapsed,
       }
     case 'canceled':
       // Leads with what is kept, not with what is gone: the history is the

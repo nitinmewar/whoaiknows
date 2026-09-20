@@ -95,8 +95,8 @@ func TestManualRunNeedsAPlanAndRunsOneAtATime(t *testing.T) {
 	ownerWithSite(t, s, c)
 	ctx := context.Background()
 
-	// A run spends money, so the plan is checked on the server.
-	if st, _ := c.post("/api/site/runs", nil, true); st != 403 {
+	// A run spends money, so the plan is checked on the server: 402.
+	if st, _ := c.post("/api/site/runs", nil, true); st != 402 {
 		t.Fatalf("without a plan: %d", st)
 	}
 	u := mustUser(t, s, "owner@b.co")
@@ -245,7 +245,7 @@ func TestLatestIsTheNewestRunNotTheFirstRating(t *testing.T) {
 
 	// The run's own full report needs a live plan, and belongs to its owner.
 	path := "/api/site/runs/" + fmt.Sprint(int64(out["id"].(float64))) + "/full"
-	if st, _ := c.get(path); st != 403 {
+	if st, _ := c.get(path); st != 402 {
 		t.Fatalf("unpaid account: %d", st)
 	}
 	s.DB.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID)

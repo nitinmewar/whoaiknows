@@ -210,6 +210,14 @@ type Subscription struct {
 	PeriodEnd              time.Time
 	CancelAtPeriodEnd      bool
 	UserID                 int64 // from customer.external_id; zero if absent
+	// Email is the address Polar has for the customer. It is carried for one
+	// purpose: naming the human in the log line when the event matches no
+	// account. It is never matched on — see the webhook handler for why.
+	Email string
+	// ModifiedAt is the subscription object's own last-modified stamp, which
+	// is what orders two events about the same subscription. Zero when Polar
+	// sent none, which means this event cannot be ordered at all.
+	ModifiedAt time.Time
 }
 
 // Event is the part of a Polar event the webhook acts on. The event id is
@@ -234,23 +242,28 @@ func ParseEvent(body []byte) (Event, error) {
 			ID                string     `json:"id"`
 			Status            string     `json:"status"`
 			CurrentPeriodEnd  *time.Time `json:"current_period_end"`
+			ModifiedAt        *time.Time `json:"modified_at"`
 			CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
 			CustomerID        string     `json:"customer_id"`
 			Customer          struct {
 				ID         string `json:"id"`
 				ExternalID string `json:"external_id"`
+				Email      string `json:"email"`
 			} `json:"customer"`
 		}
 		if err := json.Unmarshal(raw.Data, &o); err != nil || o.ID == "" {
 			return Event{}, errors.New("polar: malformed subscription")
 		}
 		uid, _ := strconv.ParseInt(o.Customer.ExternalID, 10, 64)
-		sub := &Subscription{ID: o.ID, CustomerID: o.CustomerID, Status: o.Status, CancelAtPeriodEnd: o.CancelAtPeriodEnd, UserID: uid}
+		sub := &Subscription{ID: o.ID, CustomerID: o.CustomerID, Status: o.Status, CancelAtPeriodEnd: o.CancelAtPeriodEnd, UserID: uid, Email: o.Customer.Email}
 		if sub.CustomerID == "" {
 			sub.CustomerID = o.Customer.ID
 		}
 		if o.CurrentPeriodEnd != nil {
 			sub.PeriodEnd = o.CurrentPeriodEnd.UTC()
+		}
+		if o.ModifiedAt != nil {
+			sub.ModifiedAt = o.ModifiedAt.UTC()
 		}
 		ev.Subscription = sub
 	}

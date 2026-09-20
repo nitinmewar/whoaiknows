@@ -134,16 +134,46 @@ func (d *DB) Runs(ctx context.Context, siteID int64) ([]Run, error) {
 	return out, rows.Err()
 }
 
-// ActiveSites are the sites whose account is paying: the ones a weekly run
-// is for. past_due counts, as it does everywhere else, so a card hiccup does
-// not silently skip a week.
+// entitled is the set of accounts User.Entitled says may spend right now.
+// It exists so ActiveSites does not have to restate the rule in SQL: the
+// literal that used to live there (`plan_status IN ('active','past_due')`)
+// was a second definition of entitlement, and a second definition is how the
+// scheduler and the API come to disagree.
+//
+// ponytail: reads every users row and filters in Go. That is fine while the
+// accounts are in the hundreds and this runs once a week from the cron; if
+// the table grows, narrow the SELECT, never the rule.
+func (d *DB) entitled(ctx context.Context, now time.Time) (map[int64]bool, error) {
+	rows, err := d.Query(ctx, `SELECT id, plan_status, period_end, cancel_at_period_end FROM users`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.ID, &u.PlanStatus, &u.PeriodEnd, &u.CancelAtPeriodEnd); err != nil {
+			return nil, err
+		}
+		if u.Entitled(now) {
+			out[u.ID] = true
+		}
+	}
+	return out, rows.Err()
+}
+
+// ActiveSites are the sites whose account is entitled: the ones a weekly run
+// is for. The decision is User.Entitled, the same function the API gate and
+// the worker's re-check ask.
 func (d *DB) ActiveSites(ctx context.Context) ([]Site, error) {
+	paying, err := d.entitled(ctx, time.Now())
+	if err != nil {
+		return nil, err
+	}
 	rows, err := d.Query(ctx, `
 		SELECT `+siteCols+`
 		FROM sites s
-		JOIN users u ON u.id = s.user_id
 		LEFT JOIN free_ratings f ON f.id = s.free_rating_id
-		WHERE u.plan_status IN ('active', 'past_due')
 		ORDER BY s.id`)
 	if err != nil {
 		return nil, err
@@ -155,7 +185,9 @@ func (d *DB) ActiveSites(ctx context.Context) ([]Site, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, s)
+		if paying[s.UserID] {
+			out = append(out, s)
+		}
 	}
 	return out, rows.Err()
 }
