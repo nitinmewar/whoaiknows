@@ -209,7 +209,8 @@ Each a PR under 400 lines, frontend unless marked.
 | 6 | Monday brief in four blocks (spec 21 PR 10, Go) | 6 | — |
 
 PRs 1 to 3 need no new data and ship first: the paying customer who
-exists today sees the decision brief this week. Two plans (spec 21 §8),
+exists today sees the decision brief this week. Three plans (spec 19 §4.1
+as amended 2026-09-20; spec 21 §8),
 the share card and the lead emails (spec 20) are separate decisions and
 are not in this spec.
 

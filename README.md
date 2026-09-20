@@ -51,6 +51,7 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `GEO_TRUSTED_PROXIES` | `0` | how many proxies sit in front; decides which `X-Forwarded-For` entry is the client. `GEO_TRUST_PROXY=1` still means one |
 | `GEO_SECURE` | | `1` behind a TLS-terminating proxy |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `POLAR_PRODUCT_ID` | | billing; unset = billing endpoints answer 503 |
+| `POLAR_PRODUCT_ID_INDIE`, `POLAR_PRODUCT_ID_STARTER`, `POLAR_PRODUCT_ID_COMPANY`, `POLAR_PRODUCT_ID_COMPANY_YEAR` | | one Polar product per plan; a plan with none is refused by name, never sold at another plan's price (see Polar above) |
 | `POLAR_SERVER` | `production` | `sandbox` to run against sandbox.polar.sh |
 
 ## What a rating produces
@@ -90,10 +91,24 @@ front of Railway; set `GEO_BEHIND_CLOUDFLARE=1` and the client IP comes from
 `CF-Connecting-IP` rather than from counting `X-Forwarded-For` entries. For Resend, add its DKIM `TXT`, the `send` `MX` and `TXT`
 SPF records, and a `_dmarc` `TXT` record, all DNS-only.
 
-**Polar.** One product with a $129/month recurring price, an organization
-access token with `checkouts:write` and `customer_sessions:write`, and a
-webhook to `https://whoaiknows.com/api/billing/webhook` for every
-`subscription.*` event, raw format. See `spec/10-polar.md`.
+**Polar.** One product per plan (spec/19 §4.1, amended 2026-09-20 to three
+paid plans), an organization access token with `checkouts:write` and
+`customer_sessions:write`, and a webhook to
+`https://whoaiknows.com/api/billing/webhook` for every `subscription.*`
+event, raw format. See `spec/10-polar.md`.
+
+| Polar product | env var | state |
+|---|---|---|
+| Company, $129/month | `POLAR_PRODUCT_ID` | **exists** — the original single product; still the fallback for the Default plan |
+| Company, $129/month | `POLAR_PRODUCT_ID_COMPANY` | optional — overrides the line above; unset is fine |
+| Indie, $29/month | `POLAR_PRODUCT_ID_INDIE` | **to create** |
+| Starter, $79/month | `POLAR_PRODUCT_ID_STARTER` | **to create** |
+| Company, $1,290/year | `POLAR_PRODUCT_ID_COMPANY_YEAR` | **to create** — Polar carries the interval on the product, so a year is a second product. The webhook already maps it back to Company; nothing sells it yet |
+
+A tier whose variable is unset is simply not on sale: `/api/billing/checkout`
+answers **503 naming the plan** and never falls back to another product's
+price. That fallback is the bug PR #111 fixed — one product id in one env
+var, posted whatever the customer picked, so "Start at $79" charged $129.
 
 ### Production environment
 

@@ -289,7 +289,7 @@ func TestAStaleRedeliveryCannotResurrectACancelledPlan(t *testing.T) {
 	}
 }
 
-// The landing sells two plans and links "Start at $79" to
+// The landing sells three plans and links "Start at $79" to
 // /signup?plan=starter. Nothing read that parameter: internal/billing held a
 // single product id and CheckoutURL posted it whatever the customer had
 // picked, so choosing Starter opened a $129 checkout. This is the test that
@@ -299,14 +299,17 @@ func TestCheckoutChargesThePlanThePersonPicked(t *testing.T) {
 	polar, last := fakePolar(t)
 	b := billing.New("polar_oat_test", whsec, "prod_company", polar.URL)
 	b.SetProduct("indie", "prod_indie")
+	b.SetProduct("starter", "prod_starter")
 	s.Billing = b
 	c := signedIn(t, s, srv, "a@b.co")
 
-	// Both the table's keys and the live landing's ?plan= slugs, because the
-	// landing links carry starter and full and are already out in the world.
+	// Every key in the table, plus "full", the live landing's word for the
+	// $129 plan, which is in links already out in the world. "starter" is a
+	// key now and buys the $79 product: the link that says "Start at $79"
+	// reaches the tier it names, which is the whole point of this test.
 	for plan, want := range map[string]string{
-		"indie": "prod_indie", "company": "prod_company",
-		"starter": "prod_indie", "full": "prod_company",
+		"indie": "prod_indie", "starter": "prod_starter", "company": "prod_company",
+		"full": "prod_company",
 	} {
 		st, out := c.post("/api/billing/checkout", map[string]any{"plan": plan}, true)
 		if st != 200 {
@@ -329,9 +332,10 @@ func TestCheckoutChargesThePlanThePersonPicked(t *testing.T) {
 }
 
 // A plan in the table with no Polar product behind it — POLAR_PRODUCT_ID_
-// INDIE unset, which is exactly the state this ships in — must say so, not
-// sell the other plan. This is what the landing's "Start at $79" link now
-// meets: a refusal, where it used to open a $129 checkout.
+// STARTER unset, which is exactly the state this ships in — must say so, and
+// name the plan, not sell another one. This is what the landing's "Start at
+// $79" link meets until that product exists: a refusal that says "Starter",
+// where it once opened a $129 checkout.
 func TestAPlanWithNoProductIsNotSoldAtTheOtherPlansPrice(t *testing.T) {
 	s, srv := testServer(t)
 	polar, last := fakePolar(t)

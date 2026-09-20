@@ -7,12 +7,14 @@ import "testing"
 // both, and cannot be a typo.
 func TestThePlanTableIsSpec19Section41(t *testing.T) {
 	want := map[string]Plan{
-		// Indie is per domain and monthly only; Company has the annual price.
+		// Indie is per domain and monthly only; Company has the annual price;
+		// Starter is neither, which is the author's table of 2026-09-20.
 		"indie":   {Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3, PerDomain: true},
+		"starter": {Key: "starter", Name: "Starter", Price: "$79 a month", Queries: 25, Competitors: 3},
 		"company": {Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, YearPrice: "$1,290 a year"},
 	}
 	if len(Plans) != len(want) {
-		t.Fatalf("two plans, got %d", len(Plans))
+		t.Fatalf("three plans, got %d", len(Plans))
 	}
 	for _, got := range Plans {
 		if got != want[got.Key] {
@@ -35,10 +37,15 @@ func TestThePlanTableIsSpec19Section41(t *testing.T) {
 // $129" to /signup?plan=full. Those links exist in the world, so both words
 // have to resolve; anything else is refused rather than defaulted, because a
 // default here is a customer charged a price they did not pick.
+//
+// "starter" resolves to the $79 plan, not to Indie. It is a key in the table
+// now, so the exact match takes it, and the tier it reaches is the one that
+// link's own button promised. This assertion is the difference between
+// keeping that promise and charging the wrong tier.
 func TestPlanKeyResolvesTheLandingsOwnLinksAndRefusesTheRest(t *testing.T) {
 	for in, want := range map[string]string{
 		"indie": "indie", "company": "company",
-		"starter": "indie", "full": "company",
+		"starter": "starter", "full": "company",
 	} {
 		if got, ok := PlanKey(in); !ok || got != want {
 			t.Fatalf("PlanKey(%q) = %q %v, want %q", in, got, ok, want)
@@ -62,7 +69,7 @@ func TestLimitsAreThePlansAndAnUnknownPlanGetsTheSmallest(t *testing.T) {
 	// recognise must not buy the biggest allowance we sell. Capping a paying
 	// customer is visible in a day; over-serving one is invisible for months.
 	smallQ, smallC := Limits(Plans[0].Key)
-	for _, junk := range []string{"", "full", "starter", "enterprise", "COMPANY"} {
+	for _, junk := range []string{"", "full", "enterprise", "COMPANY"} {
 		if q, c := Limits(junk); q != smallQ || c != smallC {
 			t.Fatalf("Limits(%q) = %d/%d, want the smallest plan's %d/%d", junk, q, c, smallQ, smallC)
 		}

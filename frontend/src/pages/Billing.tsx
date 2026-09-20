@@ -90,7 +90,7 @@ export default function BillingPage() {
   )
 }
 
-// The two plans, from the one table. Adding a third is an edit to PLANS.
+// The three plans, from the one table. Adding a fourth is an edit to PLANS.
 //
 // Each card names only what that plan actually buys and what the server
 // actually enforces — the question and rival caps. spec/19 §4.1 fences more
