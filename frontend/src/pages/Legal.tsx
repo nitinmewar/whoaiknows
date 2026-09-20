@@ -356,8 +356,7 @@ export function TermsPage() {
       <Section n={3} title="Your account">
         <P>
           One account, one email address. Keep it to yourself — anything done through your account
-          or your API token is treated as done by you. Tell us at <Mail /> if you think someone
-          else is in it.
+          is treated as done by you. Tell us at <Mail /> if you think someone else is in it.
         </P>
       </Section>
 
@@ -441,8 +440,7 @@ export function TermsPage() {
             bulk to build a list of other people&rsquo;s scores.
           </Row>
           <Row>
-            Work around the limits of your plan — with the API token, with extra accounts, or any
-            other way.
+            Work around the limits of your plan — with extra accounts, or any other way.
           </Row>
           <Row>
             Break the law with it, or use it to harass a business or the people behind one.
