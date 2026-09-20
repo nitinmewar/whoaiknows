@@ -63,7 +63,7 @@ func deps() rating.Deps {
 		// Record real calls to disk, or replay them with no key and no cost.
 		c.HTTP.Transport = &fixture.Transport{Dir: dir, Record: os.Getenv("GEO_RECORD") == "1", Next: http.DefaultTransport}
 	}
-	return rating.Deps{Crawler: crawl.NewClient(), LLM: c, Engines: engine.Default(c, os.Getenv("SERPER_API_KEY")), Concurrency: 8}
+	return rating.Deps{Crawler: crawl.NewClient(), LLM: c, Engines: engine.Default(c, os.Getenv("SERPER_API_KEY")), Concurrency: envInt("GEO_CONCURRENCY", 4)}
 }
 
 // loadDotEnv sets KEY=VALUE lines from ./.env when the variable is unset.

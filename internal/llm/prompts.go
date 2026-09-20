@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"geo/internal/crawl"
 	"geo/internal/match"
@@ -299,26 +300,47 @@ type Judgment struct {
 // otherwise be one prompt long enough that the model starts skimming.
 const judgeBatch = 10
 
-// Judge scores engine answers about one brand, in batches. A batch that fails
-// leaves its judgments empty rather than losing the whole run; the deterministic
-// matcher still decides whether the brand was mentioned.
+// judgeParallel bounds how many batches are in flight together, so a
+// Company-size run's 25 serial calls become at most 7 waves instead of
+// holding one slow batch up behind the others (spec/27).
+const judgeParallel = 4
+
+// Judge scores engine answers about one brand, in batches, up to judgeParallel
+// at a time. Each batch writes only its own slice of out, so nothing is
+// reordered by finishing out of turn. A batch that fails leaves its judgments
+// empty rather than losing the whole run; the deterministic matcher still
+// decides whether the brand was mentioned.
 func (c *Client) Judge(ctx context.Context, p Profile, answers []string) ([]Judgment, float64, error) {
 	out := make([]Judgment, len(answers))
+	var mu sync.Mutex
 	var cost float64
 	var failed int
 	batches := 0
+	sem := make(chan struct{}, judgeParallel)
+	var wg sync.WaitGroup
 	for start := 0; start < len(answers); start += judgeBatch {
 		end := min(start+judgeBatch, len(answers))
 		batches++
-		js, c1, err := c.judgeOne(ctx, p, answers[start:end])
-		cost += c1
-		if err != nil {
-			log.Printf("judge: batch %d: %v", batches, err)
-			failed++
-			continue
-		}
-		copy(out[start:end], js)
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(start, end, n int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			js, c1, err := c.judgeOne(ctx, p, answers[start:end])
+			mu.Lock()
+			cost += c1
+			if err != nil {
+				failed++
+			} else {
+				copy(out[start:end], js)
+			}
+			mu.Unlock()
+			if err != nil {
+				log.Printf("judge: batch %d: %v", n, err)
+			}
+		}(start, end, batches)
 	}
+	wg.Wait()
 	if batches > 0 && failed == batches {
 		return out, cost, fmt.Errorf("judge: all %d batches failed", batches)
 	}
