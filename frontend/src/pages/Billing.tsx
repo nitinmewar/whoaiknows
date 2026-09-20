@@ -1,17 +1,18 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Alert, Box, Button, Stack, Typography } from '@mui/material'
 import type { SxProps, Theme } from '@mui/material/styles'
 import { useApp } from '../AppLayout'
 import { Card, PageHead, Tag } from '../components/ui'
 import { ApiError, allEngines, billingCheckout, billingPortal } from '../api'
 import { PLANS, PICK, amount, period, planFor, planMeta, pickedPlan, startPlanLabel } from '../plan'
-import { busyAction } from '../components/busy'
+import { busyAction, BusyRing } from '../components/busy'
 import { mono, useTokens } from '../theme'
 
 // Every payment page is Polar's. This page only says where the account
 // stands and sends the customer there; the webhook brings the answer back.
 export default function BillingPage() {
-  const { me } = useApp()
+  const { me, reload } = useApp()
   const u = me.user
   // This page used to hold its own `planTone` / `planLabel` records and four
   // inline sentences — a second source of truth for the same four states.
@@ -23,6 +24,31 @@ export default function BillingPage() {
   // reads as the page having started two checkouts.
   const [opening, setOpening] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+
+  // Polar's SuccessURL is /app/billing?paid=1, and the webhook that actually
+  // flips `entitled` lands a few seconds after the redirect. Read here means
+  // one more checkout is never on offer while the account is still catching
+  // up with itself.
+  const [params, setParams] = useSearchParams()
+  const awaitingWebhook = params.get('paid') === '1' && !paid
+  const [confirmTimedOut, setConfirmTimedOut] = useState(false)
+  const [confirmBusy, setConfirmBusy] = useState(false)
+
+  useEffect(() => {
+    if (!awaitingWebhook) return
+    const poll = setInterval(reload, 2000)
+    const stop = setTimeout(() => { clearInterval(poll); setConfirmTimedOut(true) }, 60_000)
+    return () => { clearInterval(poll); clearTimeout(stop) }
+  }, [awaitingWebhook, reload])
+
+  // Entitlement arrived: drop `paid` so a later visit (or a refresh) renders
+  // the ordinary card instead of re-running this whole dance.
+  useEffect(() => {
+    if (params.get('paid') !== '1' || !paid) return
+    const next = new URLSearchParams(params)
+    next.delete('paid')
+    setParams(next, { replace: true })
+  }, [paid, params, setParams])
 
   async function go(fn: () => Promise<{ url: string }>) {
     setBusy(true)
@@ -51,14 +77,26 @@ export default function BillingPage() {
         lead="Your buyer questions, asked of the assistants every Monday, with the pages they cite read for you and the fix written out. The first run starts as soon as you approve your questions, then one every Monday, plus up to three you start yourself each week, one a day. Cancel any time."
       />
 
-      <CurrentPlan u={u} plan={plan} busy={busy} err={err} onPortal={() => go(billingPortal)} />
+      <CurrentPlan
+        u={u}
+        plan={plan}
+        busy={busy}
+        err={err}
+        onPortal={() => go(billingPortal)}
+        awaitingWebhook={awaitingWebhook}
+        confirmTimedOut={confirmTimedOut}
+        confirmBusy={confirmBusy}
+        onConfirmRefresh={async () => { setConfirmBusy(true); await reload(); setConfirmBusy(false) }}
+      />
 
       {/* The one place in the product that asks for money, and so the one
           place the price and the plan name belong — inside the card, with the
           figure in the button. Every locked screen points here with a verb and
           an object ("Choose a plan") and no number, because a price repeated
           on fourteen teasers stops being an offer and becomes a nag. */}
-      {!paid && (
+      {/* A second checkout is the failure to prevent: while the webhook is
+          still in flight, this page offers nothing to click. */}
+      {!paid && !awaitingWebhook && (
         <PlanChoice
           busy={busy}
           opening={opening}
@@ -76,12 +114,16 @@ export default function BillingPage() {
 // four states' worth of wording with the two facts a billing page exists to
 // carry — which plan, how much — left out, on the only screen that could
 // answer them. `u.plan` and the PLANS table were already loaded.
-function CurrentPlan({ u, plan, busy, err, onPortal }: {
+function CurrentPlan({ u, plan, busy, err, onPortal, awaitingWebhook, confirmTimedOut, confirmBusy, onConfirmRefresh }: {
   u: ReturnType<typeof useApp>['me']['user']
   plan: ReturnType<typeof planMeta>
   busy: boolean
   err: string | null
   onPortal: () => void
+  awaitingWebhook: boolean
+  confirmTimedOut: boolean
+  confirmBusy: boolean
+  onConfirmRefresh: () => void
 }) {
   // An account that has never paid is on `billing.Default` in the database,
   // not on a plan it chose, so naming that tier here would be telling a new
@@ -128,6 +170,28 @@ function CurrentPlan({ u, plan, busy, err, onPortal }: {
             </Typography>
           )}
           <Typography color="text.secondary" sx={{ mt: tier ? 0.5 : 0 }}>{plan.statusLine}</Typography>
+          {/* Polar's redirect lands here before its webhook has updated
+              `entitled`; a second checkout is the failure to prevent, so this
+              is the only thing on the page until the account catches up. */}
+          {awaitingWebhook && (
+            <Stack sx={{ mt: 2, gap: 1, alignItems: 'flex-start' }}>
+              <Typography sx={{ display: 'flex', alignItems: 'center' }}>
+                {!confirmTimedOut ? (
+                  <><BusyRing />Confirming your payment with Polar…</>
+                ) : (
+                  'Still confirming. Your plan turns on the moment Polar confirms the payment; ' +
+                  'refresh in a minute or email hello@whoaiknows.com.'
+                )}
+              </Typography>
+              {confirmTimedOut && (
+                <Button
+                  variant="outlined"
+                  {...busyAction(confirmBusy, 'Refreshing', 'Refresh')}
+                  onClick={onConfirmRefresh}
+                />
+              )}
+            </Stack>
+          )}
           {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
           <Typography variant="body2" color="text.disabled" sx={{ mt: 2.5 }}>
             Payment is handled by Polar. We never see your card.

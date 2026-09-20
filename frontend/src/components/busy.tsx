@@ -51,7 +51,9 @@ export function busyAction(busy: boolean, verb: string, label: ReactNode) {
 // lands costs nothing. Nothing here is ever the only thing saying "busy" —
 // the same rule as the rest of the product, where content is readable at rest
 // and motion is additive.
-function BusyRing() {
+// Exported so a status line that is not a button (Billing's post-checkout
+// wait) can carry the same ring rather than growing its own.
+export function BusyRing() {
   return (
     <span
       aria-hidden="true"
