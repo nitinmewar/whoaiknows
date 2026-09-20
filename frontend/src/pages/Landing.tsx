@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type R
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { ApiError, createRating } from '../api'
 import { op } from '../analytics'
-import { PLANS } from '../plan'
+import { PLANS, PICK, amount, period } from '../plan'
 import { useSession } from '../session'
 import { SiteFooter, SiteHeader } from '../components/PublicChrome'
 import '@fontsource/ibm-plex-mono/latin-400.css'
@@ -74,12 +74,6 @@ const SEGS = [0, 100.9, 201.8, 302.7, 403.6, 504.4, 605.3, 706.2, 807.1, 908]
 // this time it is a row in the table, so the link and the till agree.
 // Only the sentences below are the page's.
 const [INDIE, STARTER, COMPANY] = PLANS
-// "$29 a month" splits into the figure the button and the card show, and the
-// period beside it. PerDomain is the rest of the price, not a footnote — the
-// Billing page renders it in the same words.
-const amount = (price: string) => price.slice(0, price.indexOf(' '))
-const period = (p: { price: string; perDomain: boolean }) =>
-  p.price.slice(p.price.indexOf(' ') + 1) + (p.perDomain ? ', per website' : '')
 
 const SITE = /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#].*)?$/i
 const MAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -710,14 +704,17 @@ export default function Landing() {
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {INDIE.rivals}, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
             </ul>
-            <RouterLink className="btn btn-line" to={`/signup?plan=${INDIE.key}`}>Start at {amount(INDIE.price)}</RouterLink>
+            <RouterLink className={`btn btn-${INDIE.key === PICK ? 'ink' : 'line'}`} to={`/signup?plan=${INDIE.key}`}>Start at {amount(INDIE.price)}</RouterLink>
           </div>
-          {/* The middle tier carries the field, the ink hairline and the ink
-              button (PRODUCT.md, 2026-09-20, second entry). No badge: the
+          {/* The emphasised tier carries the field, the ink hairline and the
+              ink button (PRODUCT.md, 2026-09-20, second entry). No badge: the
               emphasis marks the plan without telling the readers of the other
               two that they are choosing wrong, and the three summary lines
-              are the ladder that gives it its reason. */}
-          <div className="price is-pick">
+              are the ladder that gives it its reason.
+              Which tier that is now comes from `PICK` rather than from which
+              div this is, because the Billing page emphasises the same one and
+              two hardcoded middles is how the two pages come to disagree. */}
+          <div className={`price${STARTER.key === PICK ? ' is-pick' : ''}`}>
             <h3 className="price-lbl"><span className="lbl">{STARTER.name}</span></h3>
             <p className="amount">{amount(STARTER.price)} <span className="amount-per">{period(STARTER)}</span></p>
             <p className="price-sum">For a product with more than one kind of buyer, and more of their questions.</p>
@@ -726,7 +723,7 @@ export default function Landing() {
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {STARTER.rivals}, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
             </ul>
-            <RouterLink className="btn btn-ink" to={`/signup?plan=${STARTER.key}`}>Start at {amount(STARTER.price)}</RouterLink>
+            <RouterLink className={`btn btn-${STARTER.key === PICK ? 'ink' : 'line'}`} to={`/signup?plan=${STARTER.key}`}>Start at {amount(STARTER.price)}</RouterLink>
           </div>
           <div className="price">
             <h3 className="price-lbl"><span className="lbl">{COMPANY.name}</span></h3>
@@ -741,7 +738,7 @@ export default function Landing() {
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {COMPANY.rivals}, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
             </ul>
-            <RouterLink className="btn btn-line" to={`/signup?plan=${COMPANY.key}`}>Start at {amount(COMPANY.price)}</RouterLink>
+            <RouterLink className={`btn btn-${COMPANY.key === PICK ? 'ink' : 'line'}`} to={`/signup?plan=${COMPANY.key}`}>Start at {amount(COMPANY.price)}</RouterLink>
           </div>
         </div>
       </section>

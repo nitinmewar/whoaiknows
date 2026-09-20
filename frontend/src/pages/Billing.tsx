@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Alert, Box, Button, Stack, Typography } from '@mui/material'
+import type { SxProps, Theme } from '@mui/material/styles'
 import { useApp } from '../AppLayout'
 import { Card, PageHead, Tag } from '../components/ui'
-import { ApiError, billingCheckout, billingPortal, createAPIToken, historyCSVHref, revokeAPIToken } from '../api'
-import { PLANS, planMeta, pickedPlan, startPlanLabel } from '../plan'
+import { ApiError, billingCheckout, billingPortal } from '../api'
+import { PLANS, PICK, amount, period, planFor, planMeta, pickedPlan, startPlanLabel } from '../plan'
 import { busyAction } from '../components/busy'
+import { mono, useTokens } from '../theme'
 
 // Every payment page is Polar's. This page only says where the account
 // stands and sends the customer there; the webhook brings the answer back.
@@ -35,10 +37,12 @@ export default function BillingPage() {
   }
 
   return (
-    // The header band heads the page, so it runs the full width of the
-    // column; everything under it keeps the settings measure. A rule that
-    // stops two thirds of the way across reads as unfinished.
-    <Stack sx={{ gap: 2.5, '& > *': { maxWidth: 820 }, '& > header': { maxWidth: 'none' } }}>
+    // No measure of its own. This page used to cap its content at 820 inside
+    // the app's 1128 column while its header band — which is sticky, so it
+    // cannot be narrow — ran the full width: a rule that overshot everything
+    // under it by 308px, and three pricing cards crushed to 263px each. Every
+    // other screen in the app uses the column; so does this one now.
+    <Stack sx={{ gap: 2.5 }}>
       {/* The lead no longer types the numbers out. It said "fifty tracked
           queries, five competitors … $129 a month" beside a PRICE constant
           that existed so the number would live in one place. */}
@@ -47,34 +51,11 @@ export default function BillingPage() {
         lead="Your buyer questions, asked of the assistants every Monday, with the pages they cite read for you and the fix written out. The first run starts as soon as you approve your questions, then one every Monday, plus up to three you start yourself each week, one a day. Cancel any time."
       />
 
-      <Card sx={{ p: 3 }}>
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-          <Typography variant="h4" component="h2">Your plan</Typography>
-          <Tag tone={plan.badge.tone}>{plan.badge.label}</Tag>
-        </Stack>
-        <Typography color="text.secondary" sx={{ mt: 1 }}>{plan.statusLine}</Typography>
-        {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
-        {/* Rendered only when there is a control to put in it: an account
-            that has never paid has neither, and an empty row still took its
-            margin and left a hole under the status line. */}
-        {(paid || u.plan_status === 'canceled') && (
-          <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>
-            {paid && <Button variant="contained" {...busyAction(busy, 'Opening', 'Manage billing')} onClick={() => go(billingPortal)} />}
-            {/* Not copy, so not in the table: which controls exist is this
-                page's business. Only a plan that once billed has invoices. */}
-            {u.plan_status === 'canceled' && (
-              <Button variant="outlined" {...busyAction(busy, 'Opening', 'Past invoices')} onClick={() => go(billingPortal)} />
-            )}
-          </Stack>
-        )}
-        <Typography variant="body2" color="text.disabled" sx={{ mt: 2 }}>
-          Payment is handled by Polar. We never see your card.
-        </Typography>
-      </Card>
+      <CurrentPlan u={u} plan={plan} busy={busy} err={err} onPortal={() => go(billingPortal)} />
 
       {/* The one place in the product that asks for money, and so the one
-          place the price and the plan name belong — inside the button, not in
-          fine print beside it. Every locked screen points here with a verb and
+          place the price and the plan name belong — inside the card, with the
+          figure in the button. Every locked screen points here with a verb and
           an object ("Choose a plan") and no number, because a price repeated
           on fourteen teasers stops being an offer and becomes a nag. */}
       {!paid && (
@@ -84,161 +65,203 @@ export default function BillingPage() {
           onPick={(plan) => { setOpening(plan); go(() => billingCheckout(plan)).finally(() => setOpening(null)) }}
         />
       )}
-
-      <ApiAccess hasToken={u.has_api_token} paid={paid} />
     </Stack>
+  )
+}
+
+// Where the account stands, as a summary row: the tier and what it costs on
+// the left, the one control this state has on the right.
+//
+// It used to say neither. "Your plan · Active · Renews on 12 October 2026" is
+// four states' worth of wording with the two facts a billing page exists to
+// carry — which plan, how much — left out, on the only screen that could
+// answer them. `u.plan` and the PLANS table were already loaded.
+function CurrentPlan({ u, plan, busy, err, onPortal }: {
+  u: ReturnType<typeof useApp>['me']['user']
+  plan: ReturnType<typeof planMeta>
+  busy: boolean
+  err: string | null
+  onPortal: () => void
+}) {
+  // An account that has never paid is on `billing.Default` in the database,
+  // not on a plan it chose, so naming that tier here would be telling a new
+  // customer they are on Company. Only a plan that has billed is named.
+  const tier = u.plan_status === 'none' ? null : planFor(u.plan)
+  // What this state's one control is. `past_due` used to get "Manage billing"
+  // while the banner that sent the customer here said "Update card": the same
+  // action under two names, and the vaguer one at the end of the journey.
+  const control =
+    u.plan_status === 'past_due' ? 'Update card'
+      : plan.entitled ? 'Manage billing'
+        // Only a plan that once billed has invoices.
+        : u.plan_status === 'canceled' ? 'Past invoices'
+          : null
+
+  return (
+    <Card sx={{ p: 3 }}>
+      <Stack
+        direction="row"
+        sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}
+      >
+        <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }}>
+          <Typography variant="h4" component="h2">{tier ? tier.name : 'Your plan'}</Typography>
+          <Tag tone={plan.badge.tone}>{plan.badge.label}</Tag>
+        </Stack>
+        {control && (
+          <Button variant={u.plan_status === 'past_due' ? 'contained' : 'outlined'} {...busyAction(busy, 'Opening', control)} onClick={onPortal} />
+        )}
+      </Stack>
+      {/* What the money buys, beside what state it is in. A paid account sees
+          no plan row — it is already on one — so without this the whole page
+          was a status line and a portal link on a 1128px card, and the two
+          facts a customer actually checks a billing page for ("how many
+          questions do I get, how many rivals") lived only on the cards a
+          paying customer can no longer see. Same ladder, same caps table. */}
+      <Stack
+        direction={{ xs: 'column', md: 'row' }}
+        sx={{ mt: 1, gap: { xs: 2, md: 6 }, alignItems: 'flex-start', justifyContent: 'space-between' }}
+      >
+        <Box sx={{ minWidth: 0, maxWidth: '62ch' }}>
+          {tier && (
+            <Typography>
+              {amount(tier.price)} <Box component="span" sx={{ color: 'text.secondary' }}>{period(tier)}</Box>
+            </Typography>
+          )}
+          <Typography color="text.secondary" sx={{ mt: tier ? 0.5 : 0 }}>{plan.statusLine}</Typography>
+          {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
+          <Typography variant="body2" color="text.disabled" sx={{ mt: 2.5 }}>
+            Payment is handled by Polar. We never see your card.
+          </Typography>
+        </Box>
+        {tier && (
+          <Ladders sx={{ width: { xs: 1, md: 360 }, flex: 'none' }}>
+            <Ladder k="Buyer questions" v={tier.queries} />
+            <Ladder k="Rivals" v={`Up to ${tier.rivals}, you choose`} />
+            <Ladder k="AI assistants" v="All six" />
+          </Ladders>
+        )}
+      </Stack>
+    </Card>
   )
 }
 
 // The three plans, from the one table. Adding a fourth is an edit to PLANS.
 //
+// This is the landing's pricing table, in the app's materials: the same
+// key/value ladder, the same emphasis on `PICK`, the same "Start at $79" in
+// the button. It was three cards with two indented lines that had no bullets
+// (CssBaseline resets `list-style`, so they read as orphan text) and a button
+// label that repeated the card's own title and price a third time.
+//
 // Each card names only what that plan actually buys and what the server
 // actually enforces — the question and rival caps. spec/19 §4.1 fences more
-// than that (winning pages, the competitor board, the API token, CSV are
-// Company-only), and none of it is gated in the API yet, so none of it is
-// promised here. A card that lists a fence the server does not keep is worse
-// than a card that lists less.
+// than that (winning pages, the competitor board, CSV are Company-only), and
+// none of it is gated in the API yet, so none of it is promised here. A card
+// that lists a fence the server does not keep is worse than a card that lists
+// less.
 function PlanChoice({ busy, opening, onPick }: { busy: boolean; opening: string | null; onPick: (plan: string) => void }) {
+  const t = useTokens()
   const picked = pickedPlan()
   return (
-    <Stack direction={{ xs: 'column', md: 'row' }} sx={{ gap: 2, alignItems: 'stretch' }}>
+    // Subgrid, the landing's own answer to the same problem: Company carries a
+    // fourth line (the annual price) that the other two do not, and without it
+    // that card's ladder and button sit lower than its neighbours'. Four rows,
+    // shared across the three cards, so name/price/ladder/button line up.
+    <Box
+      sx={{
+        display: 'grid', gap: 2,
+        gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' },
+        gridTemplateRows: { md: 'auto auto 1fr auto' },
+      }}
+    >
       {PLANS.map((p) => (
-        <Card key={p.key} sx={{ p: 3, flex: 1, display: 'flex', flexDirection: 'column' }}>
-          <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <Card
+          key={p.key}
+          sx={{
+            p: 3, minWidth: 0,
+            display: 'grid', gridRow: { md: 'span 4' }, gridTemplateRows: { md: 'subgrid' },
+            rowGap: 2,
+            // The emphasised tier: the field one step off the paper and an ink
+            // hairline, which is exactly `.price.is-pick` on the landing.
+            ...(p.key === PICK && { bgcolor: t.sunken, borderColor: t.borderStrong }),
+          }}
+        >
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
             <Typography variant="h4" component="h2">{p.name}</Typography>
             {/* Which one they clicked on the pricing page, carried through
                 sign-up. It marks their choice; it does not pick for them. */}
-            {picked === p.key && <Tag tone="good">You picked this</Tag>}
+            {picked === p.key && <Tag tone="you">You picked this</Tag>}
           </Stack>
-          <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-            {p.price}{p.perDomain ? ', per website' : ''}
-          </Typography>
-          {/* Named, not buttoned. Polar sells a year as a product of its own
-              and that product does not exist yet, so a second button here
-              would be a 503 with a price on it. */}
-          {p.yearPrice && (
-            <Typography variant="body2" color="text.disabled" sx={{ mt: 0.25 }}>
-              or {p.yearPrice} — email us to switch
+
+          <Box sx={{ minWidth: 0 }}>
+            <Typography component="p" sx={{ fontSize: 28, lineHeight: 1.1, letterSpacing: '-0.02em' }}>
+              {amount(p.price)}{' '}
+              <Box component="span" sx={{ fontSize: 15, letterSpacing: 0, color: 'text.secondary' }}>{period(p)}</Box>
             </Typography>
-          )}
-          <Box component="ul" sx={{ m: 0, mt: 2, pl: 2.5, color: 'text.secondary', '& li': { mb: 0.5 } }}>
-            <li>{p.queries} buyer questions, asked every Monday</li>
-            <li>{p.rivals} rivals tracked beside you</li>
+            {/* Named, not buttoned. Polar sells a year as a product of its own
+                and that product does not exist yet, so a second button here
+                would be a 503 with a price on it. */}
+            {p.yearPrice && (
+              <Typography variant="body2" color="text.disabled" sx={{ mt: 0.75 }}>
+                or {p.yearPrice} — email us to switch
+              </Typography>
+            )}
           </Box>
+
+          <Ladders sx={{ alignSelf: 'start' }}>
+            <Ladder k="Buyer questions" v={p.queries} />
+            <Ladder k="Rivals" v={`Up to ${p.rivals}, you choose`} />
+            <Ladder k="AI assistants" v="All six" />
+          </Ladders>
+
           <Button
-            variant={picked === p.key ? 'contained' : 'outlined'}
+            variant={p.key === PICK ? 'contained' : 'outlined'}
             {...busyAction(opening === p.key, 'Opening', startPlanLabel(p.key))}
             disabled={busy}
+            sx={{ alignSelf: 'end', justifySelf: 'start' }}
             onClick={() => onPick(p.key)}
-            sx={{ mt: 'auto', pt: 1, alignSelf: 'flex-start' }}
           />
         </Card>
       ))}
-    </Stack>
+    </Box>
   )
 }
 
-// The API is a second way to read what the pages show: one token per account,
-// shown once, and it authenticates reads only.
-function ApiAccess({ hasToken, paid }: { hasToken: boolean; paid: boolean }) {
-  const { reload } = useApp()
-  const [token, setToken] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
-
-  async function run(fn: () => Promise<unknown>) {
-    setBusy(true)
-    setErr(null)
-    try {
-      const out = await fn()
-      setToken((out as { token?: string })?.token ?? null)
-      await reload()
-    } catch (x) {
-      setErr(x instanceof ApiError ? x.message : 'Could not reach the server. Try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
+// Key and value on one rule, the landing's `.includes`. A list with its
+// markers reset is not a list — CssBaseline resets `list-style`, which is what
+// turned the old two-line feature list into indented orphan text; a
+// two-column ladder is one, and it also fits the caps in the width a card has.
+function Ladders({ children, sx }: { children: ReactNode; sx?: SxProps<Theme> }) {
   return (
-    <Card sx={{ p: 3 }}>
-      <Typography variant="h4" component="h2">API access</Typography>
-      <Typography color="text.secondary" sx={{ mt: 1, maxWidth: '60ch' }}>
-        One token per account for reading your own data. It works on GET requests only, so a leaked
-        token cannot start runs, edit your lists or touch your plan.
-      </Typography>
-      {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
+    <Box
+      component="ul"
+      sx={[
+        {
+          listStyle: 'none', m: 0, p: 0,
+          borderTop: 1, borderColor: 'divider',
+          '& li': {
+            display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 2,
+            py: 1.25, borderBottom: 1, borderColor: 'divider',
+          },
+        },
+        ...(Array.isArray(sx) ? sx : [sx]),
+      ]}
+    >
+      {children}
+    </Box>
+  )
+}
 
-      {token && (
-        <Box sx={{ mt: 2 }}>
-          <Box
-            component="code"
-            sx={{
-              display: 'block', p: 1.5, borderRadius: '6px', bgcolor: 'action.hover',
-              fontSize: 13, wordBreak: 'break-all',
-            }}
-          >
-            {token}
-          </Box>
-          <Stack direction="row" sx={{ alignItems: 'center', gap: 1, mt: 1 }}>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => { navigator.clipboard?.writeText(token); setCopied(true) }}
-            >
-              {copied ? 'Copied' : 'Copy'}
-            </Button>
-            <Typography variant="body2" color="text.secondary">
-              Shown once. Creating another replaces this one.
-            </Typography>
-          </Stack>
-        </Box>
-      )}
-
-      <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>
-        <Button
-          variant={hasToken ? 'outlined' : 'contained'}
-          {...busyAction(busy, hasToken ? 'Replacing' : 'Creating', hasToken ? 'Replace token' : 'Create token')}
-          onClick={() => run(createAPIToken)}
-        />
-        {hasToken && (
-          <Button
-            variant="text"
-            {...busyAction(busy, 'Revoking', 'Revoke')}
-            onClick={() => run(async () => { await revokeAPIToken(); return null })}
-          />
-        )}
-      </Stack>
-
-      <Typography variant="overline" component="p" color="text.secondary" sx={{ mt: 3 }}>
-        Reading your data
-      </Typography>
-      {/* The block scrolls sideways, so it is reachable by keyboard and named:
-          a scroll container a mouse can reach and a keyboard cannot is a
-          serious axe failure (scrollable-region-focusable). */}
+function Ladder({ k, v }: { k: string; v: string | number }) {
+  return (
+    <li>
       <Box
-        component="pre"
-        tabIndex={0}
-        role="region"
-        aria-label="Example requests for reading your data"
-        sx={{
-          mt: 1, p: 1.5, borderRadius: '6px', bgcolor: 'action.hover', fontSize: 12,
-          overflowX: 'auto', mb: 0,
-        }}
-      >{`curl -H "Authorization: Bearer $TOKEN" \\
-  ${location.origin}/api/site/latest
-
-curl -H "Authorization: Bearer $TOKEN" \\
-  ${location.origin}/api/site/trend
-
-curl -H "Authorization: Bearer $TOKEN" \\
-  ${location.origin}${historyCSVHref} -o history.csv`}</Box>
-      {!paid && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-          The endpoints need a live plan; the token itself does not expire.
-        </Typography>
-      )}
-    </Card>
+        component="span"
+        sx={{ fontFamily: mono, fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'text.secondary' }}
+      >
+        {k}
+      </Box>
+      <Box component="span" sx={{ fontSize: 14, textAlign: 'right' }}>{v}</Box>
+    </li>
   )
 }
