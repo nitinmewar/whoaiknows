@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"geo/internal/auth"
-	"geo/internal/db"
+	"geo/internal/billing"
 )
 
 // ownerWithSite signs in the rating's owner, claims it, and puts the account
@@ -92,6 +92,12 @@ func TestListsAreSeededAndReplacedWhole(t *testing.T) {
 	}
 }
 
+// The caps a test account has: users.plan defaults to billing.Default, so
+// every account these tests make is on the Company plan. Read through
+// billing.Limits rather than written as 50 and 5, so a change to the plan
+// table moves the tests with it.
+var fullQueries, fullRivals = billing.Limits(billing.Default)
+
 func TestListsRejectOverTheCapAndLeaveTheStoredListAlone(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
@@ -99,13 +105,13 @@ func TestListsRejectOverTheCapAndLeaveTheStoredListAlone(t *testing.T) {
 
 	// A full list at both caps must fit: it is bigger than the 8KB the other
 	// endpoints allow, which is why the editors have their own limit.
-	full := make([]string, db.MaxQueries)
+	full := make([]string, fullQueries)
 	for i := range full {
 		// Each one distinct, or the unique index folds them and the count lies.
 		full[i] = strings.Repeat("q", 190) + fmt.Sprintf("%03d", i)
 	}
-	if st, out := c.put("/api/site/queries", map[string]any{"queries": full}, true); st != 200 || len(out["queries"].([]any)) != db.MaxQueries {
-		t.Fatalf("%d queries of 200 chars must be accepted: %d %v", db.MaxQueries, st, out["error"])
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": full}, true); st != 200 || len(out["queries"].([]any)) != fullQueries {
+		t.Fatalf("%d queries of 200 chars must be accepted: %d %v", fullQueries, st, out["error"])
 	}
 	// The cap is the plan: a weekly run at fifty queries on five engines
 	// stays profitable, and one over is refused with the field named.
@@ -188,35 +194,35 @@ func TestRetiredQueriesAreShownAndRestoredByReAdding(t *testing.T) {
 }
 
 // The refusal named a cap twice the one being enforced: "Up to 100 queries"
-// while db.MaxQueries was 50. A customer trimming a list to the number the
+// while the cap was 50. A customer trimming a list to the number the
 // error gave them would be refused again.
 func TestTheListRefusalNamesTheCapThatIsEnforced(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ownerWithSite(t, s, c)
 
-	tooMany := make([]string, db.MaxQueries+1)
+	tooMany := make([]string, fullQueries+1)
 	for i := range tooMany {
 		tooMany[i] = fmt.Sprintf("buying question number %d", i)
 	}
 	st, out := c.put("/api/site/queries", map[string]any{"queries": tooMany}, true)
 	msg, _ := out["error"].(string)
-	if st != 422 || !strings.Contains(msg, fmt.Sprint(db.MaxQueries)) {
-		t.Fatalf("the refusal must name db.MaxQueries (%d): %d %q", db.MaxQueries, st, msg)
+	if st != 422 || !strings.Contains(msg, fmt.Sprint(fullQueries)) {
+		t.Fatalf("the refusal must name the Company plan's cap (%d): %d %q", fullQueries, st, msg)
 	}
 	// Exactly the cap it names is accepted, which is what makes the number
 	// worth printing.
-	if st, out := c.put("/api/site/queries", map[string]any{"queries": tooMany[:db.MaxQueries]}, true); st != 200 {
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": tooMany[:fullQueries]}, true); st != 200 {
 		t.Fatalf("the cap it names must be accepted: %d %v", st, out)
 	}
 
-	tooManyRivals := make([]string, db.MaxCompetitors+1)
+	tooManyRivals := make([]string, fullRivals+1)
 	for i := range tooManyRivals {
 		tooManyRivals[i] = fmt.Sprintf("Rival%d", i)
 	}
 	_, out = c.put("/api/site/competitors", map[string]any{"competitors": tooManyRivals}, true)
 	msg, _ = out["error"].(string)
-	if !strings.Contains(msg, fmt.Sprint(db.MaxCompetitors)) {
-		t.Fatalf("the competitor refusal must name db.MaxCompetitors (%d): %q", db.MaxCompetitors, msg)
+	if !strings.Contains(msg, fmt.Sprint(fullRivals)) {
+		t.Fatalf("the competitor refusal must name the Company plan's cap (%d): %q", fullRivals, msg)
 	}
 }

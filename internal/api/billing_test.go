@@ -59,7 +59,7 @@ func TestCheckoutSendsTheUserToPolarWithTheirId(t *testing.T) {
 	s.Billing = billing.New("polar_oat_test", whsec, "prod_1", polar.URL)
 	c := signedIn(t, s, srv, "a@b.co")
 
-	st, out := c.post("/api/billing/checkout", nil, true)
+	st, out := c.post("/api/billing/checkout", map[string]any{"plan": billing.Default}, true)
 	if st != 200 || out["url"] != "https://polar.example/checkout" {
 		t.Fatalf("checkout: %d %v", st, out)
 	}
@@ -286,5 +286,167 @@ func TestAStaleRedeliveryCannotResurrectACancelledPlan(t *testing.T) {
 	}
 	if got := mustUser(t, s, "a@b.co"); got.PlanStatus != "active" {
 		t.Fatalf("plan after re-subscribing: %+v", got)
+	}
+}
+
+// The landing sells two plans and links "Start at $79" to
+// /signup?plan=starter. Nothing read that parameter: internal/billing held a
+// single product id and CheckoutURL posted it whatever the customer had
+// picked, so choosing Starter opened a $129 checkout. This is the test that
+// the tier the customer picked is the tier Polar is asked to charge.
+func TestCheckoutChargesThePlanThePersonPicked(t *testing.T) {
+	s, srv := testServer(t)
+	polar, last := fakePolar(t)
+	b := billing.New("polar_oat_test", whsec, "prod_company", polar.URL)
+	b.SetProduct("indie", "prod_indie")
+	s.Billing = b
+	c := signedIn(t, s, srv, "a@b.co")
+
+	// Both the table's keys and the live landing's ?plan= slugs, because the
+	// landing links carry starter and full and are already out in the world.
+	for plan, want := range map[string]string{
+		"indie": "prod_indie", "company": "prod_company",
+		"starter": "prod_indie", "full": "prod_company",
+	} {
+		st, out := c.post("/api/billing/checkout", map[string]any{"plan": plan}, true)
+		if st != 200 {
+			t.Fatalf("checkout %s: %d %v", plan, st, out)
+		}
+		products, _ := (*last)["products"].([]any)
+		if len(products) != 1 || products[0] != want {
+			t.Fatalf("plan %q must check out %s, got %v", plan, want, products)
+		}
+	}
+
+	// No tier, or a tier that is not one of ours, is refused. It is never
+	// resolved to whichever product happens to be configured: that is the
+	// bug, and a refusal the customer can see beats a charge they cannot.
+	for _, body := range []map[string]any{{}, {"plan": ""}, {"plan": "enterprise"}, {"plan": "COMPANY"}} {
+		if st, out := c.post("/api/billing/checkout", body, true); st != 422 || out["field"] != "plan" {
+			t.Fatalf("checkout %v must be refused: %d %v", body, st, out)
+		}
+	}
+}
+
+// A plan in the table with no Polar product behind it — POLAR_PRODUCT_ID_
+// INDIE unset, which is exactly the state this ships in — must say so, not
+// sell the other plan. This is what the landing's "Start at $79" link now
+// meets: a refusal, where it used to open a $129 checkout.
+func TestAPlanWithNoProductIsNotSoldAtTheOtherPlansPrice(t *testing.T) {
+	s, srv := testServer(t)
+	polar, last := fakePolar(t)
+	s.Billing = billing.New("polar_oat_test", whsec, "prod_company", polar.URL)
+	c := signedIn(t, s, srv, "a@b.co")
+
+	if st, out := c.post("/api/billing/checkout", map[string]any{"plan": "starter"}, true); st != 503 || out["error"] == nil {
+		t.Fatalf("an unsold plan must be refused: %d %v", st, out)
+	}
+	if _, ok := (*last)["products"]; ok {
+		t.Fatalf("an unsold plan must not reach Polar at all: %v", *last)
+	}
+	if st, _ := c.post("/api/billing/checkout", map[string]any{"plan": "full"}, true); st != 200 {
+		t.Fatalf("the sold plan still sells: %d", st)
+	}
+}
+
+// The webhook is the only writer of users.plan, and it reads it from the
+// product id on the subscription: which of the two the customer actually
+// bought, not which one the browser said they were going to buy.
+func TestTheWebhookRecordsWhichPlanWasBought(t *testing.T) {
+	s, srv := testServer(t)
+	b := billing.New("polar_oat_test", whsec, "prod_company", "")
+	b.SetProduct("indie", "prod_indie")
+	s.Billing = b
+	c := newClient(t, srv)
+	ctx := context.Background()
+	u, _ := s.DB.CreateUser(ctx, "a@b.co", "")
+
+	// The column exists so that it can be something other than the default.
+	if got := mustUser(t, s, "a@b.co"); got.Plan != billing.Default {
+		t.Fatalf("a new account starts on %s, got %q", billing.Default, got.Plan)
+	}
+
+	send := func(id, product, modified string) {
+		t.Helper()
+		body := []byte(fmt.Sprintf(`{"type":"subscription.active","data":{"id":"sub_1","status":"active",
+			"current_period_end":"2036-10-09T10:00:00Z","modified_at":%q,"customer_id":"cus_1",
+			"customer":{"id":"cus_1","email":"a@b.co","external_id":"%d"},"product_id":%q}}`, modified, u.ID, product))
+		if st, out := c.webhook(id, body, billing.Sign(whsec, id, time.Now(), body)); st != 200 {
+			t.Fatalf("webhook %s: %d %v", id, st, out)
+		}
+	}
+
+	send("evt_p1", "prod_indie", "2026-09-09T10:00:00Z")
+	if got := mustUser(t, s, "a@b.co"); got.Plan != "indie" || got.PlanStatus != "active" {
+		t.Fatalf("buying Indie must record Indie: plan=%q status=%q", got.Plan, got.PlanStatus)
+	}
+
+	// An upgrade moves it.
+	send("evt_p2", "prod_company", "2026-09-10T10:00:00Z")
+	if got := mustUser(t, s, "a@b.co"); got.Plan != "company" {
+		t.Fatalf("upgrading must record the new plan: %q", got.Plan)
+	}
+
+	// A product id we do not know is refused, not defaulted: the account
+	// keeps the plan it had, the status still applies, and the log names the
+	// id for an operator. Defaulting here would hand a $29 customer the $129
+	// allowance silently, which is the failure nobody notices.
+	send("evt_p3", "prod_somebody_elses", "2026-09-11T10:00:00Z")
+	if got := mustUser(t, s, "a@b.co"); got.Plan != "company" || got.PlanStatus != "active" {
+		t.Fatalf("an unknown product must leave the plan alone: plan=%q status=%q", got.Plan, got.PlanStatus)
+	}
+}
+
+// The caps are the plan's. An Indie account buys 10 questions and 3
+// competitors (spec/19 §4.1); they were 50 and 5 constants for every account
+// alike, so the smaller plan was a price with no product behind it.
+func TestTheSmallPlanIsCappedAtWhatItBuys(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+	u := mustUser(t, s, "owner@b.co")
+	if _, err := s.DB.Exec(context.Background(), `UPDATE users SET plan = 'indie' WHERE id = $1`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	starterQueries, starterRivals := billing.Limits("indie")
+	if starterQueries >= fullQueries || starterRivals >= fullRivals {
+		t.Fatalf("this test is only meaningful while Indie is smaller: %d/%d vs %d/%d", starterQueries, starterRivals, fullQueries, fullRivals)
+	}
+
+	list := func(n int, f string) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf(f, i)
+		}
+		return out
+	}
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": list(starterQueries, "buying question %d")}, true); st != 200 {
+		t.Fatalf("Indie's own cap must be accepted: %d %v", st, out)
+	}
+	st, out := c.put("/api/site/queries", map[string]any{"queries": list(starterQueries+1, "buying question %d")}, true)
+	msg, _ := out["error"].(string)
+	if st != 422 || !strings.Contains(msg, fmt.Sprint(starterQueries)) || !strings.Contains(msg, "Indie") {
+		t.Fatalf("one over Indie's cap must be refused, naming the cap and the plan: %d %q", st, msg)
+	}
+	// The Company plan's number must not be what an Indie account is offered.
+	if strings.Contains(msg, fmt.Sprint(fullQueries)) {
+		t.Fatalf("the refusal must not name the other plan's cap: %q", msg)
+	}
+	if st, out := c.put("/api/site/competitors", map[string]any{"competitors": list(starterRivals, "Rival%d")}, true); st != 200 {
+		t.Fatalf("Indie's rival cap must be accepted: %d %v", st, out)
+	}
+	st, out = c.put("/api/site/competitors", map[string]any{"competitors": list(starterRivals+1, "Rival%d")}, true)
+	msg, _ = out["error"].(string)
+	if st != 422 || !strings.Contains(msg, fmt.Sprint(starterRivals)) {
+		t.Fatalf("one over Indie's rival cap: %d %q", st, msg)
+	}
+
+	// And the same account on the Full plan takes the bigger list, so the
+	// cap is the plan and not the endpoint.
+	if _, err := s.DB.Exec(context.Background(), `UPDATE users SET plan = 'company' WHERE id = $1`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": list(fullQueries, "buying question %d")}, true); st != 200 {
+		t.Fatalf("the Company plan still takes %d: %d %v", fullQueries, st, out)
 	}
 }

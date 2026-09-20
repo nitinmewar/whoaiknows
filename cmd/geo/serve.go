@@ -48,7 +48,7 @@ func serve() error {
 		LLM:              dp.LLM,
 		AdminEmails:      strings.Split(os.Getenv("GEO_ADMIN_EMAILS"), ","),
 		Mail:             mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
-		Billing:          billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL()),
+		Billing:          polarClient(),
 		BaseURL:          strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
 		Limits:           db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
 		HashSalt:         salt,
@@ -181,6 +181,24 @@ func progressWriter(ctx context.Context, attempt int, what string, save func(con
 			log.Printf("%s: progress: %v", what, err)
 		}
 	}
+}
+
+// polarClient builds the Polar client with a product per plan.
+//
+// POLAR_PRODUCT_ID stays what it has always been, the Full plan's product,
+// so an existing deploy keeps working untouched. Every plan in billing.Plans
+// can also be named explicitly as POLAR_PRODUCT_ID_<KEY> — POLAR_PRODUCT_ID_
+// STARTER is the one that has to be created before the $79 tier can be sold.
+// A plan whose variable is unset is simply not on sale: checkout refuses it
+// by name rather than charging that customer at the other plan's price.
+func polarClient() *billing.Client {
+	c := billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL())
+	for _, p := range billing.Plans {
+		if id := os.Getenv("POLAR_PRODUCT_ID_" + strings.ToUpper(p.Key)); id != "" {
+			c.SetProduct(p.Key, id)
+		}
+	}
+	return c
 }
 
 // polarURL picks Polar's API from POLAR_SERVER: "sandbox" for the test

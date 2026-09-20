@@ -20,16 +20,47 @@ func (s *Server) billingReady(w http.ResponseWriter) bool {
 	return true
 }
 
-// checkout sends the account to Polar's checkout. Nothing changes here; the
-// subscription events from the webhook are what activate the plan.
+// checkout sends the account to Polar's checkout for the tier the customer
+// picked. Nothing changes here; the subscription events from the webhook are
+// what activate the plan and record which tier it is.
+//
+// The tier is required and never guessed. Until now there was one product id
+// and this handler took no body, so "Start at $79" on the landing opened a
+// $129 checkout — the whole bug this route exists to not have. An absent or
+// unknown tier is a 422 the browser can act on, because the alternative to
+// refusing is charging somebody a price they did not agree to.
 func (s *Server) checkout(w http.ResponseWriter, r *http.Request, u db.User) {
+	var req struct {
+		Plan string `json:"plan"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
 	if !s.billingReady(w) {
+		return
+	}
+	// Resolved, not trusted: the live landing's links say starter and full,
+	// the table says indie and company, and billing.PlanKey is the one place
+	// that knows both. Anything else is refused, never resolved to a default.
+	plan, ok := billing.PlanKey(req.Plan)
+	if !ok {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
+			"error": "Pick a plan first.", "field": "plan"})
+		return
+	}
+	if !s.Billing.Sold(plan) {
+		// The plan is in the table but has no Polar product behind it, which
+		// is what an unset env var looks like. Say so rather than sending the
+		// customer to the other plan's checkout.
+		log.Printf("checkout: no Polar product configured for plan %q", plan)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "That plan is not on sale yet. Email hello@whoaiknows.com and we will set it up."})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	url, err := s.Billing.CheckoutURL(ctx, billing.CheckoutParams{
-		UserID: u.ID, Email: u.Email,
+		UserID: u.ID, Email: u.Email, Plan: plan,
 		SuccessURL: s.BaseURL + "/app/billing?paid=1", ReturnURL: s.BaseURL + "/app/billing",
 	})
 	if err != nil {
@@ -135,6 +166,20 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			_, err = s.DB.RecordBillingEvent(ctx, eventID, ev.Type+" UNMATCHED customer="+sub.CustomerID)
 			break
 		}
+		// Which tier was bought. An id that maps to no configured product is
+		// refused rather than defaulted (spec/21 §8): plan stays empty, which
+		// leaves the column where it was, and the id is logged for an
+		// operator. Our own checkout cannot produce one — it only ever posts
+		// a configured product — so an unknown id means a subscription
+		// started outside it, the same class of event as the UNMATCHED case
+		// above. An event carrying no product id at all is not logged: there
+		// is nothing for an operator to do with it, and the column keeping
+		// its value is the right outcome either way.
+		plan, known := s.Billing.PlanFor(sub.ProductID)
+		if !known && sub.ProductID != "" {
+			log.Printf("BILLING UNKNOWN PRODUCT: %s %s sub=%s product=%q is not a configured plan — the account keeps the plan it had; set the env var and fix the row by hand",
+				eventID, ev.Type, sub.ID, sub.ProductID)
+		}
 		var periodEnd *time.Time
 		if !sub.PeriodEnd.IsZero() {
 			t := sub.PeriodEnd
@@ -145,7 +190,7 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			at := sub.ModifiedAt
 			eventAt = &at
 		}
-		applied, err = s.DB.ApplySubscription(ctx, eventID, ev.Type, userID, sub.CustomerID, sub.ID, status, periodEnd, sub.CancelAtPeriodEnd, eventAt)
+		applied, err = s.DB.ApplySubscription(ctx, eventID, ev.Type, userID, sub.CustomerID, sub.ID, status, plan, periodEnd, sub.CancelAtPeriodEnd, eventAt)
 		if err == nil && applied && status == "active" {
 			// The plan just turned on. Spec/20 §2: the first run starts here
 			// rather than on Monday — a customer who has just paid and is

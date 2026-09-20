@@ -71,7 +71,7 @@ func fakePolar(t *testing.T, reply string, status int) (*httptest.Server, *map[s
 func TestCheckoutPostsTheProductAndOurUserId(t *testing.T) {
 	srv, last, hdr := fakePolar(t, `{"id":"chk","url":"https://polar.example/checkout/abc","status":"open"}`, 201)
 	c := New("polar_oat_tok", secret, "prod-uuid", srv.URL)
-	url, err := c.CheckoutURL(t.Context(), CheckoutParams{UserID: 42, Email: "a@b.co", SuccessURL: "https://app/ok", ReturnURL: "https://app/back"})
+	url, err := c.CheckoutURL(t.Context(), CheckoutParams{UserID: 42, Email: "a@b.co", Plan: Default, SuccessURL: "https://app/ok", ReturnURL: "https://app/back"})
 	if err != nil || url != "https://polar.example/checkout/abc" {
 		t.Fatalf("%q %v", url, err)
 	}
@@ -101,7 +101,7 @@ func TestPortalUsesTheExternalCustomerId(t *testing.T) {
 func TestPolarErrorsSurfaceWithoutTheToken(t *testing.T) {
 	srv, _, _ := fakePolar(t, `{"detail":[{"loc":["body","products"],"msg":"products: field required"}]}`, 422)
 	c := New("polar_oat_SECRET", secret, "prod", srv.URL)
-	_, err := c.CheckoutURL(t.Context(), CheckoutParams{UserID: 1})
+	_, err := c.CheckoutURL(t.Context(), CheckoutParams{UserID: 1, Plan: Default})
 	if err == nil || !strings.Contains(err.Error(), "products: field required") || strings.Contains(err.Error(), "SECRET") {
 		t.Fatalf("%v", err)
 	}

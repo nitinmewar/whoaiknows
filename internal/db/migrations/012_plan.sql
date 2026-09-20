@@ -1,0 +1,16 @@
+-- Which of the two plans the account bought (spec/21 §8, spec/19 §4.1).
+--
+-- Until now there was one product id in one env var, so `CheckoutURL` posted
+-- it whatever tier the customer had picked on the landing: "Start at $79"
+-- charged $129, and there was nowhere to record which plan had been bought
+-- even if it had charged correctly. This column is that record, written only
+-- by the webhook, from the Polar product id on the subscription.
+--
+-- The default is the larger plan, not the smaller one. Every account that has
+-- paid so far paid $129 and was given 50 questions and 5 competitors by the
+-- `db.MaxQueries`/`db.MaxCompetitors` constants this replaces, so backfilling
+-- anything else would downgrade a paying customer the moment this deploys.
+-- The value is `billing.Default`. The plan table is spec/19 §4.1: Indie and
+-- Company. The landing's own ?plan= slugs (starter, full) resolve to those two
+-- through `billing.PlanKey`, so links already in the world keep working.
+ALTER TABLE users ADD COLUMN plan text NOT NULL DEFAULT 'company';
