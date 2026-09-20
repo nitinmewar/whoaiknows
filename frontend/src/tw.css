@@ -32,6 +32,12 @@
 @source "./pages/Perception.tsx";
 @source "./pages/Auth.tsx";
 @source "./components/EngineLogo.tsx";
+/* The free result page is public but it is not the landing: it is the product
+   shown to someone who has not paid yet (spec/26 §2), so it is built from the
+   product's own primitives. It renders OUTSIDE `.wk-landing` — only the header
+   and footer are inside it — so nothing here can reach the design's CSS, and
+   the landing's files stay absent from this list. */
+@source "./components/ResultView.tsx";
 @source "./components/ui.tsx";
 @source "./components/Chart.tsx";
 @source "./AppLayout.tsx";

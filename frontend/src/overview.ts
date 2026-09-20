@@ -1,7 +1,30 @@
 // The Overview's "where you win, where you lose" and "questions that cite
 // you" lists (spec/23 §3), derived from the run's results so every stored
 // run has them. Ranking rules live here, not in JSX.
-import type { Result } from './api'
+import { engineShort, type Rating, type Result } from './api'
+
+// "58 of 60 answers; 2 Gemini calls failed and were excluded." Every report
+// carries this (spec/26 §0), under the verdict and not on a methodology page,
+// so it lives beside the other derivations rather than inside one page.
+// `models` overrides the run's own list (the Overview reads the trend's), and
+// `tail` is the sentence about the next run, which only a tracked site has.
+export function coverageLine(r: Rating, models?: Record<string, string> | null, tail?: string): string {
+  const total = r.Results.length
+  const failed = r.Results.filter((x) => x.Missing)
+  const byEngine = new Map<string, number>()
+  for (const x of failed) byEngine.set(x.Engine, (byEngine.get(x.Engine) ?? 0) + 1)
+  const parts = [`${total - failed.length} of ${total} answers`]
+  if (failed.length) {
+    const named = [...byEngine.entries()]
+      .map(([e, n]) => `${n} ${engineShort[e] ?? e} ${n === 1 ? 'call' : 'calls'}`)
+      .join(', ')
+    parts.push(`${named} failed and ${failed.length === 1 ? 'was' : 'were'} excluded`)
+  }
+  const used = Object.values(models ?? r.Models ?? {}).filter(Boolean)
+  if (used.length) parts.push(`Models: ${[...new Set(used)].join(', ')}`)
+  if (tail) parts.push(tail)
+  return parts.join('; ') + '.'
+}
 
 export type Win = { query: string; named: number; attempted: number; position: number }
 export type Loss = { query: string; rivals: string[]; attempted: number; searched: number }
