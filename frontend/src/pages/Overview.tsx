@@ -18,7 +18,7 @@ import {
 } from '../api'
 import { rankColor, useTokens } from '../theme'
 import { fullReportLink } from '../plan'
-import { citedQueries, losses, wins, type Loss } from '../overview'
+import { citedQueries, coverageLine, losses, wins, type Loss } from '../overview'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
 
@@ -212,26 +212,6 @@ function trendLines(points: TrendPoint[]): { lines: Line[]; labels: string[] } {
 // trend line, the sources, the questions that cite you — is kept, under a
 // divider that says what it is. Nothing was deleted.
 // ---------------------------------------------------------------------------
-
-// "58 of 60 answers; 2 Gemini calls failed and were excluded." Every report
-// carries this (spec/26 §0), under the verdict, not on a methodology page.
-function coverageLine(r: Rating, models: Record<string, string> | undefined, weekly: boolean): string {
-  const total = r.Results.length
-  const failed = r.Results.filter((x) => x.Missing)
-  const byEngine = new Map<string, number>()
-  for (const x of failed) byEngine.set(x.Engine, (byEngine.get(x.Engine) ?? 0) + 1)
-  const parts = [`${total - failed.length} of ${total} answers`]
-  if (failed.length) {
-    const named = [...byEngine.entries()]
-      .map(([e, n]) => `${n} ${engineShort[e] ?? e} ${n === 1 ? 'call' : 'calls'}`)
-      .join(', ')
-    parts.push(`${named} failed and ${failed.length === 1 ? 'was' : 'were'} excluded`)
-  }
-  const used = models ? Object.values(models).filter(Boolean) : []
-  if (used.length) parts.push(`Models: ${[...new Set(used)].join(', ')}`)
-  if (!weekly) parts.push('Your baseline. Next run Monday')
-  return parts.join('; ') + '.'
-}
 
 // One row per engine: does it know you, is what it says right, and the wrong
 // claim itself when there is one (spec/26 §4.1). The excerpt the spec asks for
@@ -525,7 +505,7 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
           {named > 0 && cited === 0 && (
             <p className="text-sm text-muted-foreground">Engines name you but never read your site.</p>
           )}
-          <p className="text-sm text-muted-foreground">{coverageLine(r, trend.at(-1)?.models, weekly)}</p>
+          <p className="text-sm text-muted-foreground">{coverageLine(r, trend.at(-1)?.models, weekly ? undefined : 'Your baseline. Next run Monday')}</p>
 
           <div className="grid min-w-0 gap-3 lg:grid-cols-2">
             <Panel title="Who AI thinks you are" sub="One row per engine, this run" bodyClassName="">

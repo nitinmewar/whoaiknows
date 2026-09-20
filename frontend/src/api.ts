@@ -25,7 +25,11 @@ export type Result = {
 export type EngineScore = { Engine: string } & Breakdown
 export type Answer = { engine: string; query: string; text: string; cited_urls: string[] | null; ran_at: string; cost_usd: number; err?: string }
 export type Fix = {
-  ID: number; Key: string; Category: string; Title: string; Detail: string
+  ID: number; Key: string; Category: string; Title: string
+  // Detail is the fix in the model's words and Artifact the artifact that
+  // implements it: both are empty on the public rating, where the move is
+  // shown locked (rating.Public, spec/26 §2.5).
+  Detail: string
   Queries: string[] | null; Sources: string[] | null; Displaces: string; EstGain: number; Artifact: string
   Effort?: 'S' | 'M' | 'L' // missing on ratings stored before spec 21
   Bucket?: Bucket // missing on ratings stored before spec 22
@@ -139,13 +143,16 @@ export type Rating = {
   Headline: string
   Diagnoses: Diagnosis[] | null
   Fixes: Fix[] | null
-  Artifacts: Artifact[] | null
+  Artifacts: Artifact[] | null // full report only; stripped from /api/r/{slug}
   Claims: ClaimRow[] | null
   ShareOfVoice: SOVRow[] | null
   Rivals: Rival[] | null
   Pages?: PageNote[] | null // tracked runs made after spec 16
   Scouts?: Scout[] | null // weekly runs made after spec 25
   BotAudit?: BotAudit | null // claimed sites only; never on a free rating
+  // Engine to the model slug that answered, so the coverage line can name
+  // them. Go field name, no json tags on rating.Rating.
+  Models?: Record<string, string> | null
   Signals: Signals
   Detail: SignalDetail
   BlockedAIBots: string[] | null
@@ -167,8 +174,16 @@ export type Progress = {
   engines?: string[]
   answers?: Cell[]
 }
+// The one question the free result page shows in full (spec/26 §2.4), cut in
+// Go from the answers before they are stripped. Go field names, no json tags
+// on rating.Lost. The excerpt is an engine's own text: untrusted, rendered as
+// text and never as markup.
+export type Lost = { Query: string; Engine: string; Winner: string; Excerpt: string; Page: string }
+
 export type RatingRow = {
   slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress
+  // Absent when the run lost no question, or was stored without its answers.
+  lost?: Lost | null
   // How many pages to earn a mention on the run found; the public page shows
   // the first three of them.
   opportunities_total?: number

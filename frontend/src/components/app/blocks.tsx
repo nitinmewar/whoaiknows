@@ -46,20 +46,25 @@ export function ArchiveDivider({ children }: { children?: ReactNode }) {
 // A panel: the system's sheet with a head band and a rule under it. Same
 // anatomy as the MUI `Card` + `CardHead` the other pages use, so the two read
 // as one product while the migration is half done.
-export function Panel({ title, sub, action, children, className, bodyClassName }: {
+export function Panel({ title, sub, action, children, className, bodyClassName, titleAs: Title = 'h3' }: {
   title?: ReactNode
   sub?: ReactNode
   action?: ReactNode
   children: ReactNode
   className?: string
   bodyClassName?: string
+  // A panel inside a Block sits under that block's h2, so h3 is the level.
+  // A panel that IS the section — the free result page, which has no block
+  // titles above it — takes h2, or the document skips a level and a screen
+  // reader's outline lies about the page.
+  titleAs?: 'h2' | 'h3'
 }) {
   return (
     <section className={cn('flex min-w-0 flex-col overflow-hidden rounded-md border border-rule bg-card', className)}>
       {(title || action) && (
         <header className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-b border-rule px-4 py-3">
           <div className="min-w-0">
-            {title && <h3 className="min-w-0 text-[17px] font-medium leading-snug tracking-[-0.005em]">{title}</h3>}
+            {title && <Title className="min-w-0 text-[17px] font-medium leading-snug tracking-[-0.005em]">{title}</Title>}
             {sub && <p className="mt-0.5 text-sm text-muted-foreground">{sub}</p>}
           </div>
           {action && <div className="flex flex-none items-center gap-2">{action}</div>}
