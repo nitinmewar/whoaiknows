@@ -78,9 +78,13 @@ export function SiteFooter({ onLanding = false }: { onLanding?: boolean }) {
             <li><Anchor onLanding={onLanding} to="questions">Questions</Anchor></li>
           </ul>
           <ul><li><Anchor onLanding={onLanding} to="rate">Rate my site</Anchor></li><li><RouterLink to="/login">Log in</RouterLink></li><li><RouterLink to="/signup">Start a plan</RouterLink></li></ul>
-          {/* mailto and the two handles are the design's, unchanged. /privacy and
-              /terms have no route yet — see the port note. */}
-          <ul><li><a href="mailto:hello@whoaiknows.com">hello@whoaiknows.com</a></li><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul>
+          {/* mailto is the design's, unchanged. Privacy and Terms are router
+              links now that both have routes: as plain anchors they were the
+              only full page loads left in the app, and a full load out of
+              /r/<their-domain> hands document.referrer — that customer's
+              domain — to the analytics service. The redaction is fixed at its
+              root in analytics.ts; this stops making the navigation as well. */}
+          <ul><li><a href="mailto:hello@whoaiknows.com">hello@whoaiknows.com</a></li><li><RouterLink to="/privacy">Privacy</RouterLink></li><li><RouterLink to="/terms">Terms</RouterLink></li></ul>
         </nav>
       </div>
       <div className="legal">

@@ -307,8 +307,9 @@ changed on 2026-09-20.
 | Winning-page analysis, competitor board, API read token, CSV | no | **open, see below** | yes |
 | Support | self-serve | self-serve | design-partner calls for the first 15 |
 
-The engine count is six, not the five written below: the author turned Grok
-on (PRODUCT.md, 2026-09-19). Starter is sold per account and monthly only —
+The engine count is five, as written below. Grok was on from 2026-09-19 and
+was withdrawn on 2026-09-21, so the original basis of this table stands and
+the caveat further down is moot. Starter is sold per account and monthly only —
 the author's table names "per website" on $29 and an annual price on $129,
 and neither on $79 — and it is the plan the landing highlights (PRODUCT.md,
 2026-09-20). Support is self-serve because the design-partner arrangement
@@ -459,11 +460,13 @@ is $79 priced against the *fifty*-question ceiling, which is a different
 plan; it is not a rejection of this one, and it stays as written because it
 is why Company is not $79.
 
-**One caveat on the whole table: it is five engines.** Grok makes six
-(PRODUCT.md, 2026-09-19), which is 20% more answers per run. Re-derived at
-six: Indie ≈ $9.80 → 66%, Starter ≈ $30 → 62%, Company at the ceiling
-≈ $49 → 62%. All three still clear the gate, Starter with the least
-headroom of the three. The rows above are left on their original basis
+**The caveat that was here is spent.** It read: five engines, and Grok makes
+six, 20% more answers per run — re-derived at six, Indie ≈ $9.80 → 66%,
+Starter ≈ $30 → 62%, Company at the ceiling ≈ $49 → 62%, all three clearing
+the gate with Starter the tightest. Grok was withdrawn on 2026-09-21, so the
+run is five engines again and those are the margins the table already shows.
+Kept because it is the arithmetic for adding any sixth engine. The rows above
+are left on their original basis
 because the gate below replaces the estimate with a real measurement, and a
 silent re-baseline would hide which numbers were measured and which were not.
 
@@ -563,7 +566,7 @@ section is the order, not the spec.
 
 - PDF export.
 - Daily full scans.
-- More engines beyond the supported set. Grok can wait.
+- More engines beyond the supported set. Grok was tried and withdrawn (2026-09-21); a sixth costs 20% more per run, and §8 has the arithmetic.
 - Teams, seats, roles, white-label, agency mode.
 - A third plan, or a discount code. Two prices, one design-partner rate.
 - Extra domains, until three paying customers ask (§4.1).

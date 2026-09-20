@@ -48,7 +48,7 @@ Two CSVs and a read-only API token, all behind a live plan.
 - A cell that starts with `=`, `+`, `-`, `@`, tab or CR is prefixed with an
   apostrophe. Query text and brand names come from models and from customers,
   and a spreadsheet executes formulas from a CSV.
-- One API token per account, `wak_` prefixed, sha256 stored, shown once.
+- ~~One API token per account, `wak_` prefixed, sha256 stored, shown once.~~ Withdrawn 2026-09-21: the product does not sell an API to businesses or to the public. Shipped, then removed with its table (migration 016); the CSV exports stay, on the session cookie.
   It authenticates GET and HEAD only: a bearer POST is anonymous and gets 401,
   so a leaked token cannot start runs or edit lists. CSRF is untouched,
   because it never applied to GET.

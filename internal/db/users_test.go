@@ -117,61 +117,6 @@ func TestMagicLinks(t *testing.T) {
 	}
 }
 
-// One API token per account: creating another replaces it, which is how a
-// token is rotated, and the old one stops working the moment it does.
-func TestAPITokenIsOnePerAccountAndReplacedNotAdded(t *testing.T) {
-	d := testDB(t)
-	ctx := context.Background()
-	u, err := d.CreateUser(ctx, "api@b.co", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if has, err := d.HasAPIToken(ctx, u.ID); err != nil || has {
-		t.Fatalf("a new account has no token: %v %v", has, err)
-	}
-	if err := d.SetAPIToken(ctx, u.ID, "hash-one"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := d.UserByAPIToken(ctx, "hash-one")
-	if err != nil || got.ID != u.ID {
-		t.Fatalf("lookup by token: %+v %v", got, err)
-	}
-	if has, _ := d.HasAPIToken(ctx, u.ID); !has {
-		t.Fatal("HasAPIToken must see the token it just stored")
-	}
-
-	// Rotation: the second token works and the first is gone, so a leaked
-	// token is revoked by creating a new one.
-	if err := d.SetAPIToken(ctx, u.ID, "hash-two"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.UserByAPIToken(ctx, "hash-one"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("the replaced token must stop working: %v", err)
-	}
-	if got, err := d.UserByAPIToken(ctx, "hash-two"); err != nil || got.ID != u.ID {
-		t.Fatalf("the new token works: %+v %v", got, err)
-	}
-
-	// A lookup records the use, so a customer can see the token is live.
-	var used *time.Time
-	if err := d.QueryRow(ctx, `SELECT last_used_at FROM api_tokens WHERE user_id = $1`, u.ID).Scan(&used); err != nil {
-		t.Fatal(err)
-	}
-	if used == nil {
-		t.Fatal("a successful lookup stamps last_used_at")
-	}
-
-	if err := d.DeleteAPIToken(ctx, u.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.UserByAPIToken(ctx, "hash-two"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("a revoked token is gone: %v", err)
-	}
-	if has, _ := d.HasAPIToken(ctx, u.ID); has {
-		t.Fatal("HasAPIToken is false after revoking")
-	}
-}
-
 // Entitlement is plan_status AND period_end, so a webhook that never arrives
 // lapses the plan instead of granting it forever. Every case here sits one
 // hour either side of a boundary, because every way this can be wrong is an
@@ -242,15 +187,11 @@ func TestThePlanIsReadBackThroughEveryUserLookup(t *testing.T) {
 	if err := d.CreateSession(ctx, u.ID, "hash_plan", time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SetAPIToken(ctx, u.ID, "token_plan"); err != nil {
-		t.Fatal(err)
-	}
 	lookups := map[string]func() (User, error){
 		"UserByID":       func() (User, error) { return d.UserByID(ctx, u.ID) },
 		"UserByEmail":    func() (User, error) { return d.UserByEmail(ctx, "plan@b.co") },
 		"UserBySession":  func() (User, error) { return d.UserBySession(ctx, "hash_plan") },
 		"UserByCustomer": func() (User, error) { return d.UserByCustomer(ctx, "cus_plan") },
-		"UserByAPIToken": func() (User, error) { return d.UserByAPIToken(ctx, "token_plan") },
 		"EnsureUser":     func() (User, error) { return d.EnsureUser(ctx, "plan@b.co") },
 	}
 	for name, get := range lookups {

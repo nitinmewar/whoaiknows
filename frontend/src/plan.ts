@@ -29,6 +29,23 @@ export const PLANS = [
 
 export type PlanKey = (typeof PLANS)[number]['key']
 
+// The tier the pricing table leans on, in one place because two surfaces lean
+// on it. The landing's middle card carries the field, the ink hairline and the
+// ink button (PRODUCT.md, 2026-09-20); the Billing page's plan row now does
+// the same, so a customer who clicked the emphasised plan on the way in meets
+// the same emphasis at the till.
+export const PICK: PlanKey = 'starter'
+
+// "$29 a month" splits into the figure a button or a card shows and the period
+// beside it. perDomain is the rest of the price, not a footnote. These were
+// Landing.tsx's private helpers while the Billing page spelled the same price
+// out its own way ("$29 a month, per website" in one place, "Start Indie —
+// $29 a month" in the other); they live here now so both pages cut the string
+// the same way.
+export const amount = (price: string) => price.slice(0, price.indexOf(' '))
+export const period = (p: { price: string; perDomain: boolean }) =>
+  p.price.slice(p.price.indexOf(' ') + 1) + (p.perDomain ? ', per website' : '')
+
 // What an account is on before a webhook says otherwise: billing.Default.
 export const DEFAULT_PLAN: PlanKey = 'company'
 
@@ -407,9 +424,12 @@ export const lockedScreen = (path: string): LockedScreen | null =>
     .sort((a, b) => b[0].length - a[0].length)[0]?.[1] ??
   null
 
-// The label on the button that actually asks for the money. Verb, object,
-// plan and price, in the button: "Start Company — $129 a month".
-export const startPlanLabel = (key: string) => {
-  const p = planFor(key)
-  return `Start ${p.name} — ${p.price}`
-}
+// The label on the button that actually asks for the money. The plan's own
+// name heads the card it sits in and the amount is set above it, so the button
+// carries the verb and the figure and nothing else: "Start at $79", which is
+// word for word what the landing's pricing table says.
+//
+// It used to read "Start Company — $129 a month" — the card's title and its
+// price again, a third time, in 28 characters that wrapped to two lines inside
+// a 263px card and printed the second line outside the button.
+export const startPlanLabel = (key: string) => `Start at ${amount(planFor(key).price)}`

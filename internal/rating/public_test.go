@@ -42,6 +42,7 @@ func TestThePublicRatingIsADecisionPerField(t *testing.T) {
 		"BlockedAIBots": "public: measured on the customer's own robots.txt",
 		"CostUSD":       "STRIPPED: ours, not theirs",
 		"Duration":      "public",
+		"Stages":        "public: stage names, seconds and call counts, like Duration",
 	}
 	rt := reflect.TypeOf(Rating{})
 	for i := range rt.NumField() {
