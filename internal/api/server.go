@@ -41,7 +41,17 @@ type Server struct {
 	// process, which is what decides which X-Forwarded-For entry is the real
 	// client. 0 ignores the header entirely and uses RemoteAddr.
 	TrustedProxies int
-	Secure         bool // set Secure cookies (prod)
+	// BehindCloudflare says Cloudflare proxies this origin, which makes
+	// CF-Connecting-IP the client and makes the hop count irrelevant:
+	// Cloudflare sets that header itself and strips whatever the caller sent,
+	// so it cannot be forged through the orange cloud. Counting X-Forwarded-For
+	// entries is the fallback, and it is fragile — it changes whenever the
+	// chain does, and the README described this deployment as grey-cloud while
+	// the apex record was already Proxied. Only set this when Cloudflare really
+	// is in front: a request that reaches the origin directly can write the
+	// header freely.
+	BehindCloudflare bool
+	Secure           bool // set Secure cookies (prod)
 	// AdminEmails may open /api/admin; everyone else gets 404 there.
 	AdminEmails []string
 	// LLM is the OpenRouter client, for the key's own meter on the admin view.
@@ -359,6 +369,15 @@ func validEmail(s string) (string, bool) {
 // number a stranger chose.
 func (s *Server) hashIP(r *http.Request) string {
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if s.BehindCloudflare {
+		// Cloudflare overwrites this on every proxied request, so it is the
+		// one entry the caller cannot choose. Parsed rather than trusted: a
+		// header that is not an address is not an address.
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(cf) != nil {
+			sum := sha256.Sum256([]byte(s.HashSalt + cf))
+			return hex.EncodeToString(sum[:])
+		}
+	}
 	if n := s.TrustedProxies; n > 0 {
 		if raw := r.Header.Get("X-Forwarded-For"); raw != "" {
 			if parts := strings.Split(raw, ","); len(parts) >= n {

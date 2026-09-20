@@ -47,6 +47,7 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `DATABASE_URL` | | Postgres DSN for `serve` |
 | `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 100 | free-rating limits |
 | `GEO_HASH_SALT` | | salt for IP hashing (set in prod) |
+| `GEO_BEHIND_CLOUDFLARE` | off | `1` when Cloudflare proxies the origin: `CF-Connecting-IP` is the client and the hop count is ignored |
 | `GEO_TRUSTED_PROXIES` | `0` | how many proxies sit in front; decides which `X-Forwarded-For` entry is the client. `GEO_TRUST_PROXY=1` still means one |
 | `GEO_SECURE` | | `1` behind a TLS-terminating proxy |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `POLAR_PRODUCT_ID` | | billing; unset = billing endpoints answer 503 |
@@ -83,8 +84,10 @@ Monday at 06:00 UTC, which queues one tracked run per active site. Set
 the variables below on both, and add `whoaiknows.com` and `www` as custom
 domains on the web service.
 
-**Cloudflare DNS.** Add the CNAME records Railway shows for the apex and `www`,
-DNS-only (grey cloud). For Resend, add its DKIM `TXT`, the `send` `MX` and `TXT`
+**Cloudflare DNS.** Add the CNAME records Railway shows for the apex and `www`.
+The apex is **Proxied** (orange cloud) today, so Cloudflare is a second hop in
+front of Railway; set `GEO_BEHIND_CLOUDFLARE=1` and the client IP comes from
+`CF-Connecting-IP` rather than from counting `X-Forwarded-For` entries. For Resend, add its DKIM `TXT`, the `send` `MX` and `TXT`
 SPF records, and a `_dmarc` `TXT` record, all DNS-only.
 
 **Polar.** One product with a $129/month recurring price, an organization
@@ -100,7 +103,8 @@ webhook to `https://whoaiknows.com/api/billing/webhook` for every
 | `OPENROUTER_API_KEY` | required |
 | `GEO_HASH_SALT` | a long random string; salts the hashed IPs |
 | `GEO_SECURE` | `1` so cookies are Secure and HSTS is sent |
-| `GEO_TRUSTED_PROXIES` | `1`: Railway's edge is the only proxy in front, so the client IP is the **last** `X-Forwarded-For` entry. Raise it if another proxy is added (turning Cloudflare's orange cloud on makes it 2), or every per-IP limit counts the wrong address |
+| `GEO_BEHIND_CLOUDFLARE` | `1`: the apex is Proxied, so `CF-Connecting-IP` is the client. Cloudflare sets it and strips what the caller sent, so it cannot be forged and the hop count stops mattering. Unset it the day the record goes grey-cloud |
+| `GEO_TRUSTED_PROXIES` | the fallback when `GEO_BEHIND_CLOUDFLARE` is unset: how many proxies sit in front, so the client is that many `X-Forwarded-For` entries from the right. **`2` with Cloudflare proxying, `1` without.** Wrong either way and every per-IP limit counts the wrong address |
 | `GEO_BASE_URL` | `https://whoaiknows.com` |
 | `GEO_ENGINES` | `chatgpt,gemini,perplexity` until a Serper key exists |
 | `SERPER_API_KEY` | optional; enables Google AI Overviews |
