@@ -1,13 +1,18 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link as RouterLink, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  BoltIcon, ChevronsUpDownIcon, CreditCardIcon, HistoryIcon, LayoutGridIcon, ListIcon, LogOutIcon,
-  MenuIcon, MoonIcon, SettingsIcon, SmileIcon, SunIcon, UserIcon, UsersIcon, ActivityIcon, GlobeIcon,
+  ActivityIcon, BoltIcon, CheckIcon, ChevronsUpDownIcon, CreditCardIcon, GlobeIcon, HistoryIcon,
+  LayoutGridIcon, ListIcon, LogOutIcon, MenuIcon, MoonIcon, PlusIcon, SettingsIcon, SmileIcon,
+  SunIcon, UserIcon, UsersIcon,
 } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
@@ -133,6 +138,35 @@ export async function signOut() {
   window.location.assign('/')
 }
 
+// Every floating menu in the rail is bound to the box of the control that
+// opened it: same width, same left edge. The account popover used a fixed
+// 240px against a 263px trigger anchored at x=0, so it sat flush against the
+// viewport with no gutter on one side and an arbitrary 23px gap on the other.
+// Radix publishes the trigger's width, so the menu can simply BE the trigger's
+// box — which makes the relationship a number (leftDelta 0, rightDelta 0)
+// instead of a look, and inherits the control's own 12px inset from the rail
+// edge. `collisionPadding` is the floor: no edge of a floating surface touches
+// the screen even if the rail is ever narrower than the menu.
+const MENU = {
+  align: 'start' as const,
+  alignOffset: 0,
+  sideOffset: 6,
+  collisionPadding: 12,
+  className: 'min-w-0',
+  style: { width: 'var(--radix-dropdown-menu-trigger-width)' },
+}
+
+// Both rail controls wear the same shape: the system's 6px touch radius, the
+// wash on hover and while open. The account row used to be a full-bleed square
+// band flush to x=0, so opening it tinted a square block to the screen edge
+// under a 6px floating card — two different objects claiming to be one. The
+// rail's grammar is now: controls are inset and rounded (the switcher, the nav
+// items, the account row); only the utility strip at the very bottom is
+// full-bleed, because it is a strip and not a control.
+const railControl =
+  'flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left ' +
+  'hover:bg-sunken hover:text-ink data-[state=open]:bg-sunken data-[state=open]:text-ink'
+
 // The footer's utility cells: equal widths, one rule between them, the whole
 // row sitting on a rule of its own. openpanel's footer is exactly this — a
 // border-t row of equal 48px cells, each border-r — and it is what stops a
@@ -153,23 +187,67 @@ function Cell({ children, label, to, onClick, active }: {
 
 // The three bands: identity, the nav, the account. Shared by the fixed desktop
 // rail and the phone's sheet, so the two cannot drift.
-function RailBands({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
+function RailBands({ me, onNavigate, inSheet }: { me: Me; onNavigate?: () => void; inSheet?: boolean }) {
   const { dark, toggle } = useThemeMode()
   const path = useLocation().pathname
+  const [addSite, setAddSite] = useState(false)
+  // The dialog is opened from a menu item, so it has no DialogTrigger of its
+  // own to hand focus back to and Radix left it on <body> — a keyboard user
+  // closing it lost their place in the rail entirely.
+  const switcher = useRef<HTMLButtonElement>(null)
 
   return (
     <>
-      {/* Identity. One site per account, so this is static identity and not a
-          dropdown with a single row in it — but it is the slot a switcher goes
-          in the day a second site exists. */}
-      <div className="flex h-14 min-w-0 flex-none items-center gap-2.5 border-b border-rule px-4">
+      {/* The site switcher, in the band openpanel puts its project combobox in.
+          The mark is the site's own favicon with a lettermark fallback, never a
+          generic building glyph — openpanel uses `Building2Icon` there and the
+          study calls that out as the thing not to copy, because the one piece
+          of identity a customer recognises is their own.
+
+          An account with no site has nothing to switch between and nothing to
+          add from here — the Overview's own card is that flow — so it stays a
+          plain brand row rather than a control that opens an empty menu. */}
+      {/* In the sheet, Radix's own close button is absolutely placed at
+          top-4 right-4 and sat on top of the switcher's chevron. The band
+          gives it room rather than the switcher losing its affordance. */}
+      <div className={cn('flex h-14 min-w-0 flex-none items-center border-b border-rule px-3', inSheet && 'pr-12')}>
         {me.site ? (
-          <>
-            <SiteMark domain={me.site.domain} size={22} />
-            <span className="min-w-0 truncate font-medium" title={me.site.domain}>{me.site.domain}</span>
-          </>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              ref={switcher}
+              aria-label={`Site: ${me.site.domain}. Switch site`}
+              className={cn(railControl, 'h-10 font-medium')}
+              title={me.site.domain}
+            >
+              <SiteMark domain={me.site.domain} size={20} />
+              <span className="min-w-0 flex-1 truncate">{me.site.domain}</span>
+              <ChevronsUpDownIcon className="size-[15px] flex-none opacity-60" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="bottom" {...MENU}>
+              <DropdownMenuLabel>Site</DropdownMenuLabel>
+              {/* The current site carries the check, the way every switcher in
+                  the cross-product pass marks the one you are on. It is not a
+                  link: selecting the site you are already on should do
+                  nothing, not navigate you somewhere unrelated. */}
+              <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
+                <SiteMark domain={me.site.domain} size={16} />
+                <span className="min-w-0 flex-1 truncate">{me.site.domain}</span>
+                <CheckIcon className="ml-auto size-4 flex-none" />
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              {/* Opens an explanation, never a request. `POST /api/site`
+                  answers 409 "You are already tracking a site." whenever one
+                  exists (internal/api/site.go), because `sites.user_id` is
+                  UNIQUE NOT NULL and `ClaimSite` uses it as its ON CONFLICT
+                  target. A button whose only possible outcome is an error is
+                  not a call to action. */}
+              <DropdownMenuItem onSelect={() => setAddSite(true)}>
+                <PlusIcon />Add a site
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         ) : (
-          <span className="min-w-0 truncate font-medium text-muted-foreground">Who AI Knows</span>
+          <span className="min-w-0 truncate px-2 font-medium text-muted-foreground">Who AI Knows</span>
         )}
       </div>
 
@@ -208,31 +286,31 @@ function RailBands({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
             focus moves into it on open and back to the trigger on close,
             Escape and type-ahead work, and the trigger carries aria-haspopup
             and aria-expanded without our writing them. */}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label={`Account: ${me.user.email}`}
-            className={cn(
-              'flex h-11 w-full min-w-0 cursor-pointer items-center gap-2 border-0 border-t border-solid border-rule px-3',
-              'text-left text-[13px] text-muted-foreground hover:bg-sunken hover:text-ink data-[state=open]:bg-sunken data-[state=open]:text-ink'
-            )}
-          >
-            <UserIcon className="size-4 flex-none" />
-            <span className="min-w-0 flex-1 truncate">{me.user.email}</span>
-            <ChevronsUpDownIcon className="size-[15px] flex-none opacity-60" />
-          </DropdownMenuTrigger>
-          {/* It sits at the bottom of the rail, so it opens upward over the
-              nav rather than off the bottom of the screen. */}
-          <DropdownMenuContent side="top" align="start" style={{ width: RAIL - 24 }}>
-            <DropdownMenuItem asChild onSelect={() => onNavigate?.()}>
-              <RouterLink to="/app/profile"><UserIcon />Profile</RouterLink>
-            </DropdownMenuItem>
-            <DropdownMenuItem asChild onSelect={() => onNavigate?.()}>
-              <RouterLink to="/app/settings"><SettingsIcon />Settings</RouterLink>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={signOut}><LogOutIcon />Sign out</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="border-t border-rule p-3">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={`Account: ${me.user.email}`}
+              className={cn(railControl, 'h-10 text-[13px] text-muted-foreground')}
+              title={me.user.email}
+            >
+              <UserIcon className="size-4 flex-none" />
+              <span className="min-w-0 flex-1 truncate">{me.user.email}</span>
+              <ChevronsUpDownIcon className="size-[15px] flex-none opacity-60" />
+            </DropdownMenuTrigger>
+            {/* It sits at the bottom of the rail, so it opens upward over the
+                nav rather than off the bottom of the screen. */}
+            <DropdownMenuContent side="top" {...MENU}>
+              <DropdownMenuItem asChild onSelect={() => onNavigate?.()}>
+                <RouterLink to="/app/profile"><UserIcon />Profile</RouterLink>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild onSelect={() => onNavigate?.()}>
+                <RouterLink to="/app/settings"><SettingsIcon />Settings</RouterLink>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={signOut}><LogOutIcon />Sign out</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
         <div className="flex border-t border-rule">
           <Cell label="Billing" to="/app/billing" active={path === '/app/billing'}><CreditCardIcon />Billing</Cell>
           {/* The API answers 404 to everyone not on the server's list, so the
@@ -243,6 +321,37 @@ function RailBands({ me, onNavigate }: { me: Me; onNavigate?: () => void }) {
           </Cell>
         </div>
       </div>
+
+      {/* What "Add a site" opens. The server cannot take a second site today —
+          `sites.user_id` is UNIQUE NOT NULL and `POST /api/site` answers 409
+          "You are already tracking a site." — so the honest thing is to say so
+          in the product's own voice and offer the one step that does lead
+          somewhere, rather than fire a request whose only outcome is an error
+          banner the customer has to decode. */}
+      <Dialog open={addSite} onOpenChange={setAddSite}>
+        <DialogContent
+          className="sm:max-w-[26rem]"
+          onCloseAutoFocus={(e) => {
+            e.preventDefault()
+            switcher.current?.focus()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>One site per account, for now</DialogTitle>
+            <DialogDescription>
+              This account tracks {me.site?.domain ?? 'one site'}, and a plan covers one. Tracking a
+              second site is not something we can switch on yet. If you need it, tell us and we will
+              let you know when it is ready.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAddSite(false)}>Close</Button>
+            <Button asChild>
+              <a href="mailto:hello@whoaiknows.com?subject=Tracking%20a%20second%20site">Email us</a>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }
@@ -314,7 +423,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="left" className="flex flex-col gap-0 p-0 md:hidden" style={{ width: RAIL }}>
           <SheetTitle className="sr-only">Sections</SheetTitle>
-          <RailBands me={me} onNavigate={() => setOpen(false)} />
+          <RailBands me={me} onNavigate={() => setOpen(false)} inSheet />
         </SheetContent>
       </Sheet>
 
