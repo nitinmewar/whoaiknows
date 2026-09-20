@@ -61,10 +61,16 @@ func (c *Client) Sold(plan string) bool { return c.products[plan] != "" }
 // of the two the customer actually bought. An id that is not one of ours is
 // refused rather than defaulted (spec/21 §8) — see the caller, which keeps
 // the plan the account had and logs the id.
+//
+// The annual product resolves to its plan, not to a plan of its own: paying
+// for Company a year at a time is still Company, and the limits are the
+// plan's. It is mapped here even though nothing sells it yet, because the
+// failure without it is the expensive one — an annual customer's product id
+// unrecognised, so their plan never moves off the default.
 func (c *Client) PlanFor(productID string) (string, bool) {
 	for plan, id := range c.products {
 		if id == productID && productID != "" {
-			return plan, true
+			return strings.TrimSuffix(plan, yearly), true
 		}
 	}
 	return "", false

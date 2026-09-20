@@ -8,11 +8,11 @@ import { BrandRow, Card, CardHead, Eyebrow, Figure, MetricCell, Scroller, Tag, f
 import { CompetitorList, NoSite } from './Lists'
 import { PageHead, RatingGate } from './RatingPages'
 import {
-  ApiError, MAX_COMPETITORS, engineShort, getCompetitors, getShareTrend, pagePath, safeURL, setCompetitors,
+  ApiError, engineShort, getCompetitors, getShareTrend, pagePath, safeURL, setCompetitors,
   type Rating, type Rival, type SharePoint,
 } from '../api'
 import { useTokens } from '../theme'
-import { fullReportLink } from '../plan'
+import { fullReportLink, limitsFor } from '../plan'
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 
@@ -123,7 +123,7 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
   const was = lastShare(points)
   const own = r.ShareOfVoice?.find((x) => x.Own)
   const ourRank = ownRank(r)
-  const full = (tracked?.length ?? 0) >= MAX_COMPETITORS
+  const full = (tracked?.length ?? 0) >= limitsFor(useApp().me.user.plan).rivals
   const delta = (name: string) => (was[name] === undefined || now[name] === undefined ? undefined : Math.round((now[name] - was[name]) * 10) / 10)
   // Bar-in-row. The fill lives in the frozen brand cell rather than on the
   // whole row because that cell is sticky and paints over everything behind
@@ -361,6 +361,7 @@ function LegacyBoard({ r }: { r: Rating }) {
 
 export default function CompetitorsPage() {
   const { me } = useApp()
+  const maxRivals = limitsFor(me.user.plan).rivals
   const [tracked, setTracked] = useState<string[] | null>(null)
   const [points, setPoints] = useState<SharePoint[]>([])
   const [entered, setEntered] = useState<string[]>([])
@@ -382,8 +383,8 @@ export default function CompetitorsPage() {
     setErr(null)
     try {
       const { competitors } = await getCompetitors()
-      if (competitors.length >= MAX_COMPETITORS) {
-        setErr(`You already track ${MAX_COMPETITORS}. Remove one below to make room.`)
+      if (competitors.length >= maxRivals) {
+        setErr(`You already track ${maxRivals}. Remove one below to make room.`)
         return
       }
       const { competitors: saved } = await setCompetitors([...competitors, name])

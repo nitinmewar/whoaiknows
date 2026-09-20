@@ -7,8 +7,9 @@ import "testing"
 // both, and cannot be a typo.
 func TestThePlanTableIsSpec19Section41(t *testing.T) {
 	want := map[string]Plan{
-		"indie":   {Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3},
-		"company": {Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5},
+		// Indie is per domain and monthly only; Company has the annual price.
+		"indie":   {Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3, PerDomain: true},
+		"company": {Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, YearPrice: "$1,290 a year"},
 	}
 	if len(Plans) != len(want) {
 		t.Fatalf("two plans, got %d", len(Plans))
@@ -137,5 +138,34 @@ func TestTheSubscriptionCarriesItsProduct(t *testing.T) {
 		"customer":{"external_id":"7"},"product":{"id":"prod_company"}}}`))
 	if err != nil || ev.Subscription.ProductID != "prod_company" {
 		t.Fatalf("nested product is the fallback: %+v %v", ev.Subscription, err)
+	}
+}
+
+// Paying for a year is still the same plan. Nothing sells the annual product
+// yet, but the webhook has to recognise it the day something does: an
+// unmapped product id leaves the account on whatever plan it had, so an
+// annual Company customer would sit on the default forever and nobody would
+// notice, because the default happens to be Company.
+func TestTheAnnualProductIsTheSamePlan(t *testing.T) {
+	c := New("tok", secret, "prod_company", "")
+	c.SetProduct("company/year", "prod_company_year")
+	for id, want := range map[string]string{"prod_company": "company", "prod_company_year": "company"} {
+		if got, ok := c.PlanFor(id); !ok || got != want {
+			t.Fatalf("PlanFor(%q) = %q %v, want %q", id, got, ok, want)
+		}
+	}
+	// And it is not a plan of its own: the limits of an annual Company are
+	// Company's, never the cheapest plan's fallback.
+	q, comp := Limits("company")
+	if wq, wc := Limits("company/year"); wq == q && wc == comp {
+		t.Fatal("'company/year' must not be a plan key; the webhook records 'company'")
+	}
+	// The table says Company is sold annually and Indie is not, which is
+	// what the Billing page prints.
+	if p, _ := PlanByKey("company"); p.YearPrice == "" {
+		t.Fatal("Company has an annual price (spec/19 §4.1)")
+	}
+	if p, _ := PlanByKey("indie"); p.YearPrice != "" || !p.PerDomain {
+		t.Fatal("Indie is monthly and per domain (spec/19 §4.1)")
 	}
 }

@@ -2,10 +2,11 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, Skeleton, Stack, TextField, Typography } from '@mui/material'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
+import { limitsFor, planFor } from '../plan'
 import { useApp, useSiteRating } from '../AppLayout'
 import { Card, Group, IconButtonSquare, PageHead, Row, Tag, tabular } from '../components/ui'
 import {
-  ApiError, MAX_COMPETITORS, MAX_QUERIES, getCompetitors, getQueries, setCompetitors, setQueries,
+  ApiError, getCompetitors, getQueries, setCompetitors, setQueries,
   type RetiredQuery, type Scout,
 } from '../api'
 
@@ -40,6 +41,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
   // draft list, so anything that adds to it goes through here.
   extra?: (list: { add: (text: string) => void; has: (text: string) => boolean; full: boolean }) => ReactNode
 }) {
+  const plan = useApp().me.user.plan
   const [items, setItems] = useState<Item[] | null>(null)
   const [saved, setSaved] = useState<Item[]>([])
   const [retired, setRetired] = useState<RetiredQuery[]>([])
@@ -114,6 +116,19 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
             {items.length} of {max}
           </Typography>
         </Stack>
+      )}
+
+      {/* After a downgrade the saved list is longer than the plan buys. The
+          rows are kept — a plan change never deletes what a customer wrote,
+          and they come back whole on the way up — but the run asks the
+          plan's worth, so the counter reading "25 of 10" has to say why it
+          is not a bug. The cap is enforced on the server (planCap in the
+          worker); this is the sentence that makes it visible. */}
+      {items.length > max && (
+        <Alert severity="info">
+          {planFor(plan).name} asks the first {max} of these every Monday. The rest are kept, and come
+          back in full if you move up a plan.
+        </Alert>
       )}
 
       <Group>
@@ -260,6 +275,8 @@ function WorthTracking({ add, has, full }: { add: (text: string) => void; has: (
 
 export function QueriesPage() {
   const { me } = useApp()
+  // The caps are the account's plan's, not the app's. plan.ts holds the table.
+  const caps = limitsFor(me.user.plan)
   if (!me.site) return <NoSite />
   // Market used to sit under this list. It governs every run, not the query
   // list, so it lives on Settings now and the page is one thing again.
@@ -267,7 +284,7 @@ export function QueriesPage() {
     <ListEditor
       title="Queries"
       lead="What a buyer types into an AI assistant, in their own words and with their situation. Every weekly run asks each of these on every engine. Suggested ones came from your rating or a run's top-up; edit freely."
-      max={MAX_QUERIES}
+      max={caps.queries}
       maxLen={200}
       placeholder="I'm a freelance designer with 20 clients. What should I use for invoicing?"
       noun="query"
@@ -280,11 +297,12 @@ export function QueriesPage() {
 
 // The tracked list, for the Competitors page to render below the board.
 export function CompetitorList({ level, refresh }: { level?: 'page' | 'section'; refresh?: number }) {
+  const caps = limitsFor(useApp().me.user.plan)
   return (
     <ListEditor
       title="Tracked competitors"
       lead="The brands you want measured against you every run. A tracked rival stays on the board even in a week nobody named them."
-      max={MAX_COMPETITORS}
+      max={caps.rivals}
       maxLen={80}
       placeholder="Competitor name"
       noun="competitor"

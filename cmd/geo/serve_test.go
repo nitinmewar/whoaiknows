@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"geo/internal/billing"
 	"geo/internal/crawl"
 	"geo/internal/db"
 	"geo/internal/llm"
@@ -298,5 +299,55 @@ func TestATrackedRunReportsItsProgressWhileItRuns(t *testing.T) {
 	}
 	if run.Status != "pending" {
 		t.Fatalf("the run is not over yet: %q", run.Status)
+	}
+}
+
+// A downgrade must not delete what the customer wrote.
+//
+// Everyone paying today is on what is now Company, with up to fifty
+// questions and five competitors saved. When one of them moves to Indie the
+// stored list stays exactly as it was — nothing in the plan change touches
+// the rows — and the RUN is what shrinks to what Indie pays for. Deleting
+// the surplus would destroy a list the customer wrote, for a plan change
+// they can reverse next week; leaving the run uncapped would sell fifty
+// questions on five engines for $29.
+func TestADowngradeCapsTheRunAndKeepsTheList(t *testing.T) {
+	saved := make([]string, 50)
+	for i := range saved {
+		saved[i] = fmt.Sprintf("buying question %d", i)
+	}
+	rivals := []string{"One", "Two", "Three", "Four", "Five"}
+
+	indieQ, indieC := billing.Limits("indie")
+	maxQ, q, c := planCap("indie", saved, rivals)
+	if maxQ != indieQ || len(q) != indieQ || len(c) != indieC {
+		t.Fatalf("Indie must run %d/%d, got %d/%d (ceiling %d)", indieQ, indieC, len(q), len(c), maxQ)
+	}
+	// The order the customer set is the order that survives.
+	if q[0] != saved[0] || q[indieQ-1] != saved[indieQ-1] {
+		t.Fatalf("the run must take the first %d in order: %v", indieQ, q[:3])
+	}
+	// The stored list is untouched: planCap must not write through the
+	// slice it was handed, or the caller's list is truncated in place and
+	// whatever it is saved to afterwards loses the rest.
+	if len(saved) != 50 || saved[49] != "buying question 49" {
+		t.Fatalf("the saved list must be left alone, got %d", len(saved))
+	}
+
+	// The same account back on Company runs the lot again, from the same
+	// stored list: the downgrade cost them nothing permanent.
+	companyQ, companyC := billing.Limits("company")
+	if _, q, c = planCap("company", saved, rivals); len(q) != companyQ || len(c) != companyC {
+		t.Fatalf("Company must run %d/%d, got %d/%d", companyQ, companyC, len(q), len(c))
+	}
+
+	// A list already under the cap is passed through untouched.
+	if _, q, c = planCap("company", saved[:3], rivals[:1]); len(q) != 3 || len(c) != 1 {
+		t.Fatalf("a short list is not padded or trimmed: %d %d", len(q), len(c))
+	}
+	// An unrecognised plan gets the smallest plan's ceiling, never the
+	// biggest: the same direction billing.Limits falls.
+	if _, q, _ = planCap("", saved, rivals); len(q) != indieQ {
+		t.Fatalf("an unknown plan must run the smallest allowance, got %d", len(q))
 	}
 }

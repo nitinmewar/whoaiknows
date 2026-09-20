@@ -93,7 +93,7 @@ const account: Me = {
   site: { id: 1, domain: 'haldenbikes.com', slug: 'fixture', country: 'US', language: 'en', onboarded_at: '2026-09-19T09:00:00Z' },
   claimable: null,
   user: {
-    email: 'owner@haldenbikes.com', plan_status: 'active', entitled: true, period_end: null,
+    email: 'owner@haldenbikes.com', plan_status: 'active', plan: 'company', entitled: true, period_end: null,
     cancel_at_period_end: false, has_password: true, has_api_token: false, admin: false,
   },
 }
@@ -102,10 +102,12 @@ const account: Me = {
 // entitlement table drives — the banner, the billing page, the four full
 // report CTAs — can be seen in each state without touching an account.
 //
-// `?plan=none` now shows the billing wall instead of this page: the layout
-// stubs its /api/me, so the wall reads the fixture account like everything
-// else does. That is the state, not a broken fixture. `?plan=canceled` is
-// the one that renders the whole dashboard with its paid actions locked.
+// `?plan=none` shows this route's locked screen instead of the page, because
+// the layout stubs its /api/me and reads the fixture account like everything
+// else does. That is the state, not a broken fixture — though the honest look
+// at a never-paid account is a real signup against a real server, where the
+// 402s are real too. `?plan=canceled` is the one that renders the whole
+// dashboard with its paid actions locked.
 function fixtureAccount(): Me {
   const plan = new URLSearchParams(location.search).get('plan') as Me['user']['plan_status'] | null
   if (!plan) return account

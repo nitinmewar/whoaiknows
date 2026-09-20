@@ -24,13 +24,33 @@ type Plan struct {
 	Price       string // as a button label says it
 	Queries     int
 	Competitors int
+	// YearPrice is the annual price, empty when the plan is only sold
+	// monthly. Polar's product carries its own recurring interval, so an
+	// annual Company is a second Polar PRODUCT and not a second price on
+	// the same one — which is why it is a product id of its own
+	// (POLAR_PRODUCT_ID_COMPANY_YEAR) rather than a field on the checkout
+	// call. The checkout is not wired for it yet; what is wired is the part
+	// that would be a bug without it, PlanFor mapping that product back to
+	// this plan, so an annual customer is recorded as Company and not as an
+	// unknown product. spec/21 §9.
+	YearPrice string
+	// PerDomain is whether the price is per tracked domain rather than per
+	// account (spec/19 §4.1: "Indie is per domain"). One site per account is
+	// still enforced by the unique constraint and the 409 — this says what
+	// the second one would cost, so the "Add a site" surface can read the
+	// decision instead of re-deriving it.
+	PerDomain bool
 }
+
+// yearly is the suffix on the product-map key for a plan's annual product.
+// It is not a plan of its own: an annual Company account is on Company.
+const yearly = "/year"
 
 // Plans is ordered cheapest first. Limits reads that order when it has to
 // fall back, so the fallback is the least the product owes anyone.
 var Plans = []Plan{
-	{Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3},
-	{Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5},
+	{Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3, PerDomain: true},
+	{Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, YearPrice: "$1,290 a year"},
 }
 
 // Default is what users.plan holds before a webhook has said otherwise, and

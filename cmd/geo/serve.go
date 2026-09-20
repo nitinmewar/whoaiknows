@@ -183,6 +183,33 @@ func progressWriter(ctx context.Context, attempt int, what string, save func(con
 	}
 }
 
+// planCap trims a run's lists to what the plan pays for, and returns the
+// query ceiling with them.
+//
+// A customer who downgrades from Company to Indie still has fifty questions
+// and five competitors saved. Deleting the surplus would be a plan change
+// silently destroying a list the customer wrote, unrecoverable if they
+// upgrade again a week later — so the list is kept and the RUN is capped
+// instead. Without this a $29 account went on asking fifty questions on five
+// engines every Monday, which is the entire margin of the plan.
+//
+// The editor refuses a list over the cap (putQueries), so a surplus can only
+// come from a downgrade, and the Queries screen says how many are asked.
+//
+// It takes the first N. The list has an order the customer set and the first
+// ones are the ones they put first; picking by any other rule would be this
+// function deciding which of their questions matter.
+func planCap(plan string, queries, competitors []string) (maxQueries int, q, c []string) {
+	maxQueries, maxCompetitors := billing.Limits(plan)
+	if len(queries) > maxQueries {
+		queries = queries[:maxQueries]
+	}
+	if len(competitors) > maxCompetitors {
+		competitors = competitors[:maxCompetitors]
+	}
+	return maxQueries, queries, competitors
+}
+
 // polarClient builds the Polar client with a product per plan.
 //
 // POLAR_PRODUCT_ID stays what it has always been, the Full plan's product,
@@ -196,6 +223,13 @@ func polarClient() *billing.Client {
 	for _, p := range billing.Plans {
 		if id := os.Getenv("POLAR_PRODUCT_ID_" + strings.ToUpper(p.Key)); id != "" {
 			c.SetProduct(p.Key, id)
+		}
+		// The annual product, where a plan has one. Polar's product carries
+		// the recurring interval, so a year is a second product.
+		if p.YearPrice != "" {
+			if id := os.Getenv("POLAR_PRODUCT_ID_" + strings.ToUpper(p.Key) + "_YEAR"); id != "" {
+				c.SetProduct(p.Key+"/year", id)
+			}
 		}
 	}
 	return c
@@ -546,6 +580,11 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		fail(err)
 		return
 	}
+	saved := len(fixed)
+	maxQueries, fixed, comps := planCap(user.Plan, fixed, comps)
+	if len(fixed) < saved {
+		log.Printf("run %d site %d: %s plan asks %d of %d saved questions", runID, siteID, user.Plan, len(fixed), saved)
+	}
 	// The top-up learns from history: the last run's best queries as the
 	// shape to follow, retired ones as the shape to avoid.
 	hist := previousRatings(ctx, d, site, runID, 2)
@@ -582,7 +621,10 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		log.Printf("run %d site %d: %v", runID, siteID, err)
 	}
 	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
-		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap, Good: good, Avoid: avoid,
+		// The top-up floor is ten, but never past the plan's ceiling: on a
+		// plan that buys ten, "at least ten" and "at most ten" are the same
+		// number, and on one that buys fifty the floor is unchanged.
+		Fixed: fixed, Competitors: comps, Queries: min(max(len(fixed), 10), maxQueries), MaxUSD: cap, Good: good, Avoid: avoid,
 		Scouts:    envInt("GEO_SCOUTS", 5),
 		Market:    engine.Market{Country: site.Country, Language: site.Language},
 		ReadPages: true, KnownPages: known, BotAudit: audit,

@@ -6,12 +6,13 @@ import {
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import EditRoundedIcon from '@mui/icons-material/EditRounded'
+import { limitsFor, planFor } from '../plan'
 import { useApp } from '../AppLayout'
 import { Card, Group, IconButtonSquare, PageHead, Row, Tag, tabular } from '../components/ui'
 import { COUNTRIES, LANGUAGES } from './Account'
 import { losses, wins } from '../overview'
 import {
-  ApiError, MAX_COMPETITORS, MAX_QUERIES, finishOnboarding, getCompetitors, getLatest, getQueries,
+  ApiError, finishOnboarding, getCompetitors, getLatest, getQueries,
   setCompetitors, setMarket, setQueries, type Rating,
 } from '../api'
 
@@ -259,6 +260,7 @@ const nameOf = (list: [string, string][], code: string, fallback: string) =>
 
 export default function OnboardingPage() {
   const { me, reload } = useApp()
+  const caps = limitsFor(me.user.plan)
   const navigate = useNavigate()
   const site = me.site
   const [open, setOpen] = useState(1)
@@ -452,13 +454,13 @@ export default function OnboardingPage() {
                 : 'They come from your free rating, the ones you lose first.'}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1, ...tabular }}>
-              {queries.length} {queries.length === 1 ? 'question' : 'questions'}. 15 to 25 is plenty; the cap is {MAX_QUERIES}.
+              {queries.length} {queries.length === 1 ? 'question' : 'questions'}. the cap on {planFor(me.user.plan).name} is {caps.queries}.
             </Typography>
             <Box sx={{ mt: 1.5 }}>
               <ListStep
                 items={sorted}
                 setItems={setQs}
-                max={MAX_QUERIES}
+                max={caps.queries}
                 maxLen={200}
                 noun="question"
                 placeholder="I'm a freelance designer with 20 clients. What should I use for invoicing?"
@@ -481,13 +483,13 @@ export default function OnboardingPage() {
           >
             <Typography color="text.secondary" sx={{ maxWidth: '64ch' }}>
               The brands you want measured against you every run. A tracked rival stays on the board even in a
-              week nobody named them. Up to {MAX_COMPETITORS}.
+              week nobody named them. Up to {caps.rivals}.
             </Typography>
             <Box sx={{ mt: 1.5 }}>
               <ListStep
                 items={rivals}
                 setItems={setRivals}
-                max={MAX_COMPETITORS}
+                max={caps.rivals}
                 maxLen={80}
                 noun="rival"
                 placeholder="Competitor name"

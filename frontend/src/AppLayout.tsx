@@ -16,10 +16,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
-import { Card } from '@/components/ui/card'
 import { ApiError, fullHref, getLatest, logout, me as fetchMe, type Latest, type Me } from './api'
-import { PRICE, planMeta } from './plan'
+import { planMeta } from './plan'
 import { SiteMark } from './components/ui'
+import ScreenEmpty from './components/app/ScreenEmpty'
 import { useThemeMode } from './theme'
 
 type Ctx = { me: Me; reload: () => Promise<void> }
@@ -110,62 +110,35 @@ function PlanBanner({ me }: { me: Me }) {
   )
 }
 
-// The routes the billing wall does not cover. Everything else under /app is
-// walled by default, deliberately: a page added without a thought about the
-// plan lands BEHIND the wall, which is a complaint, where the other default
-// is the product given away — which is what ten `authed` dashboard reads had
-// been doing while the browser drew a lock over them.
+// The routes the empty screens do not cover. Everything else under /app
+// gets `ScreenEmpty` for an account that has never paid: a page added
+// without a thought about the plan lands on a locked screen, which is a
+// complaint, where the other default is the product given away — which is
+// what ten `authed` dashboard reads had been doing while the browser drew a
+// lock over them.
 //
-// Each of these three is here because walling it would break the thing the
-// wall exists to produce. Billing is where the wall sends you. Profile is the
-// password and the way out of the session, which is account security and was
-// never sold. Admin is an operator screen the server answers 404 for anyway,
-// and an operator with no plan still has to be able to open it.
+// Each of these three is here because locking it would break the thing the
+// paywall exists to produce. Billing is where every locked screen sends you.
+// Profile is the password and the way out of the session, which is account
+// security and was never sold. Admin is an operator screen the server
+// answers 404 for anyway, and an operator with no plan still has to open it.
 const openWithoutAPlan = ['/app/billing', '/app/profile', '/app/admin']
 
-// What an account that has never paid sees on every other /app route. There
-// is no half-open version: the screens are all one thing, a week of engine
-// answers about one domain, and a sample of that costs six engine calls to
-// produce. The public rating page is the free look, and it already exists.
+// Whether this route is drawn as its own empty state rather than run.
 //
-// A plan that ENDED never lands here. That account keeps every screen it
-// filled and gets the locked CTAs plan.ts draws, because a run history cannot
-// be rebuilt — a week of AI answers nobody measured is gone for good — and
-// "everything you built is still here" is a better argument for coming back
-// than an empty room. planMeta owns which of the two an account is.
-function BillingWall({ me }: { me: Me }) {
-  // Their own domain, from the site they track or from the free rating
-  // waiting to be attached. The offer is about one website, so it names it.
-  const domain = me.site?.domain ?? me.claimable?.domain
-  return (
-    <Card className="mx-auto mt-8 max-w-[34rem] p-5 md:p-7">
-      <h1 className="m-0 text-xl font-medium leading-snug tracking-[-0.005em]">
-        {domain ? `Start tracking ${domain}` : 'Start the plan'}
-      </h1>
-      <p className="mb-0 mt-3 text-muted-foreground">
-        You approve the questions your buyers ask, and the first run starts there and then.
-        Every Monday after that we ask the AI engines again, show you who gets recommended
-        instead, and hand you the one change to make — with the text to paste.
-      </p>
-      <Button asChild className="mt-6 w-fit">
-        <RouterLink to="/app/billing">See the plan</RouterLink>
-      </Button>
-      <p className="mb-0 mt-4 text-sm text-muted-foreground">{PRICE}. Cancel any time.</p>
-      {/* The one case where the offer alone is a dead end: an account that
-          signed up before it ever rated a site has never seen its own score,
-          and asking it to buy one sight unseen is the worst version of this
-          screen. spec/07 put that first rating inside the app, on a screen
-          this wall now covers; the free rating itself is untouched and still
-          runs from the public page, which prefills the address of a session
-          that already exists. An account with a domain here has seen its
-          score already, so it gets the offer and nothing else. */}
-      {!domain && (
-        <p className="mb-0 mt-3 text-sm text-muted-foreground">
-          Not rated yet? <a href="/" className="underline decoration-rule underline-offset-[0.2em] hover:text-ink">Rate your site free first</a> — it takes about three minutes.
-        </p>
-      )}
-    </Card>
-  )
+// The one exception is the Overview of an account with no site yet. That
+// screen is the claim flow — ClaimCard for a free rating waiting to be
+// attached, StartCard to rate a domain — and `POST /api/site` is deliberately
+// open, so it is the one thing here a never-paid account can actually do.
+// The wall this replaces covered it, which meant a new signup could not
+// claim the rating it had signed up to keep: it met the offer instead, on
+// the screen built to hand it over. Overview makes no gated call while
+// `me.site` is null (useSiteRating returns early on a zero id), so it is
+// safe to run and it is the honest first-run empty state.
+function locked(me: Me, path: string): boolean {
+  if (!planMeta(me.user).neverPaid) return false
+  if (openWithoutAPlan.includes(path)) return false
+  return !(path === '/app' && !me.site)
 }
 
 // `logout` had existed in api.ts since the endpoint was written and was called
@@ -519,10 +492,14 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
               landmark at all: axe read every route as `landmark-one-main` plus
               one `region` per block of content. */}
           <main className="min-w-0">
-            <PlanBanner me={me} />
-            {planMeta(me.user).blocked && !openWithoutAPlan.includes(path)
-              ? <BillingWall me={me} />
-              : children ?? <Outlet />}
+            {/* Two nags for the same fact never appear together. A locked
+                screen already says "starts with a plan" and carries the
+                button, and the Billing page is the thing the banner points
+                at, so the banner steps aside on both. openpanel suppresses
+                its own banner the same two ways, with the same reason in a
+                comment: don't stack the banner on the prompt. */}
+            {!locked(me, path) && path !== '/app/billing' && <PlanBanner me={me} />}
+            {locked(me, path) ? <ScreenEmpty path={path} /> : children ?? <Outlet />}
           </main>
         </div>
       </div>
