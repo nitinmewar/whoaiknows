@@ -78,30 +78,49 @@ function StartCard({ email, domain, onStarted }: { email: string; domain?: strin
       setBusy(false)
     }
   }
+  // No card. This is the whole screen for an account that has not rated
+  // anything yet — the only thing on it — and a panel drawn around the only
+  // thing on a page frames nothing. It centres in what is left after the rail
+  // and the page's own top inset instead, so the ask sits where the eye lands
+  // rather than in the top-left corner of an empty field.
   return (
-    <Card sx={{ p: 3, maxWidth: 560 }}>
-      <Typography variant="h3" component="h1">{domain ? `Rate ${domain}` : 'Which site should we track?'}</Typography>
-      <Typography color="text.secondary" sx={{ mt: 1 }}>
-        We read the site, ask five engines the questions your buyers ask, and score the answers. About two minutes, and you watch it happen.
-        The finished rating becomes this account's site.
-      </Typography>
-      <Stack component="form" onSubmit={submit} direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1, mt: 2.5 }}>
-        {!domain && (
-          <TextField
-            placeholder="yourcompany.com" value={value} onChange={(e) => setValue(e.target.value)}
-            required autoFocus slotProps={{ htmlInput: { maxLength: 253, 'aria-label': 'Your website' } }}
-            error={err?.field === 'domain'} helperText={err?.field === 'domain' ? err.msg : ' '}
+    <Box sx={{
+      display: 'grid', placeItems: 'center',
+      minHeight: { xs: 'auto', md: 'calc(100dvh - 9rem)' },
+      textAlign: 'center', py: { xs: 4, md: 0 },
+    }}>
+      <Box sx={{ maxWidth: 560, width: '100%' }}>
+        <Typography variant="h3" component="h1">{domain ? `Rate ${domain}` : 'Which site should we track?'}</Typography>
+        <Typography color="text.secondary" sx={{ mt: 1, mx: 'auto', maxWidth: '46ch' }}>
+          We read the site, ask five engines the questions your buyers ask, and score the answers. About two minutes, and you watch it happen.
+          The finished rating becomes this account's site.
+        </Typography>
+        <Stack
+          component="form" onSubmit={submit} direction={{ xs: 'column', sm: 'row' }}
+          sx={{ gap: 1, mt: 3, justifyContent: 'center', alignItems: 'flex-start' }}
+        >
+          {!domain && (
+            <TextField
+              placeholder="yourcompany.com" value={value} onChange={(e) => setValue(e.target.value)}
+              required autoFocus slotProps={{ htmlInput: { maxLength: 253, 'aria-label': 'Your website' } }}
+              error={err?.field === 'domain'} helperText={err?.field === 'domain' ? err.msg : ' '}
+              // The field and the button are one control to the eye, so they
+              // are one height. 52px is what the landing's own rate form uses
+              // for this exact action; the button was already there and the
+              // field was 40, which is the 12px step that read as a mistake.
+              sx={{ flex: 1, minWidth: 0, '& .MuiInputBase-root': { height: 52 } }}
+            />
+          )}
+          <MuiButton
+            type="submit" variant="contained" size="large"
+            sx={{ flex: 'none', height: 52, alignSelf: { xs: 'stretch', sm: 'flex-start' } }}
+            {...busyAction(busy, 'Starting', 'Rate my site')}
           />
-        )}
-        <MuiButton
-          type="submit" variant="contained" size="large"
-          sx={{ flex: 'none', alignSelf: { xs: 'stretch', sm: 'flex-start' } }}
-          {...busyAction(busy, 'Starting', 'Rate my site')}
-        />
-      </Stack>
-      {err && !err.field && <Alert severity="error" sx={{ mt: 1 }}>{err.msg}</Alert>}
-      <Typography variant="body2" color="text.disabled" sx={{ mt: domain ? 1.5 : 0 }}>Runs as {email}. One rating per domain a month.</Typography>
-    </Card>
+        </Stack>
+        {err && !err.field && <Alert severity="error" sx={{ mt: 1 }}>{err.msg}</Alert>}
+        <Typography variant="body2" color="text.disabled" sx={{ mt: domain ? 1.5 : 0 }}>Runs as {email}. One rating per domain a month.</Typography>
+      </Box>
+    </Box>
   )
 }
 
