@@ -234,9 +234,16 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 
-// enqueueRuns queues one run for every paying site. The scheduler calls it
-// once a day; the serve process's worker does the runs. A site with a run
-// already pending is skipped, so a double call cannot double-spend.
+// enqueueRuns queues one run for every paying site, and is the whole of what
+// the scheduler does. railway.cron.json runs it weekly (Mondays 06:00 UTC);
+// the serve process's worker does the runs. A site with a run already pending
+// is skipped, so a double call cannot double-spend.
+//
+// It also sweeps the expired rows, because this is the scheduler that
+// db.PurgeExpired has always claimed called it and nothing did. Until now
+// every address that ever asked for a sign-in link was kept forever, next to
+// every session that had already died. The retention the privacy policy
+// describes is this line.
 func enqueueRuns() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -262,5 +269,10 @@ func enqueueRuns() error {
 		}
 	}
 	log.Printf("queued %d of %d paying sites", queued, len(sites))
+	// After the queueing, and logged rather than returned: a failed sweep must
+	// never be the reason a paid weekly run did not go out.
+	if err := d.PurgeExpired(ctx); err != nil {
+		log.Printf("purge expired: %v", err)
+	}
 	return nil
 }

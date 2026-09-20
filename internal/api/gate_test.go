@@ -271,6 +271,10 @@ func paywallRoutes() []gated {
 		{pattern: "POST /api/auth/magic/verify"},
 		{pattern: "POST /api/billing/webhook"},
 		{pattern: "GET /healthz"},
+		// Two files a crawler asks for before it asks for anything else, and
+		// neither can be gated on a session it will never have.
+		{pattern: "GET /robots.txt"},
+		{pattern: "GET /sitemap.xml"},
 		{pattern: "GET /"},
 
 		// Signed in, and open in every state. This is the list that keeps the
@@ -280,8 +284,6 @@ func paywallRoutes() []gated {
 		{"POST /api/site", nil, open, open, open},
 		{"POST /api/billing/checkout", nil, open, open, open},
 		{"POST /api/billing/portal", nil, open, open, open},
-		{"POST /api/token", nil, open, open, open},
-		{"DELETE /api/token", nil, open, open, open},
 		{"GET /api/admin/overview", nil, open, open, open}, // 404 to a non-admin, in every state
 		{"GET /api/r/{slug}", nil, open, open, open},       // the public rating page
 

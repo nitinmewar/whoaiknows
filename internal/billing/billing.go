@@ -227,6 +227,9 @@ func (c *Client) VerifySignature(body []byte, id, ts, header string, now time.Ti
 	if id == "" || ts == "" || header == "" {
 		return errors.New("polar: missing signature headers")
 	}
+	if c.secret == "" { // an empty key is still a key: HMAC("", ...) verifies fine
+		return errors.New("polar: no webhook secret configured")
+	}
 	sec, err := strconv.ParseInt(ts, 10, 64)
 	if err != nil {
 		return errors.New("polar: malformed signature timestamp")

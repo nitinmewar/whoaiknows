@@ -216,7 +216,10 @@ func (d *DB) MagicLinkCount(ctx context.Context, email string, within time.Durat
 	return n, err
 }
 
-// PurgeExpired drops dead sessions and spent links; called by the scheduler.
+// PurgeExpired drops dead sessions and spent links. Called by enqueueRuns in
+// cmd/geo/main.go, which railway.cron.json runs weekly — so a magic link's
+// email survives its 15-minute life by at most a week. This comment used to
+// say "called by the scheduler" while the only caller was its own test.
 func (d *DB) PurgeExpired(ctx context.Context) error {
 	if _, err := d.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now()`); err != nil {
 		return err
@@ -298,37 +301,4 @@ func (d *DB) ApplySubscription(ctx context.Context, eventID, typ string, userID 
 	// Committed either way: the event id is recorded, so a stale redelivery is
 	// acknowledged and never tried again.
 	return tag.RowsAffected() == 1, tx.Commit(ctx)
-}
-
-// SetAPIToken stores the digest of a read-only API token, replacing any the
-// account already had: one token per account, and creating a new one is how
-// a leaked one is revoked.
-func (d *DB) SetAPIToken(ctx context.Context, userID int64, tokenHash string) error {
-	_, err := d.Exec(ctx,
-		`INSERT INTO api_tokens (user_id, token_hash) VALUES ($1, $2)
-		 ON CONFLICT (user_id) DO UPDATE SET token_hash = EXCLUDED.token_hash, created_at = now(), last_used_at = NULL`,
-		userID, tokenHash)
-	return err
-}
-
-func (d *DB) DeleteAPIToken(ctx context.Context, userID int64) error {
-	_, err := d.Exec(ctx, `DELETE FROM api_tokens WHERE user_id = $1`, userID)
-	return err
-}
-
-func (d *DB) HasAPIToken(ctx context.Context, userID int64) (bool, error) {
-	var ok bool
-	err := d.QueryRow(ctx, `SELECT true FROM api_tokens WHERE user_id = $1`, userID).Scan(&ok)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	return ok, err
-}
-
-// UserByAPIToken is the bearer-token authentication lookup. It stamps the use
-// and returns the account in one statement, so a request costs one query.
-func (d *DB) UserByAPIToken(ctx context.Context, tokenHash string) (User, error) {
-	return scanUser(d.QueryRow(ctx,
-		`WITH t AS (UPDATE api_tokens SET last_used_at = now() WHERE token_hash = $1 RETURNING user_id)
-		 SELECT `+userCols+` FROM users u JOIN t ON t.user_id = u.id`, tokenHash))
 }

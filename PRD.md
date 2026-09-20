@@ -37,7 +37,7 @@ to 50 buying questions, not a thousand keywords. One user per account.
 
 Every page uses these words and only these.
 
-- **engine**: one AI assistant asked a question: ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews (Grok exists, off by default)
+- **engine**: one AI assistant asked a question: ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews. Five, and `engine.Names` is the list (Grok was a sixth from 2026-09-19 to 2026-09-21; withdrawn)
 - **query / prompt**: one buying question, written the way a person types it into an assistant: first person, 12 to 30 words, never containing a brand name
 - **answer**: what one engine said to one query, with the URLs it cited
 - **run**: every tracked query asked on every engine once. Kinds: `free` (the public rating) and `weekly` (a tracked run, scheduled or started by hand)
@@ -236,8 +236,8 @@ this run's answers as CSV, the score history as CSV.
 **Billing (`/app/billing`).** Plan status (none, active, past due,
 cancelled), period end and whether it cancels then; one action: start the
 plan (hosted checkout) or manage billing (hosted portal, cards and
-cancellation). API access: create or revoke the one read-only token, shown
-once. When billing is not configured the page says so.
+cancellation). When billing is not configured the page says so. No API:
+the product sells reports, not a data feed (2026-09-21).
 
 **Admin (`/app/admin`, operator accounts only, 404 to everyone else).**
 Counts: users, paying, became a site, free ratings today and over seven
