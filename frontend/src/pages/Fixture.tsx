@@ -9,6 +9,7 @@ import { ProfilePage, SettingsPage } from './Account'
 import OnboardingPage from './Onboarding'
 import { sample } from '../sample'
 import type { Fixes, Me, Rating, TrendPoint } from '../api'
+import { usePageTitle } from '../title'
 
 // A fixture Overview, mounted at /app/__fixture in dev only (App.tsx guards
 // the route with `import.meta.env.DEV`, which Vite folds to false and shakes
@@ -200,6 +201,10 @@ const pages: Record<string, () => React.JSX.Element> = {
 }
 
 export default function FixturePage() {
+  // Set here rather than in title.ts's path map: naming this route there put
+  // "__fixture" in the production bundle and no-fixture.mjs failed the build.
+  // This module never reaches one.
+  usePageTitle('Fixture')
   const q = new URLSearchParams(location.search)
   const state = q.get('state')
   const Page = pages[q.get('page') ?? '']

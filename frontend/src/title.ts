@@ -63,7 +63,11 @@ const withID = ['/app/runs/', '/app/drafts/']
 export function knownPath(pathname: string): boolean {
   if (PUBLIC_PATHS.has(pathname) || APP_PATHS.has(pathname)) return true
   if (pathname.startsWith('/r/')) return true
-  if (pathname === '/app/__fixture') return import.meta.env.DEV
+  // The dev fixture is deliberately absent. Naming its path here put the
+  // string in the production bundle and scripts/no-fixture.mjs failed the
+  // build for it, which is exactly its job — that guard exists because the
+  // fixture's own data shipped to customers once. The fixture sets its own
+  // title from its own module, which never reaches a production build.
   return withID.some((at) => pathname.startsWith(at) && pathname.length > at.length)
 }
 
