@@ -114,6 +114,24 @@ func (s *Server) active(h handler) http.HandlerFunc {
 	})
 }
 
+// everPaid requires a session and an account that has been a customer at some
+// point: db.User.EverPaid, and only that. It is the gate on the dashboard
+// reads — the screens a customer filled with their own runs.
+//
+// It answers 402 like `active`, because it is the same sentence to the same
+// person: this needs a plan. Which of the two walls the browser draws is a
+// question of who the account is, not of which status came back, and /api/me
+// already carries what the browser needs to tell them apart.
+func (s *Server) everPaid(h handler) http.HandlerFunc {
+	return s.authed(func(w http.ResponseWriter, r *http.Request, u db.User) {
+		if !u.EverPaid() {
+			writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "subscription required"})
+			return
+		}
+		h(w, r, u)
+	})
+}
+
 // isAdmin says whether this account may open the admin view.
 func (s *Server) isAdmin(u db.User) bool {
 	for _, e := range s.AdminEmails {

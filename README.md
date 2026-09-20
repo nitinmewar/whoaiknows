@@ -115,7 +115,10 @@ webhook to `https://whoaiknows.com/api/billing/webhook` for every
 
 One read-only token per account, created on the Billing page. It authenticates
 `GET` and `HEAD` only, so a leaked token cannot start runs, edit lists or touch
-the plan. The endpoints need a live plan; the token does not expire.
+the plan. The token is a credential and not access: every endpoint it reaches
+is gated the same way the app is, so it opens nothing on an account that has
+never paid, keeps reading the dashboard on a plan that has ended, and needs a
+live plan for the full report and the CSVs. It does not expire.
 
 ```sh
 curl -H "Authorization: Bearer wak_..." https://whoaiknows.com/api/site/latest

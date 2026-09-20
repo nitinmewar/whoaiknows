@@ -73,6 +73,25 @@ func (u User) Entitled(now time.Time) bool {
 	return false
 }
 
+// EverPaid says whether a subscription has ever existed on this account. It
+// is not a second entitlement decision — Entitled is still the only one, and
+// it still guards everything that spends money or produces new paid output.
+// This one guards history, which is a different question: was any of this
+// ever paid for?
+//
+// The two exist because a run history cannot be backfilled. A customer who
+// lapses and finds the screens gone has nothing to come back to; a customer
+// who lapses and keeps them is looking at the argument for resubscribing
+// every time they open the app, and that argument is available to this
+// product in a way it is not to most. An account that never paid has no
+// history of its own, so it gets the billing prompt and nothing behind it.
+//
+// `canceled` and `past_due` count, `none` does not. The billing webhook is
+// the only writer of plan_status and billing.PlanStatus never returns "none",
+// so an account leaves that state once and never returns to it: this reads
+// "a plan has existed here", not "a plan is live here".
+func (u User) EverPaid() bool { return u.PlanStatus != "none" }
+
 // How long past period_end a plan_status is still believed. Both are bounds
 // on a missing webhook, not on a customer: inside them we trust the status we
 // were last told, outside them we stop.

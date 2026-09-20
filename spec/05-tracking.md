@@ -4,11 +4,35 @@ The dashboard renders a claimed site's free rating (PR 1). This spec covers
 what turns that into the paid product, in three PRs: the lists a site tracks,
 the pages that show a run's detail, and the weekly run that produces new data.
 
+Everything in it is behind the plan as of 2026-09-20; see Decisions.
+
 ## Decisions
-- **Lists are editable before paying; runs are not.** Editing queries and
-  competitors is how a customer sets up, so `authed` is enough. Anything that
-  spends money (a run) or exposes paid detail (the full report) stays behind
-  `active`, checked on the server.
+- **Setup is behind the plan, and so is every read that draws it.**
+  *Amended 2026-09-20. This said: "Lists are editable before paying; runs are
+  not. Editing queries and competitors is how a customer sets up, so `authed`
+  is enough."* The code was faithful to that and it was wrong in practice:
+  ten dashboard reads sat on `authed`, so any signed-in account read the
+  whole product — every rewrite and outreach draft in full, and the
+  opportunity list the public page caps at three. The lock the browser drew
+  over the paid CTAs was decoration.
+
+  Two gates became three, and all three refuse with **402**:
+
+  | gate | rule | what it covers |
+  |---|---|---|
+  | `authed` | a session | identity, the password, the API token, checkout, the portal, and claiming a free rating |
+  | `everPaid` | `db.User.EverPaid` — `plan_status` is not `none` | every dashboard read, and the edits that spend nothing (the lists, the market, an opportunity's status, taking a fix back) |
+  | `active` | `db.User.Entitled` — the plan is live now | anything that spends money or queues work: a run, a rewrite, an outreach draft, the audit, marking a fix done, the full report, the exports |
+
+  `everPaid` is not a second entitlement decision; `Entitled` is still the
+  only answer to "may this account use what the plan pays for". It answers a
+  different question — has a plan ever existed here — and it exists because a
+  run history cannot be backfilled. A customer who lapses and finds the
+  screens gone has nothing to come back to; one who keeps them is looking at
+  the argument for resubscribing. An account that never paid has no history
+  of its own, so it gets the billing prompt and nothing behind it.
+
+  PRD §8 and §7.2 were amended in the same commit.
 - **Replace, do not patch.** The editor sends the whole list and the server
   stores exactly that, through the existing `SetQueries` and `SetCompetitors`.
   No per-item endpoints, no ids in the write API.
@@ -19,9 +43,10 @@ the pages that show a run's detail, and the weekly run that produces new data.
 - **One run at a time per site.** `runs_one_pending_idx` already enforces it.
 
 ## PR 2: the lists
-All four endpoints are `authed`. An account with no site gets
-`404 {"error": "no site yet"}`. Ownership comes from the session's user, never
-from the request.
+All four endpoints are `everPaid` (they shipped as `authed`; see Decisions).
+An account with no site gets `404 {"error": "no site yet"}`, and an account
+with no plan never reaches the handler: the gate answers 402 first.
+Ownership comes from the session's user, never from the request.
 
 | method | path | body | response |
 |---|---|---|---|
@@ -39,10 +64,11 @@ that is enabled only when the list differs from what was loaded. Saving PUTs
 the whole list and replaces local state with the response. Both sidebar items
 become links.
 
-Tests, written first: the seeded lists are readable after a claim; PUT replaces
-and returns the new list; over the cap and over the text limit both 422 and
-leave the stored list unchanged; blanks are dropped; no site is 404; anonymous
-is 401.
+Tests, written first: the seeded lists are readable after a claim by an
+account with a plan; PUT replaces and returns the new list; over the cap and
+over the text limit both 422 and leave the stored list unchanged; blanks are
+dropped; no site is 404; anonymous is 401; signed in and never paid is 402
+(the whole route table's three states are one table, `gate_test.go`).
 
 ## PR 3: run detail pages
 - Sources and Fixes pages render from the site's rating, the same

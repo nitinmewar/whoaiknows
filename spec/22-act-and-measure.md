@@ -27,9 +27,12 @@ run). Nothing here changes the score or the counting rules of spec 15.
   with its source; the product shows the customer's own (§4.1).
 - Every model output is validated and capped in Go before storage; page
   text and engine answers stay untrusted (`llm.untrusted` preamble).
-- Only a claimed site gets rewrites, outreach, bot audits and GA4. The free
+- Rewrites, outreach, bot audits and GA4 need a claimed site **and a live
+  plan**: each spends on the first click, so the gate is `active` and not the
+  claim (amended 2026-09-20 — "only a claimed site" was never the same thing
+  as paid, and §7's own `Limits(plan)` already assumed a plan). The free
   rating shows the first three opportunities and the bucket headings; the
-  rest is the plan's.
+  rest is the plan's, and the whole opportunity list is `everPaid`.
 - No Google rankings are measured, so no copy says "rankings follow".
 
 ## 1. The gap
@@ -240,8 +243,9 @@ site (`ErrRanToday` semantics, kind `audit`, no `runs` row: the result is
 stored in `sites.bot_audit jsonb` with `bot_audit_at`). Findings are fix
 candidates through `fixCandidates`, so ranking, verification (21 §4.1:
 the next audit no longer reports the key) and the confirm run apply
-without new code. **Only claimed sites are audited**: we fetch with a
-crawler's name only on a site whose owner asked.
+without new code. **Only claimed sites on a live plan are audited**: we
+fetch with a crawler's name only on a site whose owner asked and is paying.
+Reading an audit already taken is `everPaid` like the rest of the dashboard.
 
 **Page.** The Technical section of the Fixes page shows the matrix: bots
 as rows, "allowed / blocked by robots / refused (403) / broken" as cells,
