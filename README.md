@@ -47,7 +47,8 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `DATABASE_URL` | | Postgres DSN for `serve` |
 | `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 100 | free-rating limits |
 | `GEO_HASH_SALT` | | salt for IP hashing (set in prod) |
-| `GEO_TRUST_PROXY`, `GEO_SECURE` | | set to `1` behind Cloud Run |
+| `GEO_TRUSTED_PROXIES` | `0` | how many proxies sit in front; decides which `X-Forwarded-For` entry is the client. `GEO_TRUST_PROXY=1` still means one |
+| `GEO_SECURE` | | `1` behind a TLS-terminating proxy |
 | `POLAR_ACCESS_TOKEN`, `POLAR_WEBHOOK_SECRET`, `POLAR_PRODUCT_ID` | | billing; unset = billing endpoints answer 503 |
 | `POLAR_SERVER` | `production` | `sandbox` to run against sandbox.polar.sh |
 
@@ -99,7 +100,7 @@ webhook to `https://whoaiknows.com/api/billing/webhook` for every
 | `OPENROUTER_API_KEY` | required |
 | `GEO_HASH_SALT` | a long random string; salts the hashed IPs |
 | `GEO_SECURE` | `1` so cookies are Secure and HSTS is sent |
-| `GEO_TRUST_PROXY` | `1` so the client IP comes from `X-Forwarded-For` |
+| `GEO_TRUSTED_PROXIES` | `1`: Railway's edge is the only proxy in front, so the client IP is the **last** `X-Forwarded-For` entry. Raise it if another proxy is added (turning Cloudflare's orange cloud on makes it 2), or every per-IP limit counts the wrong address |
 | `GEO_BASE_URL` | `https://whoaiknows.com` |
 | `GEO_ENGINES` | `chatgpt,gemini,perplexity` until a Serper key exists |
 | `SERPER_API_KEY` | optional; enables Google AI Overviews |

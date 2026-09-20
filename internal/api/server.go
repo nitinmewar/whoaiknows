@@ -31,14 +31,17 @@ import (
 var dist embed.FS
 
 type Server struct {
-	DB         *db.DB
-	Mail       *mail.Mailer
-	Billing    *billing.Client // nil or unconfigured: billing endpoints answer 503
-	Limits     db.Limits
-	HashSalt   string
-	BaseURL    string // absolute, for links in email
-	TrustProxy bool   // take the client IP from X-Forwarded-For
-	Secure     bool   // set Secure cookies (prod)
+	DB       *db.DB
+	Mail     *mail.Mailer
+	Billing  *billing.Client // nil or unconfigured: billing endpoints answer 503
+	Limits   db.Limits
+	HashSalt string
+	BaseURL  string // absolute, for links in email
+	// TrustedProxies is how many proxies sit between the client and this
+	// process, which is what decides which X-Forwarded-For entry is the real
+	// client. 0 ignores the header entirely and uses RemoteAddr.
+	TrustedProxies int
+	Secure         bool // set Secure cookies (prod)
 	// AdminEmails may open /api/admin; everyone else gets 404 there.
 	AdminEmails []string
 	// LLM is the OpenRouter client, for the key's own meter on the admin view.
@@ -332,12 +335,37 @@ func validEmail(s string) (string, bool) {
 	return s, true
 }
 
+// hashIP is the key every per-IP limit counts against: free ratings,
+// sign-ups, logins and magic links. It is salted and hashed so a raw address
+// is never stored.
+//
+// It used to take the LEFTMOST X-Forwarded-For entry, which is attacker
+// controlled. Each proxy APPENDS the address it received the request from, so
+// the leftmost entry is whatever the client typed and the rightmost is what
+// the closest proxy actually saw. A header away from unlimited: for
+// POST /api/rate the only remaining defences were three per unverified email
+// and the global daily cap, so one actor could spend the whole cap on
+// six-engine runs.
+//
+// A fixed "rightmost" would be just as wrong as a fixed "leftmost" whenever
+// the hop count differs, so the count is configuration and not an assumption.
+// With n trusted proxies the client is n entries from the right: the closest
+// proxy appended entry -1, the one before it appended -2, and so on. Entries
+// further left than that were appended by nobody we trust and are ignored.
+//
+// A header shorter than the trusted count is a request that did not come
+// through the expected chain, so it falls back to RemoteAddr — the proxy's
+// own address, which buckets those requests together rather than trusting a
+// number a stranger chose.
 func (s *Server) hashIP(r *http.Request) string {
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if s.TrustProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			ip, _, _ = strings.Cut(xff, ",")
-			ip = strings.TrimSpace(ip)
+	if n := s.TrustedProxies; n > 0 {
+		if raw := r.Header.Get("X-Forwarded-For"); raw != "" {
+			if parts := strings.Split(raw, ","); len(parts) >= n {
+				if client := strings.TrimSpace(parts[len(parts)-n]); client != "" {
+					ip = client
+				}
+			}
 		}
 	}
 	sum := sha256.Sum256([]byte(s.HashSalt + ip))
