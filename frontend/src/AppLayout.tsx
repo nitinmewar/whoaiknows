@@ -211,8 +211,10 @@ function RailBands({ me, onNavigate, inSheet }: { me: Me; onNavigate?: () => voi
           top-4 right-4 and sat on top of the switcher's chevron. The band
           gives it room rather than the switcher losing its affordance. */}
       <div className={cn('flex h-14 min-w-0 flex-none items-center border-b border-rule px-3', inSheet && 'pr-12')}>
+        {/* The switcher's menu is non-modal — see the note on the account
+            menu below, which is the same problem and the same reason. */}
         {me.site ? (
-          <DropdownMenu>
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger
               ref={switcher}
               aria-label={`Site: ${me.site.domain}. Switch site`}
@@ -287,7 +289,15 @@ function RailBands({ me, onNavigate, inSheet }: { me: Me; onNavigate?: () => voi
             Escape and type-ahead work, and the trigger carries aria-haspopup
             and aria-expanded without our writing them. */}
         <div className="border-t border-rule p-3">
-          <DropdownMenu>
+          {/* Not modal. Radix's modal dropdown sets aria-hidden="true" on
+              #root while it is open, and #root still holds focusable elements
+              (the trigger among them), which axe reports as a SERIOUS
+              aria-hidden-focus violation. Non-modal keeps arrow-key roving,
+              Escape and outside-click close — all re-checked — without
+              claiming the rest of the page is hidden when it is not.
+              Caught only by auditing the OPEN state: every page-load sweep on
+              all twelve routes reported zero. */}
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger
               aria-label={`Account: ${me.user.email}`}
               className={cn(railControl, 'h-10 text-[13px] text-muted-foreground')}
