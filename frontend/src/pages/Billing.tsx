@@ -1,22 +1,19 @@
 import { useState } from 'react'
 import { Alert, Box, Button, Stack, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
-import { Card, Tag } from '../components/ui'
+import { Card, PageHead, Tag } from '../components/ui'
 import { ApiError, billingCheckout, billingPortal, createAPIToken, historyCSVHref, revokeAPIToken } from '../api'
-import type { Tone } from '../theme'
-
-const planTone: Record<string, Tone> = { active: 'good', past_due: 'warn', canceled: 'neutral', none: 'neutral' }
-const planLabel: Record<string, string> = { active: 'Active', past_due: 'Payment failed', canceled: 'Ended', none: 'No plan' }
-
-const when = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''
+import { planMeta } from '../plan'
 
 // Every payment page is Polar's. This page only says where the account
 // stands and sends the customer there; the webhook brings the answer back.
 export default function BillingPage() {
   const { me } = useApp()
   const u = me.user
-  const paid = u.plan_status === 'active' || u.plan_status === 'past_due'
+  // This page used to hold its own `planTone` / `planLabel` records and four
+  // inline sentences — a second source of truth for the same four states.
+  const plan = planMeta(u)
+  const paid = plan.entitled
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -33,27 +30,21 @@ export default function BillingPage() {
   }
 
   return (
-    <Stack sx={{ gap: 2.5, maxWidth: 820 }}>
-      <Box>
-        <Typography variant="h3" component="h1">Billing</Typography>
-        <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '60ch' }}>
-          One plan: fifty tracked queries, five competitors, five engines, a run every Monday plus up to three you start yourself each week, one a day, the full fix list. $129 a month, cancel any time.
-        </Typography>
-      </Box>
+    // The header band heads the page, so it runs the full width of the
+    // column; everything under it keeps the settings measure. A rule that
+    // stops two thirds of the way across reads as unfinished.
+    <Stack sx={{ gap: 2.5, '& > *': { maxWidth: 820 }, '& > header': { maxWidth: 'none' } }}>
+      <PageHead
+        title="Billing"
+        lead="One plan: fifty tracked queries, five competitors, five engines, a run every Monday plus up to three you start yourself each week, one a day, the full fix list. $129 a month, cancel any time."
+      />
 
       <Card sx={{ p: 3 }}>
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
           <Typography variant="h4" component="h2">Your plan</Typography>
-          <Tag tone={planTone[u.plan_status] ?? 'neutral'}>{planLabel[u.plan_status] ?? u.plan_status}</Tag>
+          <Tag tone={plan.badge.tone}>{plan.badge.label}</Tag>
         </Stack>
-        <Typography color="text.secondary" sx={{ mt: 1 }}>
-          {u.plan_status === 'active' && u.period_end && (u.cancel_at_period_end
-            ? `Ends on ${when(u.period_end)}. Tracking continues until then.`
-            : `Renews on ${when(u.period_end)}.`)}
-          {u.plan_status === 'past_due' && 'Your last payment did not go through. Update your card to keep the weekly runs going.'}
-          {u.plan_status === 'canceled' && 'Your plan has ended. Your reports stay; the weekly runs are paused until you start again.'}
-          {u.plan_status === 'none' && 'Start the plan and the first run goes out on Monday, then one every week.'}
-        </Typography>
+        <Typography color="text.secondary" sx={{ mt: 1 }}>{plan.statusLine}</Typography>
         {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
         <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>
           {paid ? (
@@ -61,6 +52,8 @@ export default function BillingPage() {
           ) : (
             <Button variant="contained" disabled={busy} onClick={() => go(billingCheckout)}>{busy ? 'Opening' : 'Start the plan'}</Button>
           )}
+          {/* Not copy, so not in the table: which controls exist is this
+              page's business. Only a plan that once billed has invoices. */}
           {u.plan_status === 'canceled' && (
             <Button variant="outlined" disabled={busy} onClick={() => go(billingPortal)}>Past invoices</Button>
           )}

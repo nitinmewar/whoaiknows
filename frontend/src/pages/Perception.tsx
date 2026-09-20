@@ -5,6 +5,8 @@ import { Group, Scroller, Tag, tabular } from '../components/ui'
 import { RatingGate, PageHead } from './RatingPages'
 import { engineShort, type Rating } from '../api'
 import { useTokens } from '../theme'
+import { useApp } from '../AppLayout'
+import { fullReportLink } from '../plan'
 
 // How each engine talks about the brand, from the judge's verdict on every
 // answer that named it: the tone it took, and anything it got wrong.
@@ -22,9 +24,11 @@ function sentimentByEngine(r: Rating) {
 
 export default function PerceptionPage() {
   const t = useTokens()
+  const { me } = useApp()
   return (
     <RatingGate>
       {(r, full) => {
+        const report = fullReportLink(me.user, `${full}#accuracy`)
         const tone = sentimentByEngine(r)
         const claims = r.Claims ?? []
         const lost = (r.Diagnoses ?? []).slice(0, 8)
@@ -38,7 +42,7 @@ export default function PerceptionPage() {
             <PageHead
               title="Perception"
               lead={`How the engines describe ${r.Domain} when they name it. ${named ? `Of ${named} answers that named you, ${positive} were positive and ${negative} negative.` : 'No answer named you this run.'} ${claims.length ? `${claims.length} ${claims.length === 1 ? 'statement' : 'statements'} contradict your own site.` : ''}`}
-              action={<Button component={RouterLink} to={`${full}#accuracy`} variant="outlined" size="small">Full report</Button>}
+              action={<Button component={RouterLink} to={report.to} variant="outlined" size="small">{report.label}</Button>}
             />
 
             {/* MIX was six identical full-width green bars: a bar chart where

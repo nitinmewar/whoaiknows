@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
-import { Card, MetricCell, Tag, tabular } from '../components/ui'
+import { Card, MetricCell, PageHead, Scroller, Tag, tabular } from '../components/ui'
 import { NoSite } from './Lists'
 import { ApiError, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
+import { planMeta } from '../plan'
 
 // A run that worked is not news: `done` is the expected state and takes the
 // neutral tag, so the one red row on the page is the one worth opening.
@@ -21,7 +22,7 @@ export default function RunsPage() {
   const [runs, setRuns] = useState<Run[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const paid = me.user.plan_status === 'active' || me.user.plan_status === 'past_due'
+  const paid = planMeta(me.user).entitled
 
   async function runNow() {
     setBusy(true)
@@ -53,24 +54,20 @@ export default function RunsPage() {
   const pending = runs.some((r) => r.status === 'pending')
   return (
     <Stack sx={{ gap: 3 }}>
-      <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
-        <Box>
-          <Typography variant="h3" component="h1">Runs</Typography>
-          <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '64ch' }}>
-            Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1. A tracked run happens every Monday on its own. You can start up to three more a week from here, one a day.
-          </Typography>
-        </Box>
-        {paid && (
-          <Stack direction="row" sx={{ gap: 1, flex: 'none' }}>
-            <Button component="a" href={historyCSVHref} download variant="outlined" sx={{ flex: 'none' }}>
+      <PageHead
+        title="Runs"
+        lead={`Every time we asked the engines about ${me.site.domain}, newest first. Your free rating is run 1. A tracked run happens every Monday on its own. You can start up to three more a week from here, one a day.`}
+        action={paid && (
+          <>
+            <Button component="a" href={historyCSVHref} download variant="outlined" size="small" sx={{ flex: 'none' }}>
               History CSV
             </Button>
-            <Button variant="contained" onClick={runNow} disabled={busy || pending} sx={{ flex: 'none' }}>
+            <Button variant="contained" size="small" onClick={runNow} disabled={busy || pending} sx={{ flex: 'none' }}>
               {pending ? 'Run in progress' : busy ? 'Starting' : 'Run now'}
             </Button>
-          </Stack>
+          </>
         )}
-      </Stack>
+      />
       {err && <Alert severity="error">{err}</Alert>}
 
       {!paid && tracked === 0 && (
@@ -80,6 +77,10 @@ export default function RunsPage() {
       )}
 
       <Card sx={{ p: 0, overflow: 'hidden' }}>
+        {/* The Card clips, so on a phone the last three columns were simply
+            gone — 281px of the table unreachable by any gesture. Scroller is
+            the one that scrolls, fades the cut edge and takes focus. */}
+        <Scroller note="Scroll sideways for the score and the report">
         <Table size="small">
           <TableHead>
             <TableRow>
@@ -126,6 +127,7 @@ export default function RunsPage() {
             ))}
           </TableBody>
         </Table>
+        </Scroller>
       </Card>
     </Stack>
   )

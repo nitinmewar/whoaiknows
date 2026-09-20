@@ -1,4 +1,3 @@
-import { Box, Stack, Typography } from '@mui/material'
 import { engineLabel } from '../api'
 import { useTokens } from '../theme'
 import chatgpt from '../assets/engines/chatgpt.svg?raw'
@@ -39,25 +38,25 @@ const ink: Record<string, [string, string]> = {
   grok: ['#111113', '#f4f4f5'],
 }
 
-export function useEngineInk(engine: string): string | undefined {
+export function useEngineInk(engine: string, onDark?: boolean): string | undefined {
   const { dark } = useTokens()
-  return ink[engine]?.[dark ? 1 : 0]
+  return ink[engine]?.[(onDark ?? dark) ? 1 : 0]
 }
 
-export function EngineLogo({ engine, size = 18 }: { engine: string; size?: number | string }) {
-  const colour = useEngineInk(engine)
+// Plain span + Tailwind rather than MUI `Box`: this is a leaf both idioms
+// render — the MUI pages, the shadcn blocks, and the chart legend — so it
+// belongs to neither.
+export function EngineLogo({ engine, size = 18, onDark }: { engine: string; size?: number | string; onDark?: boolean }) {
+  const colour = useEngineInk(engine, onDark)
   const svg = markup[engine]
   if (!svg) return null
   return (
-    <Box
-      component="span"
+    <span
       aria-hidden
       // Build-time asset from this repository, never user input.
       dangerouslySetInnerHTML={{ __html: svg }}
-      sx={{
-        width: size, height: size, flex: 'none', display: 'inline-block', lineHeight: 0, color: colour,
-        '& svg': { width: '100%', height: '100%', display: 'block' },
-      }}
+      className="inline-block flex-none leading-[0] [&_svg]:block [&_svg]:size-full"
+      style={{ width: size, height: size, color: colour }}
     />
   )
 }
@@ -73,12 +72,12 @@ export function EngineLogo({ engine, size = 18 }: { engine: string; size?: numbe
 // our text.
 export function EngineName({ engine, size = 18, bold }: { engine: string; size?: number | string; bold?: boolean }) {
   return (
-    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+    <span className="flex min-w-0 items-center gap-2">
       <EngineLogo engine={engine} size={size} />
-      <Typography noWrap sx={{ fontSize: 'inherit', fontWeight: bold ? 500 : 'inherit' }}>
+      <span className={'min-w-0 truncate text-[length:inherit]' + (bold ? ' font-medium' : '')}>
         {engineLabel[engine] ?? engine}
-      </Typography>
-    </Stack>
+      </span>
+    </span>
   )
 }
 

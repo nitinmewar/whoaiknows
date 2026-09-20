@@ -5,6 +5,7 @@ import Chart, { Legend, type Line } from '../components/Chart'
 import { Card, CardHead, MetricTabs, Stat, StatRow, Tag, ago, tabular } from '../components/ui'
 import { engineShort, getAdminOverview, type AdminOverview } from '../api'
 import { useTokens, type Tone } from '../theme'
+import { planBadge } from '../plan'
 
 // The morning glance for the people running the service. Every number comes
 // from counts and the small per-engine column; the page never loads a run.
@@ -13,7 +14,6 @@ import { useTokens, type Tone } from '../theme'
 
 const usd = (n: number) => `$${n.toFixed(n >= 100 ? 0 : 2)}`
 const when = (s: string | null) => (s ? new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
-const planTone: Record<string, Tone> = { active: 'good', past_due: 'warn', canceled: 'neutral', none: 'neutral' }
 const statusTone: Record<string, Tone> = { done: 'good', pending: 'neutral', failed: 'bad' }
 const engineName = (e: string) => (e === 'llm' ? 'Judge & writer' : engineShort[e] ?? e)
 
@@ -145,7 +145,7 @@ export default function AdminPage() {
               {o.users.map((u) => (
                 <TableRow key={u.id}>
                   <TableCell sx={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{u.email}{u.has_token && <Tag>token</Tag>}</TableCell>
-                  <TableCell><Tag tone={planTone[u.plan] ?? 'neutral'}>{u.plan}</Tag></TableCell>
+                  <TableCell><Tag tone={planBadge(u.plan).tone}>{u.plan}</Tag></TableCell>
                   <TableCell sx={tabular}>{u.domain || '—'}{u.country && <Typography component="span" variant="caption" color="text.secondary"> {u.country}{u.language && `/${u.language}`}</Typography>}</TableCell>
                   <TableCell align="right" sx={tabular}>{u.domain ? `${u.queries} + ${u.competitors}` : ''}</TableCell>
                   <TableCell align="right" sx={tabular}>{u.runs}</TableCell>

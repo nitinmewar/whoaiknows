@@ -3,12 +3,21 @@ import { Box, Stack, Typography } from '@mui/material'
 import { useReducedMotion } from 'motion/react'
 import { easeCss, series, shadow, useTokens } from '../theme'
 import { BrandMark, tabular } from './ui'
+import { EngineLogo } from './EngineLogo'
 
 // `index` is the series' place in the legend, not a hue. Nothing here picks a
 // colour from it any more: see theme.ts for why the rainbow went.
-export type Line = { name: string; index: number; own?: boolean; values: (number | null)[] }
+// `engine` is the engine KEY when a series is an engine, so the legend and the
+// tooltip can show the vendor's own mark instead of naming it in plain text
+// with a line swatch. A brand series (the competitors board) has none.
+export type Line = { name: string; index: number; own?: boolean; values: (number | null)[]; engine?: string }
 
-const W = 640
+// The viewBox width tracks the element's real width, so the plot fills its
+// panel instead of being letterboxed inside it. The SVG is `width: 100%` over
+// a fixed viewBox, and the default `preserveAspectRatio` is `xMidYMid meet` —
+// so at 640×240 in a 1088px panel the whole chart drew at 640px, centred, with
+// 220px of dead paper either side. It was doing that on every screen that
+// holds a chart, and it is why a full-width trend never looked full width.
 const H = 240
 const PAD = { l: 30, r: 12, t: 12, b: 28 }
 
@@ -40,6 +49,23 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
   const svgRef = useRef<SVGSVGElement>(null)
   const [hover, setHover] = useState<number | null>(null)
   const [drawn, setDrawn] = useState(false)
+  // 640 is the server-render and first-paint width; the observer corrects it
+  // on the first frame. Changing the viewBox cannot change the element's CSS
+  // width, so there is no feedback loop to guard against.
+  const [W, setW] = useState(640)
+
+  useEffect(() => {
+    const el = svgRef.current
+    if (!el) return
+    const read = () => {
+      const w = Math.round(el.getBoundingClientRect().width)
+      if (w > 0) setW(Math.max(320, w))
+    }
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setDrawn(true))
@@ -54,11 +80,24 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
   // grey smear. Draw at most eight, evenly spaced, first and last always.
   const shown = useMemo(() => {
     const keep = new Set<number>()
-    const step = Math.max(1, Math.ceil((labels.length - 1) / 7))
+    // How many labels FIT, not a fixed eight. The viewBox is real pixels now,
+    // so 11px text no longer shrinks with the plot the way it did while the
+    // chart was letterboxed — eight dates in a 290px phone chart printed on
+    // top of each other.
+    const span = W - PAD.l - PAD.r
+    const fit = Math.max(2, Math.floor(span / 58))
+    const last = labels.length - 1
+    const step = Math.max(1, Math.ceil(last / (fit - 1)))
     for (let i = 0; i < labels.length; i += step) keep.add(i)
-    keep.add(labels.length - 1)
+    // The last date is always drawn, so drop whatever the even spacing left
+    // sitting right beside it — with 11 runs the step lands on 9 and then 10
+    // goes in next to it, which is the one pair that still collided.
+    const gap = span / Math.max(1, last)
+    const prev = Math.max(...keep)
+    if (prev !== last && (last - prev) * gap < 58) keep.delete(prev)
+    keep.add(last)
     return keep
-  }, [labels.length])
+  }, [labels.length, W])
 
   const own = lines.find((l) => l.own)
   const c = series(t.dark)
@@ -106,8 +145,23 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
             <text x={PAD.l - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill={t.faint}>{Math.round(v)}</text>
           </g>
         ))}
+        {/* The first and last labels anchor to their own end of the plot.
+            Centred on x(0) and x(n-1) they hang half their width outside the
+            viewBox, which nothing showed while the chart was letterboxed and
+            everything clipped the moment it filled its panel. */}
         {labels.map((l, i) => (
-          shown.has(i) && <text key={l + i} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill={t.faint}>{l}</text>
+          shown.has(i) && (
+            <text
+              key={l + i}
+              x={x(i)}
+              y={H - 8}
+              textAnchor={i === 0 ? 'start' : i === labels.length - 1 ? 'end' : 'middle'}
+              fontSize="11"
+              fill={t.faint}
+            >
+              {l}
+            </text>
+          )
         ))}
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={H - PAD.b} stroke={t.borderStrong} strokeWidth="1" />}
         <defs>
@@ -150,7 +204,9 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
           <Typography sx={{ fontSize: 12, color: t.tipFaint, mb: 0.75 }}>{labels[hover]}</Typography>
           {rows.map((l) => (
             <Stack key={l.name} direction="row" sx={{ alignItems: 'center', gap: 1, height: 22 }}>
-              <Box sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: l.own ? c.hero : t.tipFaint, flex: 'none' }} />
+              {l.engine
+                ? <EngineLogo engine={l.engine} size={13} onDark />
+                : <Box sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: l.own ? c.hero : t.tipFaint, flex: 'none' }} />}
               <Typography sx={{ flex: 1, fontSize: 13, color: 'inherit' }} noWrap>{l.name}</Typography>
               <Typography sx={{ fontSize: 13, fontWeight: 500, color: 'inherit', ...tabular }}>{l.values[hover]}{suffix}</Typography>
             </Stack>
@@ -186,7 +242,11 @@ export function Legend({ lines, focus, onFocus }: {
               onClick={onFocus && !l.own ? () => onFocus(on ? null : l.name) : undefined}
               sx={{
                 display: 'inline-flex', alignItems: 'center', gap: 0.75, height: 26, px: 1, borderRadius: '4px',
-                border: 1, borderColor: on ? 'divider' : 'transparent',
+                // Picked is the fill, not a rule that appears out of nothing:
+                // this used to grow a 1px divider the unpicked legend rows did
+                // not have. The transparent border stays as geometry so
+                // picking a series does not reflow the legend.
+                border: 1, borderColor: 'transparent',
                 bgcolor: on ? t.sunken : 'transparent',
                 color: on || l.own ? 'text.primary' : 'text.secondary',
                 font: 'inherit', fontSize: 12, cursor: onFocus && !l.own ? 'pointer' : 'default',
@@ -194,7 +254,11 @@ export function Legend({ lines, focus, onFocus }: {
                 '&:hover': onFocus && !l.own ? { color: 'text.primary', bgcolor: t.sunken } : undefined,
               }}
             >
-              <Box component="span" sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: swatch, flex: 'none' }} />
+              {/* The mark is the identity; the swatch only stands in when
+                  there is no mark (Overall, and the brand series). */}
+              {l.engine
+                ? <EngineLogo engine={l.engine} size={13} />
+                : <Box component="span" sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: swatch, flex: 'none' }} />}
               {l.name}
             </Box>
           </Box>

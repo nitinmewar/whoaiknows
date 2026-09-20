@@ -71,7 +71,7 @@ export type Tone = 'neutral' | 'you' | 'good' | 'warn' | 'bad'
 // `link` is kept as a name so callers need not change, and points at ink.
 //
 // `good`/`warn`/`bad` are the three steps of the score band (api.band:
-// Recommended · Sometimes mentioned · Mostly invisible), generated the way the
+// Recommended · Sometimes named · Mostly invisible), generated the way the
 // system generates every hue: the same locked lightness step the brand's own
 // `you-10` and `error-10` sit on (L 46 light, L 71 dark), at the band's hue.
 // The recipe reproduces #93342C and #DE867B exactly, which is how we know it
@@ -131,6 +131,35 @@ export const boxSx = {
   width: 'min(84rem, 100% - 2 * clamp(1rem, 3.4vw, 3rem))',
   marginInline: 'auto',
 } as const
+
+// The token bridge, and the reason a colour is never typed twice.
+//
+// shadcn/Radix components are styled with Tailwind utilities, which read CSS
+// custom properties; the MUI side reads this same `tokens()` object. So the
+// theme WRITES the properties rather than a stylesheet declaring them: every
+// `--wk-*` below is the identical value MUI hands its own palette, and
+// `src/tw.css` maps Tailwind's `--color-*` onto these names and nothing else.
+// Flip `makeTheme(dark)` and both systems change together — one dark-mode
+// switch, not two.
+function cssVars(c: Tokens): Record<string, string> {
+  const vars: Record<string, string> = {
+    '--wk-page': c.page, '--wk-card': c.card, '--wk-sunken': c.sunken,
+    '--wk-border': c.border, '--wk-border-strong': c.borderStrong,
+    '--wk-text': c.text, '--wk-muted': c.muted, '--wk-faint': c.faint,
+    '--wk-action': c.action, '--wk-action-text': c.actionText,
+    '--wk-you': c.you, '--wk-you-wash': c.youWash,
+    '--wk-good': c.good, '--wk-warn': c.warn, '--wk-bad': c.bad,
+    '--wk-tip': c.tip, '--wk-tip-text': c.tipText,
+    '--wk-sans': sans, '--wk-mono': mono,
+  }
+  // The five Tone fills, by the same names the MUI `Tag` reads, so a shadcn
+  // badge and a MUI Tag cannot drift apart.
+  for (const [tone, [bg, fg]] of Object.entries(c.tag)) {
+    vars[`--wk-tag-${tone}`] = bg
+    vars[`--wk-tag-${tone}-ink`] = fg
+  }
+  return vars
+}
 
 export function makeTheme(isDark: boolean) {
   const c = tokens(isDark)
@@ -280,6 +309,8 @@ export function makeTheme(isDark: boolean) {
           // ss01 is General Sans' stylistic set 1, on everywhere the landing
           // has it. `color-scheme` makes the browser's own chrome — scrollbars,
           // the date picker, autofill — follow the mode instead of fighting it.
+          // Written by the theme, read by Tailwind (src/tw.css). One source.
+          ':root': cssVars(c),
           body: { WebkitFontSmoothing: 'antialiased', fontFeatureSettings: '"ss01"', colorScheme: isDark ? 'dark' : 'light' },
           // Focus is ink, offset onto the ground so it stays visible on a
           // control that is itself ink.

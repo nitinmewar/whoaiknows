@@ -1,0 +1,140 @@
+/* Tailwind, for the signed-in dashboard only.
+   -------------------------------------------------------------------------
+   PREFLIGHT IS NOT IMPORTED, on purpose. Tailwind's preflight resets
+   `html, body, h1, p, a, ul, button, img…` globally, and `pages/landing.css`
+   is a shipped design system that styles exactly those elements under
+   `.wk-landing`. Two resets would also fight MUI's CssBaseline, which already
+   does the job. v4 has no `corePlugins: { preflight: false }`; the supported
+   way to drop it is to import the parts by hand instead of `tailwindcss`,
+   which is what this is.
+
+   Everything Tailwind emits lands in a cascade layer. Unlayered author CSS —
+   landing.css, and every emotion style MUI injects — outranks a layered rule
+   whatever its specificity, so a utility cannot reach the landing even if a
+   class name were to collide. `@source` below keeps that from arising at all:
+   Landing.tsx, PublicChrome.tsx and landing.css are never scanned, so no
+   landing class name can be emitted as a utility. scripts/landing-guard.mjs
+   asserts the intersection is empty on every build. */
+@layer theme, wk-base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* Scanned for class names. The landing's files are deliberately absent. */
+@source "./components/ui/**/*.tsx";
+@source "./components/app/**/*.tsx";
+@source "./pages/Overview.tsx";
+@source "./pages/Lists.tsx";
+@source "./pages/Competitors.tsx";
+@source "./pages/RatingPages.tsx";
+@source "./pages/Runs.tsx";
+@source "./pages/Billing.tsx";
+@source "./pages/Account.tsx";
+@source "./pages/Perception.tsx";
+@source "./pages/Auth.tsx";
+@source "./components/EngineLogo.tsx";
+@source "./components/ui.tsx";
+@source "./components/Chart.tsx";
+@source "./AppLayout.tsx";
+
+/* The token bridge. Not one hex code lives here: every value is a `--wk-*`
+   custom property written by the MUI theme (src/theme.ts → `cssVars`), which
+   is the single source. Both systems therefore read the same numbers, and the
+   one dark-mode switch is still `makeTheme(dark)` — flipping it rewrites the
+   `--wk-*` block and every Tailwind utility follows in the same frame. */
+@theme inline {
+  --color-background: var(--wk-page);
+  --color-foreground: var(--wk-text);
+  --color-card: var(--wk-card);
+  --color-card-foreground: var(--wk-text);
+  --color-popover: var(--wk-card);
+  --color-popover-foreground: var(--wk-text);
+  --color-primary: var(--wk-action);
+  --color-primary-foreground: var(--wk-action-text);
+  --color-secondary: var(--wk-sunken);
+  --color-secondary-foreground: var(--wk-text);
+  --color-muted: var(--wk-sunken);
+  --color-muted-foreground: var(--wk-muted);
+  --color-accent: var(--wk-sunken);
+  --color-accent-foreground: var(--wk-text);
+  --color-destructive: var(--wk-bad);
+  --color-destructive-foreground: var(--wk-action-text);
+  --color-border: var(--wk-border);
+  --color-input: var(--wk-border);
+  --color-ring: var(--wk-text);
+
+  /* The product's own meanings, the same five Tones the MUI side has. */
+  --color-ink: var(--wk-text);
+  --color-faint: var(--wk-faint);
+  --color-sunken: var(--wk-sunken);
+  --color-rule: var(--wk-border);
+  --color-rule-strong: var(--wk-border-strong);
+  --color-you: var(--wk-you);
+  --color-you-wash: var(--wk-you-wash);
+  --color-good: var(--wk-good);
+  --color-warn: var(--wk-warn);
+  --color-bad: var(--wk-bad);
+
+  --font-sans: var(--wk-sans);
+  --font-mono: var(--wk-mono);
+
+  /* 6px is the radius of everything a hand touches, 2px belongs to marks,
+     0 to rules and rows (DESIGN.md → Shapes). shadcn derives sm/md/lg/xl off
+     --radius, and all four collapse onto 6 here on purpose: the system has
+     one touch radius, not a scale. */
+  --radius: 6px;
+  --radius-sm: 2px;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-xl: 6px;
+
+  --ease-wk: cubic-bezier(.23, 1, .32, 1);
+}
+
+/* A scoped mini-preflight, and only the parts a component actually needs.
+   Full preflight is what would wreck the landing, so this is four rules, and
+   every one of them is held off the landing by `:not(.wk-landing, .wk-landing *)`.
+   On `/` the whole page is inside that element, so nothing here can reach it;
+   on the other public routes only the header and footer are. MUI's CssBaseline
+   already owns box-sizing, body margin and font smoothing; what it does NOT
+   reset is heading/paragraph/list margin, which shadcn's Card and Dialog
+   markup assume is gone. The selector is on `body` rather than an app wrapper
+   so that Radix and MUI portals — which render outside the React tree, on
+   body — are covered by the same rules. `wk-base` sits under `components` and
+   `utilities` in the layer order above, so any utility still wins, and the
+   whole layer loses to every unlayered MUI style. */
+@layer wk-base {
+  .wk-app :is(h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd, ol, ul):not(.wk-landing, .wk-landing *) {
+    margin: 0;
+  }
+  .wk-app :is(ol, ul):not(.wk-landing, .wk-landing *) {
+    list-style: none;
+    padding: 0;
+  }
+  .wk-app :is(button, input, select, textarea):not(.wk-landing, .wk-landing *) {
+    font: inherit;
+    color: inherit;
+  }
+  /* Earned by a screenshot, not assumed: without these two the browser's own
+     button chrome came through on every shadcn trigger (a bordered grey box
+     around "The wrong claim"), and an <a> inside a Button rendered underlined.
+     Both are things full preflight would do globally and neither can reach
+     the landing here. MUI's own button and link styles are unlayered, so they
+     still outrank this and are unaffected. */
+  .wk-app :is(button, [type='button'], [type='submit'], [type='reset']):not(.wk-landing, .wk-landing *) {
+    background-color: transparent;
+    background-image: none;
+    border: 0;
+    text-align: inherit;
+  }
+  .wk-app a:not(.wk-landing *, .MuiLink-root, .MuiButtonBase-root) {
+    color: inherit;
+    text-decoration: inherit;
+  }
+  .wk-app hr:not(.wk-landing *) { border: 0; border-top: 1px solid var(--wk-border); margin: 0; }
+  /* The rail is 264px and fixed, so the content column is inset by exactly
+     that much once the rail is on screen. Published as a property because a
+     Tailwind class built at runtime is never emitted. */
+  @media (min-width: 768px) {
+    .wk-app { --wk-rail-pad: 264px; }
+  }
+}

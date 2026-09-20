@@ -7,6 +7,17 @@ import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRound
 import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded'
 import NorthEastRoundedIcon from '@mui/icons-material/NorthEastRounded'
 import { mono, useTokens, type Tone } from '../theme'
+
+// The five Tone fills, reading the same `--wk-tag-*` properties theme.ts
+// writes from the object the shadcn Badge reads. Spelled out because Tailwind
+// scans source text and never emits a class built at runtime.
+const tagClass: Record<Tone, string> = {
+  neutral: 'bg-[var(--wk-tag-neutral)] text-[var(--wk-tag-neutral-ink)]',
+  you: 'bg-[var(--wk-tag-you)] text-[var(--wk-tag-you-ink)]',
+  good: 'bg-[var(--wk-tag-good)] text-[var(--wk-tag-good-ink)]',
+  warn: 'bg-[var(--wk-tag-warn)] text-[var(--wk-tag-warn-ink)]',
+  bad: 'bg-[var(--wk-tag-bad)] text-[var(--wk-tag-bad-ink)]',
+}
 import { pagePath, safeURL } from '../api'
 
 // General Sans has no `tnum` feature, so `tabular-nums` alone does nothing on
@@ -59,9 +70,18 @@ export function Card({ children, sx, ...rest }: React.ComponentProps<typeof Pape
   return <Paper {...rest} sx={{ p: 2, minWidth: 0, ...sx }}>{children}</Paper>
 }
 
-export function CardHead({ title, sub, action, tabs }: { title?: ReactNode; sub?: string; action?: ReactNode; tabs?: ReactNode }) {
+// A widget head is a band with a rule under it, not a title floating above the
+// content. openpanel's WidgetHead is `border-b border-border p-4` over a
+// `p-4` body, so the head occupies its own padded block and the rule runs the
+// full width of the card. `pad` is the padding of whatever the head sits in —
+// the head bleeds back out through it, so the rule reaches both edges.
+export function CardHead({ title, sub, action, tabs, pad = 2 }: { title?: ReactNode; sub?: string; action?: ReactNode; tabs?: ReactNode; pad?: number }) {
   return (
-    <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, mb: 1.5, flexWrap: 'wrap' }}>
+    <Stack direction="row" sx={{
+      alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap',
+      mx: -pad, mt: -pad, px: pad, pt: pad, pb: 1.75, mb: pad,
+      borderBottom: 1, borderColor: 'divider',
+    }}>
       {tabs ?? (
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="h4" component="h2" sx={{ minWidth: 0 }}>{title}</Typography>
@@ -95,19 +115,15 @@ export function Eyebrow({ children }: { children: ReactNode }) {
 // something; everything else is `neutral`. A label is not a measurement, so
 // a source type and a fix category no longer get a hue each.
 export function Tag({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
-  const t = useTokens()
-  // A tone that is not one of the five would destructure `undefined` and take
-  // the page down, and a `?? 'grey'` fallback is invisible to the typechecker
+  // A tone that is not one of the five would read `undefined` and take the
+  // page down, and a `?? 'grey'` fallback is invisible to the typechecker
   // (TS discards the right operand when the left is non-nullable), so three of
   // them survived the palette change. The component refuses to crash instead.
-  const [bg, fg] = t.tag[tone] ?? t.tag.neutral
+  const t: Tone = tone in tagClass ? tone : 'neutral'
   return (
-    <Box component="span" sx={{
-      display: 'inline-flex', alignItems: 'center', height: 22, px: 1, borderRadius: '2px',
-      bgcolor: bg, color: fg, fontSize: 12, fontWeight: 500, lineHeight: 1, whiteSpace: 'nowrap',
-    }}>
+    <span className={`inline-flex h-[22px] items-center whitespace-nowrap rounded-sm px-2 text-xs font-medium leading-none ${tagClass[t]}`}>
       {children}
-    </Box>
+    </span>
   )
 }
 
@@ -191,6 +207,125 @@ export function StatRow({ children }: { children: ReactNode }) {
   )
 }
 
+// A page is a band at the top of the content column carrying the page's name
+// and the one control that scopes it, and it stays put while the page scrolls
+// under it — openpanel's `sticky-header` with the title and the range picker.
+// Ours used to be three chips of identical weight, one of which repeated the
+// domain that is now in the rail.
+//
+// The lead is NOT in the sticky part: a two-line sentence pinned to the top of
+// the viewport eats the page. The band is one row; the lead scrolls away with
+// the content it introduces. Both are returned as siblings so the band's
+// sticky containing block is the page's own stack, not a wrapper the height of
+// the header.
+// The page's own header band: the page's name and the one control that scopes
+// it, staying put while the page scrolls under it. On a phone it sticks under
+// the 52px top bar (plus its rule); on a desktop the rail is beside it and the
+// band sits at the top of the viewport. No caller has ever passed `top`.
+export function PageHead({ title, lead, action }: {
+  title: ReactNode; lead?: ReactNode; action?: ReactNode
+}) {
+  return (
+    <>
+      <header
+        data-pagehead="1"
+        className="sticky top-[53px] z-[3] flex min-h-14 min-w-0 flex-wrap items-center justify-between gap-3 border-b border-rule bg-background py-2 md:top-0"
+      >
+        <h1 className="min-w-0 text-xl font-medium leading-snug tracking-[-0.005em]">{title}</h1>
+        {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
+      </header>
+      {lead && <p className="-mt-2 max-w-[64ch] text-sm text-muted-foreground">{lead}</p>}
+    </>
+  )
+}
+
+// Bar-in-row: the row's background IS the proportion. No bar column, no
+// borders, no zebra — the strongest shared pattern in the cross-product pass
+// (Dub tints per card, visitors.now in grey), and denser than a label, a track
+// and a number in three separate columns, which is what these lists were.
+//
+// The fill is a hard-stopped gradient rather than a child element, so it sits
+// BEHIND the label instead of beside it. Your own row takes the you-wash, so
+// the row that matters still reads first without a second hue anywhere.
+// A ranked list is an ordered list, so that is the element it is made of.
+export function BarRows({ rows, label }: {
+  rows: { key: string; pct: number; own?: boolean; label: ReactNode; value: ReactNode }[]
+  label: string
+}) {
+  const t = useTokens()
+  return (
+    <Box component="ol" aria-label={label} sx={{ listStyle: 'none', m: 0, p: 0, minWidth: 0 }}>
+      {rows.map((r) => {
+        const pct = Math.max(0, Math.min(100, Math.round(r.pct)))
+        const fill = r.own ? t.youWash : t.sunken
+        return (
+          <Box
+            key={r.key}
+            component="li"
+            data-barrow="1"
+            sx={{
+              display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0,
+              minHeight: 36, px: 1, borderRadius: '2px', fontSize: 14,
+              background: `linear-gradient(to right, ${fill} ${pct}%, transparent ${pct}%)`,
+            }}
+          >
+            <Box sx={{ flex: 1, minWidth: 0 }}>{r.label}</Box>
+            <Box sx={{ flex: 'none', fontWeight: 500, ...tabular }}>{r.value}</Box>
+          </Box>
+        )
+      })}
+    </Box>
+  )
+}
+
+// A stat row inside a card is ONE group bled to the card's edges with
+// hairlines between the cells — never a card per stat. The hairline is a
+// 0.5px spread shadow rather than a border per cell, which is what keeps a
+// shared edge one pixel instead of two (openpanel's billing usage grid:
+// `-m-4 mb-4 grid [&>div]:shadow-[0_0_0_0.5px]`). The card it sits in needs
+// `overflow: hidden`, or the bleed squares off its bottom corners.
+export function InsetStats({ children, pad = 2, cols = 3, bleed = true }: {
+  children: ReactNode; pad?: number; cols?: number
+  // A card that already has `p: 0` puts this at its edge with no margin to
+  // undo — and a negative margin there makes the grid wider than its parent,
+  // which reports as inner overflow on every measurement pass even though the
+  // card clips it. `pad` stays the cell padding either way.
+  bleed?: boolean
+}) {
+  const t = useTokens()
+  return (
+    <Box sx={{
+      display: 'grid',
+      gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: `repeat(${cols}, minmax(0, 1fr))` },
+      ...(bleed ? { mx: -pad, mb: -pad, mt: pad } : null),
+      '& > *': { px: pad, py: 1.75, minWidth: 0, boxShadow: `0 0 0 0.5px ${t.border}` },
+    }}>
+      {children}
+    </Box>
+  )
+}
+
+// The one favicon in the product, and only for the site the account tracks —
+// its own. `BrandMark` below stays a monogram for every OTHER brand, because a
+// competitors table would mean announcing the customer's whole tracked set to
+// an icon service on page load. Here there is exactly one domain, and the
+// customer typed it in themselves. The lettermark is what renders if the
+// request is blocked or the host has no icon, so the header is never an empty
+// square. Needs `icons.duckduckgo.com` in the CSP's img-src (internal/api).
+export function SiteMark({ domain, size = 22 }: { domain: string; size?: number }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <BrandMark name={domain} own size={size} />
+  return (
+    <img
+      src={`https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`}
+      alt=""
+      onError={() => setFailed(true)}
+      className="flex-none rounded-sm object-contain"
+      style={{ width: size, height: size }}
+    />
+  )
+}
+
 // BrandMark is a monogram, not a favicon. Real logos would mean sending every
 // competitor domain a customer tracks to a third-party icon service on page
 // load; a monogram leaks nothing and needs no CSP exception.
@@ -200,16 +335,14 @@ export function StatRow({ children }: { children: ReactNode }) {
 // off a categorical ramp, which put eight unrelated colours in a table whose
 // own design system has one accent.
 export function BrandMark({ name, size = 20, own }: { name: string; size?: number; own?: boolean }) {
-  const t = useTokens()
   return (
-    <Box aria-hidden sx={{
-      width: size, height: size, flex: 'none', borderRadius: '2px',
-      display: 'grid', placeItems: 'center',
-      bgcolor: own ? t.you : t.sunken, color: own ? t.page : t.text,
-      fontSize: Math.round(size * 0.5), fontWeight: 500, letterSpacing: 0, lineHeight: 1,
-    }}>
+    <span
+      aria-hidden
+      className={`grid flex-none place-items-center rounded-sm font-medium leading-none ${own ? 'bg-you text-background' : 'bg-sunken text-ink'}`}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.5) }}
+    >
       {initials(name)}
-    </Box>
+    </span>
   )
 }
 
@@ -229,41 +362,24 @@ export function BrandRow({ name, own, bold, size, suffix, wrap }: {
   name: string; own?: boolean; bold?: boolean; size?: number; suffix?: ReactNode; wrap?: boolean
 }) {
   return (
-    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+    <span className="flex min-w-0 items-center gap-2">
       <BrandMark name={name} own={own} size={size} />
-      <Typography
-        noWrap={!wrap}
-        sx={{ fontWeight: bold ? 500 : 'inherit', fontSize: 'inherit', minWidth: 0, ...(wrap && { whiteSpace: 'normal' }) }}
-      >
+      <span className={`min-w-0 text-[length:inherit] ${bold ? 'font-medium' : ''} ${wrap ? 'whitespace-normal' : 'truncate'}`}>
         {name}
-      </Typography>
+      </span>
       {suffix}
-    </Stack>
+    </span>
   )
 }
 
 export function FilterChip({ icon, children, selected, onClick }: {
   icon?: ReactNode; children: ReactNode; selected?: boolean; onClick?: () => void
 }) {
-  const t = useTokens()
-  return (
-    <Box
-      component={onClick ? 'button' : 'div'}
-      type={onClick ? 'button' : undefined}
-      onClick={onClick}
-      sx={{
-        display: 'inline-flex', alignItems: 'center', gap: 0.75, height: 32, px: 1.25, borderRadius: '6px',
-        border: 1, borderColor: selected ? t.borderStrong : 'divider',
-        bgcolor: selected ? t.sunken : 'background.paper',
-        color: 'text.primary', font: 'inherit', fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap',
-        cursor: onClick ? 'pointer' : 'default',
-        '&:hover': onClick ? { borderColor: t.borderStrong } : undefined,
-      }}
-    >
-      {icon}
-      {children}
-    </Box>
-  )
+  const cls = `inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[13px] font-medium text-ink ${
+    selected ? 'border-rule-strong bg-sunken' : 'border-rule bg-card'
+  } ${onClick ? 'cursor-pointer hover:border-rule-strong' : ''}`
+  if (!onClick) return <div className={cls}>{icon}{children}</div>
+  return <button type="button" onClick={onClick} className={cls}>{icon}{children}</button>
 }
 
 // A segmented control, not MUI Tabs: the selected option is the field colour
@@ -274,62 +390,53 @@ export function MetricTabs<T extends string>({ value, onChange, options, size = 
   options: { value: T; label?: string; icon?: ReactNode; title?: string }[]
   size?: 'sm' | 'md'
 }) {
-  const t = useTokens()
   return (
-    <Box sx={{ display: 'inline-flex', bgcolor: t.sunken, borderRadius: '6px', p: '3px', gap: '2px', maxWidth: '100%', overflowX: 'auto' }}>
+    <div className="inline-flex max-w-full gap-[2px] overflow-x-auto rounded-md bg-sunken p-[3px]">
       {options.map((o) => {
         const on = o.value === value
         return (
-          <Box
+          <button
             key={o.value}
-            component="button"
             type="button"
             title={o.title}
             aria-label={o.title ?? o.label}
             aria-pressed={on}
             onClick={() => onChange(o.value)}
-            sx={{
-              display: 'inline-flex', alignItems: 'center', gap: 0.75,
-              height: size === 'sm' ? 24 : 28, px: o.label ? 1.5 : 1, borderRadius: '4px',
-              border: 1, borderColor: on ? 'divider' : 'transparent',
-              bgcolor: on ? 'background.paper' : 'transparent',
-              color: on ? 'text.primary' : 'text.secondary',
-              font: 'inherit', fontSize: 13, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap',
-              transition: 'background 200ms, color 200ms, border-color 200ms',
-              '&:hover': { color: 'text.primary' },
-            }}
+            // Selection is the fill, the way the rail marks its current link.
+            // It used to also grow a 1px rule the unselected segments did not
+            // have, so a border appeared out of nothing on click — which is
+            // exactly what the author asked about. The transparent border
+            // stays as geometry so selecting does not reflow the row by 2px;
+            // it must never be given a colour.
+            className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-transparent text-[13px] font-medium transition-colors duration-200 ${
+              size === 'sm' ? 'h-6' : 'h-7'
+            } ${o.label ? 'px-3' : 'px-2'} ${
+              on ? 'bg-card text-ink' : 'text-muted-foreground hover:text-ink'
+            }`}
           >
             {o.icon}
             {o.label}
-          </Box>
+          </button>
         )
       })}
-    </Box>
+    </div>
   )
 }
 
 export function IconButtonSquare({ children, onClick, label, href }: {
   children: ReactNode; onClick?: () => void; label: string; href?: string
 }) {
-  const t = useTokens()
-  return (
-    <Box
-      component={href ? 'a' : 'button'}
-      href={href}
-      type={href ? undefined : 'button'}
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      sx={{
-        width: 28, height: 28, flex: 'none', display: 'inline-grid', placeItems: 'center', borderRadius: '6px',
-        border: 1, borderColor: 'divider', bgcolor: 'background.paper', color: 'text.secondary', cursor: 'pointer',
-        '&:hover': { color: 'text.primary', borderColor: t.borderStrong },
-        '& svg': { fontSize: 15 },
-      }}
-    >
-      {children}
-    </Box>
-  )
+  // `!` is load-bearing, not decoration. MUI's `.MuiSvgIcon-root` sets
+  // `font-size: 1.5rem; width: 1em` and is UNLAYERED, and an unlayered rule
+  // outranks a layered one whatever its specificity — the very property that
+  // keeps Tailwind off the landing. So a plain `[&_svg]:size-*` utility loses,
+  // and on the real account an MUI icon rendered 24px inside this 28px button
+  // and spilled out of it. The old `sx` version won because emotion is also
+  // unlayered. An important declaration beats a normal one across layers,
+  // which is the only lever a utility has here.
+  const cls = 'inline-grid size-7 flex-none cursor-pointer place-items-center rounded-md border border-rule bg-card text-muted-foreground hover:border-rule-strong hover:text-ink [&_svg]:size-[15px]!'
+  if (href) return <a href={href} aria-label={label} title={label} className={cls}>{children}</a>
+  return <button type="button" onClick={onClick} aria-label={label} title={label} className={cls}>{children}</button>
 }
 
 export function OpenIcon() {
@@ -426,7 +533,7 @@ export function Figure({ label, value, unit, note, size = 56, tone }: {
         }}>
           {value}
         </Box>
-        {unit && <Box component="span" sx={{ fontSize: Math.round(size * 0.3), color: 'text.secondary', ...tabular }}>{unit}</Box>}
+        {unit && <Box component="span" sx={{ fontSize: Math.max(12, Math.round(size * 0.3)), color: 'text.secondary', ...tabular }}>{unit}</Box>}
       </Stack>
       {note && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{note}</Typography>}
     </Box>

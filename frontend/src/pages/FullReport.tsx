@@ -15,6 +15,7 @@ import { EngineStrip, Gain, QueryGrid, ScoreRing, bandTone } from '../components
 import { EngineName } from '../components/EngineLogo'
 import { Card, CopyButton, Stat, StatRow, Tag, tabular } from '../components/ui'
 import { mono, useTokens } from '../theme'
+import { PRICE } from '../plan'
 
 const sections = [
   ['verdict', 'Verdict'], ['lose', 'Where you lose'], ['fixes', 'Fixes'], ['artifacts', 'Ready to paste'],
@@ -364,11 +365,38 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
   )
 }
 
+// A 402 used to end in `nav('/app/billing', { replace: true })` and a 403 in
+// the same silent bounce: the button vanished, the billing page appeared, and
+// nothing anywhere said why. It read as a broken link. The report says what
+// happened and what it costs, in place, so the URL still works and the back
+// button still means what it says.
+//
+// The price sits inside the button because this is the moment the money is
+// being asked for — openpanel puts it there too, on the prompt rather than on
+// every teaser link that points at it.
+function LockedReport({ back }: { back: { label: string; to: string } }) {
+  return (
+    <Card sx={{ p: 3, maxWidth: 560 }}>
+      <Typography variant="h3" component="h1">The full report needs a live plan</Typography>
+      <Typography color="text.secondary" sx={{ mt: 1.5 }}>
+        Every answer each engine gave in full, the pages they cited, and the judge's read of each
+        one. Your score, your history and your fix list stay where they are — this is the layer
+        underneath them.
+      </Typography>
+      <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>
+        <Button component={RouterLink} to="/app/billing" variant="contained">Start the plan for {PRICE}</Button>
+        <Button component={RouterLink} to={back.to} variant="outlined">{back.label}</Button>
+      </Stack>
+    </Card>
+  )
+}
+
 export default function FullReportPage() {
   const { slug = '' } = useParams()
   const nav = useNavigate()
   const [row, setRow] = useState<RatingRow | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [locked, setLocked] = useState(false)
 
   useEffect(() => {
     const here = `/r/${slug}/full`
@@ -376,10 +404,10 @@ export default function FullReportPage() {
       .then(setRow)
       .catch((x) => {
         if (!(x instanceof ApiError)) return setErr('Could not load the report.')
-        // Not signed in: sign in and come back. Signed in, not paying: the
-        // plan page is the answer, not an error.
+        // Not signed in: sign in and come back. Signed in, not paying: say so
+        // here rather than dropping them on the billing page with no reason.
         if (x.status === 401) return nav(`/login?next=${encodeURIComponent(here)}`, { replace: true })
-        if (x.status === 402) return nav('/app/billing', { replace: true })
+        if (x.status === 402) return setLocked(true)
         if (x.status === 404) return setErr('There is no rating at this address.')
         return setErr(x.message)
       })
@@ -389,6 +417,7 @@ export default function FullReportPage() {
     if (row) document.title = `Full report: ${row.domain}`
   }, [row])
 
+  if (locked) return <LockedReport back={{ label: 'Back to the rating', to: `/r/${slug}` }} />
   if (err) {
     return (
       <Stack spacing={2}>
@@ -416,13 +445,16 @@ export function RunReportPage() {
   const nav = useNavigate()
   const [row, setRow] = useState<RatingRow | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [locked, setLocked] = useState(false)
 
   useEffect(() => {
     getRunReport(Number(id))
       .then(setRow)
       .catch((x) => {
         if (!(x instanceof ApiError)) return setErr('Could not load the report.')
-        if (x.status === 403) return nav('/app/billing', { replace: true })
+        // `s.active` answers 403 here where `s.full` answers 402 on the public
+        // slug. Same wall, two numbers; the customer gets one explanation.
+        if (x.status === 403) return setLocked(true)
         if (x.status === 404) return setErr('There is no report for this run.')
         return setErr(x.message)
       })
@@ -432,6 +464,7 @@ export function RunReportPage() {
     if (row) document.title = `Full report: ${row.domain}`
   }, [row])
 
+  if (locked) return <LockedReport back={{ label: 'Back to runs', to: '/app/runs' }} />
   if (err) {
     return (
       <Stack spacing={2}>

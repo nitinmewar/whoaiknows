@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { ThemeProvider, CssBaseline, Box } from '@mui/material'
 import { ThemeModeCtx, boxSx, makeTheme, readStoredMode, storeMode } from './theme'
@@ -20,6 +20,14 @@ import { DraftPage, DraftsPage } from './pages/Drafts'
 import BillingPage from './pages/Billing'
 import AdminPage from './pages/Admin'
 import PerceptionPage from './pages/Perception'
+import { ProfilePage, SettingsPage } from './pages/Account'
+// Dev only, and LAZY on purpose. A static import did not shake out: the module
+// installs a fetch stub at load, so the bundler kept it and the fixture's own
+// data ("Bike Gallery") shipped to customers in the production bundle. Behind a
+// dynamic import in a branch that folds to `false`, the call never exists in a
+// production build and neither does the chunk — asserted in the bundle by
+// scripts/no-fixture.mjs, not assumed.
+const FixturePage = import.meta.env.DEV ? lazy(() => import('./pages/Fixture')) : null
 
 // The public shell knows whether you are signed in, so a customer who lands
 // on the marketing page sees their dashboard, not a login button.
@@ -102,6 +110,9 @@ export default function App() {
           </Route>
           <Route path="/app" element={<AppLayout />}>
             <Route index element={<Overview />} />
+            {FixturePage && (
+              <Route path="__fixture" element={<Suspense fallback={null}><FixturePage /></Suspense>} />
+            )}
             <Route path="queries" element={<QueriesPage />} />
             <Route path="competitors" element={<CompetitorsPage />} />
             <Route path="sources" element={<SourcesPage />} />
@@ -111,6 +122,8 @@ export default function App() {
             <Route path="drafts/:id" element={<DraftPage />} />
             <Route path="runs" element={<RunsPage />} />
             <Route path="runs/:id/report" element={<RunReportPage />} />
+            <Route path="profile" element={<ProfilePage />} />
+            <Route path="settings" element={<SettingsPage />} />
             <Route path="billing" element={<BillingPage />} />
             <Route path="admin" element={<AdminPage />} />
           </Route>

@@ -491,7 +491,7 @@ export function signalRows(r: Rating) {
 
 export function band(score: number): { label: string; color: 'success' | 'warning' | 'error' } {
   if (score >= 70) return { label: 'Recommended', color: 'success' }
-  if (score >= 40) return { label: 'Sometimes mentioned', color: 'warning' }
+  if (score >= 40) return { label: 'Sometimes named', color: 'warning' }
   return { label: 'Mostly invisible', color: 'error' }
 }
 
