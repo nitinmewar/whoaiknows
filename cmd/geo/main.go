@@ -59,6 +59,10 @@ func deps() rating.Deps {
 	// the prompts and the artifacts are the product, so they get the better
 	// model. See spec/12.
 	c.WriterModel = env("GEO_WRITER_MODEL", "anthropic/claude-sonnet-5")
+	// The decider labels brands and sentiment instead of writing prose about
+	// them; empty means no decider and every caller keeps today's behaviour
+	// (spec/28).
+	c.DeciderModel = env("GEO_DECIDER_MODEL", "typesafe/jev-1.13")
 	if dir := os.Getenv("GEO_FIXTURES"); dir != "" {
 		// Record real calls to disk, or replay them with no key and no cost.
 		c.HTTP.Transport = &fixture.Transport{Dir: dir, Record: os.Getenv("GEO_RECORD") == "1", Next: http.DefaultTransport}

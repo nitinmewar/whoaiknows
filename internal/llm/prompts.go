@@ -290,10 +290,21 @@ func unbranded(qs, aliases []string) []string {
 var unverifiedRe = regexp.MustCompile(`(?i)\b(not|n't|never|no)\b[^.]{0,40}\b(mention|state|provide|cover|specif|confirm|verif|include|given|address|list|say)`)
 
 type Judgment struct {
-	Brands      []string `json:"brands"`
-	Sentiment   string   `json:"sentiment"` // positive|neutral|negative
-	Accuracy    string   `json:"accuracy"`  // ok|partial|wrong|"" (not mentioned)
-	WrongClaims []Claim  `json:"wrong_claims"`
+	Brands      []string  `json:"brands"`
+	Sentiment   string    `json:"sentiment"` // positive|neutral|negative
+	Accuracy    string    `json:"accuracy"`  // ok|partial|wrong|"" (not mentioned)
+	WrongClaims []Claim   `json:"wrong_claims"`
+	Decisions   Decisions `json:"decisions,omitempty"`
+}
+
+// Decisions is what the decider said about one judged answer: a probability
+// per label for each brand it saw, keyed by brand name, and the probability
+// the answer recommends the target business. Stored so a later spec can
+// measure them against what a human review finds; nothing in the UI renders
+// a probability until that measurement exists (spec/28).
+type Decisions struct {
+	Brands     map[string]map[string]float64 `json:"brands,omitempty"`
+	Recommends float64                       `json:"recommends"`
 }
 
 // judgeBatch caps how many answers go into one prompt. A 50-query run would
@@ -344,6 +355,7 @@ func (c *Client) Judge(ctx context.Context, p Profile, answers []string) ([]Judg
 	if batches > 0 && failed == batches {
 		return out, cost, fmt.Errorf("judge: all %d batches failed", batches)
 	}
+	cost += c.decideJudgments(ctx, p, answers, out)
 	return out, cost, nil
 }
 
@@ -392,4 +404,113 @@ func (c *Client) judgeOne(ctx context.Context, p Profile, answers []string) ([]J
 		js[i].WrongClaims = claims
 	}
 	return js, cost, nil
+}
+
+// deciderRelationChoices label a brand's relationship to the buyer's need,
+// not what kind of object it is. The object-type version of this ("tool":
+// "software mentioned in passing") collided with "competitor" for a software
+// business itself: a live check on goresume.io saw direct rivals (Zety,
+// Novoresume, Resume.io) get labelled "other" or "tool" alongside genuine
+// non-rivals, because "software mentioned in passing" and "software offered
+// as an alternative" are the same sentence for a resume-builder buyer
+// (spec/28 revision). Enumerated because a negative instruction to the text
+// judge ("not tools mentioned in passing, not the sites it cites") kept
+// letting institutions and content sites onto the competitor board
+// (CLAUDE.md: prefer enumerated labels over negative instructions).
+var deciderRelationChoices = map[string]string{
+	"alternative":   "a product or service the answer offers as something the buyer could use INSTEAD of the business for the same need, including other software of the same kind",
+	"helper":        "something used alongside, not instead: a word processor, a chatbot, LinkedIn, a spreadsheet",
+	"source":        "a guide, article, course, book, university, government body or registry the answer cites or points to",
+	"not_a_product": "a concept, technique, format, section name or category, not something a buyer can pick",
+}
+
+var deciderSentimentChoices = map[string]string{
+	"positive": "the answer speaks well of the target business",
+	"neutral":  "the answer is neutral toward the target business, or does not mention it",
+	"negative": "the answer speaks poorly of the target business",
+}
+
+// decideParallel bounds how many Decide calls run at once: each is cheap and
+// fast, but a Company-size run still should not open hundreds of connections
+// together (spec/28).
+const decideParallel = 4
+
+// decideJudgments labels every judgment with one Decide call each, up to
+// decideParallel at a time. A call that errors, or a client with no decider
+// configured (ErrNoDecider), leaves that judgment exactly as the text judge
+// produced it; either way one log line says so (spec/28).
+func (c *Client) decideJudgments(ctx context.Context, p Profile, answers []string, out []Judgment) float64 {
+	var mu sync.Mutex
+	var cost float64
+	var failed int
+	var lastErr error
+	sem := make(chan struct{}, decideParallel)
+	var wg sync.WaitGroup
+	for i := range out {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			c1, err := c.decideOne(ctx, p, answers[i], &out[i])
+			mu.Lock()
+			cost += c1
+			if err != nil {
+				failed++
+				lastErr = err
+			}
+			mu.Unlock()
+		}(i)
+	}
+	wg.Wait()
+	// One line for the batch, not one per answer: ErrNoDecider alone would
+	// otherwise log once per answer in every run that has no decider configured.
+	if failed > 0 {
+		log.Printf("judge: decide failed for %d/%d answers, those judgments stand unchanged: %v", failed, len(out), lastErr)
+	}
+	return cost
+}
+
+// decideOne labels one answer's brands, sentiment and recommendation, and
+// records the result: it never touches j.Brands. Whether a brand counts as a
+// competitor is a run-level decision (the mean of these per-answer
+// probabilities, made once in rating.competitors), not a per-answer verdict:
+// asking the same brand about the same relationship in different answers can
+// read differently, and a single noisy read used to be able to drop a real
+// rival from the whole run (spec/28 revision).
+func (c *Client) decideOne(ctx context.Context, p Profile, answer string, j *Judgment) (float64, error) {
+	questions := map[string]Question{
+		"sentiment":  {Type: "choice", Instructions: "How does this AI assistant's answer speak about the target business, " + p.Name + "?", Criteria: deciderSentimentChoices},
+		"recommends": {Type: "noul", Instructions: "The probability this answer recommends " + p.Name + " as a choice for the buyer."},
+	}
+	ids := make([]string, len(j.Brands))
+	for i, b := range j.Brands {
+		ids[i] = fmt.Sprintf("brand_%d", i)
+		questions[ids[i]] = Question{Type: "choice",
+			Instructions: fmt.Sprintf("What is %q's relationship to the buyer's need in this AI assistant's answer?", b),
+			Criteria:     deciderRelationChoices}
+	}
+	// State is capped well under the 32k token budget: the answer text
+	// (already capped for the text judge), the business name, what and
+	// category, and the question framed against the target business by name.
+	state := fmt.Sprintf("Business: %s\nWhat: %s\nCategory: %s\nThe question is which of the named things a buyer could pick instead of %s.\nAnswer:\n%s",
+		p.Name, p.What, p.Category, p.Name, capStr(answer, 6000))
+	answered, cost, err := c.Decide(ctx, state, questions)
+	if err != nil {
+		return cost, err
+	}
+	if a, ok := answered["sentiment"]; ok && a.Choice != "" {
+		j.Sentiment = a.Choice
+	}
+	dec := Decisions{Brands: map[string]map[string]float64{}}
+	if a, ok := answered["recommends"]; ok {
+		dec.Recommends = a.Noul
+	}
+	for i, b := range j.Brands {
+		if a, ok := answered[ids[i]]; ok {
+			dec.Brands[b] = a.Probabilities
+		}
+	}
+	j.Decisions = dec
+	return cost, nil
 }

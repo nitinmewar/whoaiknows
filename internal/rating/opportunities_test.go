@@ -28,6 +28,8 @@ func oppFixture() (*Rating, *match.Matcher) {
 	add("gemini", "cheap crm", false, rival, []string{"https://blog.acme.com/post", "https://ranked.example/best-crm-tools"})
 	// No rival named: the judge returned nothing, so this answer counts for nobody.
 	add("gemini", "crm pricing", false, nil, []string{"https://nobody.example/z"})
+	// A rival is one the board recognises (spec/28): Widgetron is on it.
+	r.Competitors = []Competitor{{Name: "Widgetron", Mentions: 4}}
 	return r, m
 }
 
@@ -74,10 +76,47 @@ func TestOpportunitiesArePagesCitedBesideARivalAndNotBesideUs(t *testing.T) {
 	}
 }
 
+// A rival's own site is not an opportunity: nobody gets listed on a
+// competitor's page, the way the presence fixes already skip it (spec/28).
+func TestOpportunitiesSkipACompetitorsOwnHost(t *testing.T) {
+	r, m := oppFixture()
+	r.Competitors = []Competitor{{Name: "Widgetron", Mentions: 4}}
+	r.Answers[0].CitedURLs = append(r.Answers[0].CitedURLs, "https://widgetron.com/pricing")
+	os := opportunities(r, m)
+	if opp(os, "https://widgetron.com/pricing").URL != "" {
+		t.Fatalf("a competitor's own host must never become an opportunity: %+v", os)
+	}
+	// The rest of that answer's citations are untouched.
+	if opp(os, "https://g2.com/x").URL == "" {
+		t.Fatal("only the competitor host is dropped, not the whole answer")
+	}
+}
+
+// A rival is one the board recognises: a brand the judge extracted but the
+// decider called a helper or a source (or that never cleared the mean bar)
+// never made the board, so it must not be named as a reason to act on a page
+// either (spec/28).
+func TestOpportunitiesNameOnlyBoardBrands(t *testing.T) {
+	r, m := oppFixture()
+	// LinkedIn was extracted as a "brand" on this losing answer but never
+	// made the board (a helper, per the decider, or otherwise filtered out).
+	r.Results[0].Brands = append([]string{"LinkedIn"}, r.Results[0].Brands...)
+	os := opportunities(r, m)
+	g2 := opp(os, "https://g2.com/x")
+	for _, name := range g2.Competitors {
+		if name == "LinkedIn" {
+			t.Fatalf("a brand off the board must not be named as a competitor: %+v", g2.Competitors)
+		}
+	}
+	if len(g2.Competitors) != 1 || g2.Competitors[0] != "Widgetron" {
+		t.Fatalf("the board brand is still named: %+v", g2.Competitors)
+	}
+}
+
 // The rank is the count of citing answers, then the spread of questions, then
 // the URL: no domain authority is claimed anywhere (spec/22 §4.1).
 func TestOpportunitiesRankByAnswersThenQuestionsThenURLAndCapAt25(t *testing.T) {
-	r := &Rating{Domain: "acme.com", Profile: llm.Profile{Name: "Acme Widgets"}}
+	r := &Rating{Domain: "acme.com", Profile: llm.Profile{Name: "Acme Widgets"}, Competitors: []Competitor{{Name: "Widgetron"}}}
 	m := match.New("Acme Widgets", "acme.com", nil)
 	add := func(q, url string) {
 		r.Answers = append(r.Answers, engine.Answer{Engine: "chatgpt", Query: q, CitedURLs: []string{url}})

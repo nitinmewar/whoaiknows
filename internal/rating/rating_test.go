@@ -621,6 +621,84 @@ func TestRunSurvivesAFailedRivalCall(t *testing.T) {
 	}
 }
 
+// A brand the decider consistently calls a helper, never an alternative,
+// across every answer that names it is not a competitor: it must not reach
+// the board, however often the judge extracted its name, since the run-level
+// mean is 0 (spec/28 revision). The unit-level aggregation itself (a mixed
+// read averaging above or below the 0.5 bar) is covered directly and more
+// cheaply in merge_test.go; this is the end-to-end wiring check, real Run()
+// through Judge, rating.Result.Decisions and rating.competitors(). The
+// opportunities half (a board brand only) is TestOpportunitiesNameOnlyBoardBrands;
+// this fixture's engine answers never cite a rival's own domain, so that
+// assertion would not exercise anything here.
+func TestRunDropsABrandTheDeciderConsistentlyCallsAHelper(t *testing.T) {
+	s := site()
+	defer s.Close()
+	base := router(t)
+	defer base.Close()
+	or := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if strings.HasSuffix(r.URL.Path, "/systemone") {
+			var body map[string]any
+			json.Unmarshal(raw, &body)
+			fmt.Fprint(w, decideHelperFor(body, "Widgetron"))
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		httputil.NewSingleHostReverseProxy(mustURL(base.URL)).ServeHTTP(w, r)
+	}))
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL, c.DeciderModel = or.URL, "typesafe/jev-1.13"
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{
+		Crawler: cr, LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c), engine.NewLLM("perplexity", "perp/model", c), engine.NewSerper("", c.HTTP)},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, comp := range r.Competitors {
+		if comp.Name == "Widgetron" {
+			t.Fatalf("a brand the decider consistently calls a helper must not be on the board: %+v", r.Competitors)
+		}
+	}
+	// Acme Widgets and Gizmo (still "alternative" by default) must survive.
+	if r.Overall.Mentioned == 0 {
+		t.Fatal("the target brand must still be found")
+	}
+}
+
+// decideHelperFor answers every brand choice question "alternative" except
+// one naming who, which consistently gets "helper" (P(alternative)=0), and a
+// neutral default for sentiment and recommends.
+func decideHelperFor(body map[string]any, who string) string {
+	qs, _ := body["questions"].(map[string]any)
+	answers := map[string]any{}
+	for id, raw := range qs {
+		q, _ := raw.(map[string]any)
+		switch id {
+		case "sentiment":
+			answers[id] = map[string]any{"type": "choice", "choice": "neutral", "probabilities": map[string]float64{"neutral": 1}, "confidence": 1}
+		case "recommends":
+			answers[id] = map[string]any{"type": "noul", "noul": 0.1}
+		default:
+			instr, _ := q["instructions"].(string)
+			choice := "alternative"
+			if strings.Contains(instr, who) {
+				choice = "helper"
+			}
+			answers[id] = map[string]any{"type": "choice", "choice": choice, "probabilities": map[string]float64{"alternative": 0, "helper": 0, choice: 1}, "confidence": 1}
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{"model": "m", "answers": answers, "usage": map[string]any{"cost": 0.00002}})
+	return string(raw)
+}
+
 func mustURL(raw string) *url.URL {
 	u, err := url.Parse(raw)
 	if err != nil {

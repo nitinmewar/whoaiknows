@@ -92,6 +92,9 @@ type Result struct {
 	Accuracy      string
 	Brands        []string
 	Claims        []llm.Claim // wrong statements about us, from the judge
+	// Decisions is the decider's per-brand probabilities and its recommends
+	// noul: public — labels and probabilities, no text (spec/28).
+	Decisions llm.Decisions
 	// Citations is how many sources this answer cited and OwnCitations how many
 	// of those are ours: the two halves of Overall.ExternalShare.
 	Citations, OwnCitations int
@@ -358,7 +361,8 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 				return // matcher still decides mentions; position/accuracy default
 			}
 			for k, i := range idx {
-				r.Results[i].Brands, r.Results[i].Sentiment, r.Results[i].Accuracy, r.Results[i].Claims = js[k].Brands, js[k].Sentiment, js[k].Accuracy, js[k].WrongClaims
+				r.Results[i].Brands, r.Results[i].Sentiment, r.Results[i].Accuracy, r.Results[i].Claims, r.Results[i].Decisions =
+					js[k].Brands, js[k].Sentiment, js[k].Accuracy, js[k].WrongClaims, js[k].Decisions
 			}
 		}(idx)
 	}
@@ -408,7 +412,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		}
 		r.PerEngine = append(r.PerEngine, es)
 	}
-	r.Competitors = pinCompetitors(competitors(r.Results, m), o.Competitors)
+	r.Competitors = capCompetitors(pinCompetitors(competitors(r.Results, m), o.Competitors))
 	r.Sources = sources(r.Answers, m)
 	r.Fixes = fixCandidates(r, m)
 	r.Diagnoses = diagnoses(r, m)
@@ -608,6 +612,17 @@ func pinCompetitors(found []Competitor, tracked []string) []Competitor {
 	return out
 }
 
+// maxCompetitors is a board a customer can act on, not every name the
+// decider ever calls a competitor (spec/28).
+const maxCompetitors = 20
+
+func capCompetitors(cs []Competitor) []Competitor {
+	if len(cs) > maxCompetitors {
+		return cs[:maxCompetitors]
+	}
+	return cs
+}
+
 func crawlSite(ctx context.Context, c *crawl.Client, domain string, o Options) (*crawl.Site, error) {
 	if o.BaseURL != "" {
 		return c.Site(ctx, o.BaseURL, o.Pages)
@@ -635,8 +650,20 @@ func toScore(rs []Result, eng string) []score.Result {
 	return out
 }
 
+// competitors counts every brand named beside us, then decides once per run
+// whether each one stays on the board: the mean of its P(alternative) over
+// every answer that named it and carried a decision, kept at 0.5 or above,
+// dropped below it. A brand with no decisions at all (decider off or
+// failed) is kept, the board unchanged from before the decider existed. The
+// verdict is a run-level mean rather than a per-answer read because asking
+// the same brand about the same answer's relationship can read differently
+// answer to answer, and a single noisy read used to be able to drop a real
+// rival from the whole run (spec/28 revision).
 func competitors(rs []Result, m *match.Matcher) []Competitor {
 	counts := map[string]int{}
+	// rawSum/rawN are keyed by the brand string as the judge extracted it,
+	// before name variants are folded together.
+	rawSum, rawN := map[string]float64{}, map[string]int{}
 	for _, r := range rs {
 		seen := map[string]bool{}
 		for _, b := range r.Brands {
@@ -646,11 +673,38 @@ func competitors(rs []Result, m *match.Matcher) []Competitor {
 			}
 			seen[k] = true
 			counts[b]++
+			if probs, ok := r.Decisions.Brands[b]; ok {
+				rawSum[b] += probs["alternative"]
+				rawN[b]++
+			}
 		}
 	}
+	merged := mergeBrands(counts)
+
+	// Fold the per-answer probabilities onto the same canonical name
+	// mergeBrands folded the counts onto, so a name variant's evidence is
+	// never lost.
+	sum, n := map[string]float64{}, map[string]int{}
+	for b, s := range rawSum {
+		cb := canonicalBrand(b, merged)
+		sum[cb] += s
+		n[cb] += rawN[b]
+	}
+
 	var out []Competitor
-	for n, c := range mergeBrands(counts) {
-		out = append(out, Competitor{n, c})
+	var dropped []string
+	for name, c := range merged {
+		if cnt := n[name]; cnt > 0 {
+			if mean := sum[name] / float64(cnt); mean < 0.5 {
+				dropped = append(dropped, fmt.Sprintf("%s(mean=%.2f)", name, mean))
+				continue
+			}
+		}
+		out = append(out, Competitor{name, c})
+	}
+	if len(dropped) > 0 {
+		sort.Strings(dropped)
+		log.Printf("competitors: decider dropped %v", dropped)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Mentions > out[j].Mentions || out[i].Mentions == out[j].Mentions && out[i].Name < out[j].Name
