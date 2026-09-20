@@ -10,6 +10,12 @@ import { useLocation } from 'react-router-dom'
 // one map, restored on the way out, and no page has to remember.
 const BRAND = 'Who AI Knows'
 
+// Inside the app the brand is redundant — you know whose dashboard you are on,
+// and the section is the only thing a row of tabs can tell apart. Public pages
+// keep it: a rating page or a sign-up form can be someone's only sight of the
+// product, and a bare "Log in" says nothing from a bookmark bar.
+const inApp = (pathname: string) => pathname === '/app' || pathname.startsWith('/app/')
+
 // Static titles by path under /app. A page whose title carries a name it has to
 // load (a draft, a run's report) calls usePageTitle itself once it has it.
 const APP: Record<string, string> = {
@@ -46,7 +52,7 @@ export function titleFor(pathname: string): string {
     // that loads a name refines this with usePageTitle; until then the section
     // is a truer answer than the brand alone.
     for (const key of Object.keys(APP).sort((a, b) => b.length - a.length)) {
-      if (rest === key || (key && rest.startsWith(key + '/'))) return `${APP[key]} · ${BRAND}`
+      if (rest === key || (key && rest.startsWith(key + '/'))) return APP[key]
     }
     return BRAND
   }
@@ -70,7 +76,8 @@ export function useRouteTitle() {
 // specific title never outlives its screen — which is the bug the three
 // hand-rolled ones had.
 export function usePageTitle(title: string | null) {
+  const { pathname } = useLocation()
   useEffect(() => {
-    if (title) document.title = `${title} · ${BRAND}`
-  }, [title])
+    if (title) document.title = inApp(pathname) ? title : `${title} · ${BRAND}`
+  }, [title, pathname])
 }
