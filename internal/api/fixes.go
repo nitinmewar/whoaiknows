@@ -11,44 +11,6 @@ import (
 	"geo/internal/rating"
 )
 
-// fixState is how a fix's target prompts stood at one moment: the baseline is
-// this at the moment the customer said the work was done, and "now" is the
-// same numbers from the newest run. The difference is the only proof the
-// product can offer that the work paid off.
-type fixState struct {
-	// Title is the fix's own title, frozen with the baseline. A fix that is
-	// done leaves the run's fix list — Go drops what is finished — so by the
-	// time the card is drawn there is nowhere else to read it from, and the
-	// dashboard printed a humanised key ("Publish llms txt") at the customer.
-	// Absent on baselines frozen before this shipped; the browser still falls
-	// back for those.
-	Title     string    `json:"title,omitempty"`
-	Queries   []string  `json:"queries,omitempty"`
-	Named     int       `json:"named"`     // of those prompts, how many name us
-	Score     int       `json:"score"`     // overall, out of 100
-	Mentioned int       `json:"mentioned"` // answers naming us, across the run
-	Attempted int       `json:"attempted"`
-	At        time.Time `json:"at"`
-}
-
-// stateOf measures the prompts a fix targets. A fix with no prompts of its own
-// (a crawler block, missing structured data) is measured on the whole run.
-func stateOf(r rating.Rating, queries []string) fixState {
-	st := fixState{Queries: queries, Score: r.Overall.Score, Mentioned: r.Overall.Mentioned, Attempted: r.Overall.Attempted, At: time.Now().UTC()}
-	want := map[string]bool{}
-	for _, q := range queries {
-		want[q] = true
-	}
-	named := map[string]bool{}
-	for _, res := range r.Results {
-		if !res.Missing && res.Mentioned && want[res.Query] {
-			named[res.Query] = true
-		}
-	}
-	st.Named = len(named)
-	return st
-}
-
 // fixByKey never matches an empty key: ratings produced before fixes had
 // keys carry none, and matching those would attach one baseline to every fix
 // in the run.
@@ -87,12 +49,12 @@ func (s *Server) getFixes(w http.ResponseWriter, r *http.Request, u db.User) {
 	}
 	out := make([]map[string]any, 0, len(done))
 	for _, f := range done {
-		var base fixState
+		var base rating.FixState
 		json.Unmarshal(f.Baseline, &base)
 		row := map[string]any{"key": f.Key, "marked_at": f.MarkedAt, "baseline": json.RawMessage(f.Baseline),
 			"title": base.Title, "verified_at": f.VerifiedAt, "verify_note": f.VerifyNote}
 		if haveRating {
-			row["now"] = stateOf(rt, base.Queries)
+			row["now"] = rating.StateOf(rt, base.Queries)
 		}
 		out = append(out, row)
 	}
@@ -139,7 +101,7 @@ func (s *Server) postFixDone(w http.ResponseWriter, r *http.Request, u db.User) 
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "That fix is not in your latest run.", "field": "key"})
 		return
 	}
-	st := stateOf(rt, fix.Queries)
+	st := rating.StateOf(rt, fix.Queries)
 	st.Title = fix.Title
 	baseline, _ := json.Marshal(st)
 	if err := s.DB.MarkFixDone(ctx, site.ID, fix.Key, baseline); err != nil {

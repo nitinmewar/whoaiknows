@@ -119,3 +119,39 @@ func buildArtifacts(r *Rating, a llm.Artifacts) []Artifact {
 	}
 	return out
 }
+
+// Paste is the block that implements a fix, ready to paste, and the label for
+// it. The audit's findings carry their own content on Fix.Artifact; every
+// other fix carries the KIND of one of the run's artifacts, looked up here.
+// A rewrite has no block of its own — it is a draft the customer opens.
+//
+// It lives here because fromAudit does, so the one rule about which fixes
+// carry their content inline is not written down twice.
+// ponytail: frontend/src/components/app/FixCard.tsx has the same selection in
+// artifactBody(); it reads this instead when spec/26 §7 PR 1 moves the card's
+// derived text into Go. Move it, do not copy it.
+func (f Fix) Paste(artifacts []Artifact) (title, body string, ok bool) {
+	switch {
+	case f.Artifact == "" || strings.HasPrefix(f.Key, "rewrite:"):
+		return "", "", false
+	case fromAudit(f.Key):
+		switch {
+		case strings.HasPrefix(f.Key, "broken:"):
+			title = "The pages"
+		case f.Key == "sitemap":
+			title = "Your robots.txt, corrected"
+		default:
+			title = "The setting"
+		}
+		return title, f.Artifact, true
+	}
+	for _, a := range artifacts {
+		if a.Kind == f.Artifact {
+			if a.Title == "" {
+				return "Ready to paste", a.Content, true
+			}
+			return a.Title, a.Content, true
+		}
+	}
+	return "", "", false
+}

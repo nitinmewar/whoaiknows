@@ -605,10 +605,19 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	// The report is the one message a customer gets from us, and runs are
 	// daily, so it goes on Mondays and on any day something changed. A mail
 	// failure is logged, never retried into a second run.
-	if !report.Due(r, hist, time.Now()) {
+	at := time.Now()
+	if !report.Due(r, hist, at) {
 		return
 	}
-	subject, body := report.Weekly(r, hist, baseURL+"/app")
+	// The brief's second block is the work the customer marked done, measured
+	// against the baseline frozen at that moment (spec/26 §6). A read that
+	// fails costs the block, not the mail: the rest of the brief is still the
+	// week's news.
+	doneFixes, err := d.FixesDone(ctx, site.ID)
+	if err != nil {
+		log.Printf("run %d: fixes done: %v", runID, err)
+	}
+	subject, body := report.Weekly(r, hist, doneFixes, at, baseURL+"/app")
 	if err := mailer.Send(ctx, user.Email, subject, body); err != nil {
 		log.Printf("run %d: report mail: %v", runID, err)
 	}
