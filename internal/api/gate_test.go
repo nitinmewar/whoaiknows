@@ -290,6 +290,8 @@ func paywallRoutes() []gated {
 		{"GET /api/site/trend", nil, pay, open, open},
 		{"GET /api/site/share", nil, pay, open, open},
 		{"GET /api/site/runs", nil, pay, open, open},
+		// One run and its live progress: a read of what was already paid for.
+		{"GET /api/site/runs/{id}", nil, pay, open, open},
 		{"GET /api/site/fixes", nil, pay, open, open},
 		{"GET /api/site/audit", nil, pay, open, open},
 		{"GET /api/site/queries", nil, pay, open, open},
@@ -316,6 +318,8 @@ func paywallRoutes() []gated {
 		{"POST /api/site/audit", nil, pay, pay, open},
 		// Marking a fix done queues a verify crawl; unmarking queues nothing.
 		{"POST /api/site/fixes/done", map[string]string{"key": "technical:publish-llms-txt"}, pay, pay, open},
+		// Approving the questions starts the first run, which spends.
+		{"POST /api/site/onboarding/done", nil, pay, pay, open},
 		{"GET /api/site/runs/{id}/full", nil, pay, pay, open},
 		{"GET /api/site/runs/{id}/results.csv", nil, pay, pay, open},
 		{"GET /api/site/history.csv", nil, pay, pay, open},

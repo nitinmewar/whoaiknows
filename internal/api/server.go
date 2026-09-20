@@ -116,6 +116,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/competitors", s.everPaid(s.getCompetitors))
 	mux.HandleFunc("PUT /api/site/competitors", s.everPaid(s.putCompetitors))
 	mux.HandleFunc("GET /api/site/runs", s.everPaid(s.getRuns))
+	// One run, with its live progress while it is pending. A read, so a
+	// lapsed account may still watch or revisit what it paid for.
+	mux.HandleFunc("GET /api/site/runs/{id}", s.everPaid(s.getRun))
 	mux.HandleFunc("POST /api/site/runs", s.active(s.postRun))
 	mux.HandleFunc("GET /api/site/trend", s.everPaid(s.getTrend))
 	mux.HandleFunc("GET /api/site/share", s.everPaid(s.getShareTrend))
@@ -146,6 +149,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/site/runs/{id}/results.csv", s.active(s.getResultsCSV))
 	mux.HandleFunc("GET /api/site/history.csv", s.active(s.getHistoryCSV))
 	mux.HandleFunc("PUT /api/site/market", s.everPaid(s.setMarket))
+	// Step 4 of onboarding: the questions are approved and the first run
+	// starts on them. s.active, because it queues a run that spends.
+	mux.HandleFunc("POST /api/site/onboarding/done", s.active(s.postOnboardingDone))
 	// One read-only API token per account, so the data can leave the app. The
 	// token is a credential and not data: every route it can reach is gated
 	// above, so minting one on an account with no plan opens nothing. Both

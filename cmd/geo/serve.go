@@ -140,7 +140,9 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	progress := progressWriter(ctx, d, job.Payload.RatingID, job.Attempts)
+	ratingID := job.Payload.RatingID
+	progress := progressWriter(ctx, job.Attempts, fmt.Sprintf("rating %d", ratingID),
+		func(c context.Context, raw []byte) error { return d.SetProgress(c, ratingID, raw) })
 	r, err := rating.Run(jctx, deps, job.Payload.Domain, rating.Options{OnProgress: progress})
 	if err != nil {
 		log.Printf("job %d %s attempt %d: %v", job.ID, job.Payload.Domain, job.Attempts, err)
@@ -161,10 +163,12 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	d.FinishJob(ctx, job.ID, nil)
 }
 
-// progressWriter stores each snapshot on the rating row so the page can show
-// the run as it happens. Best effort: a failed write is a log line, never a
-// failed run.
-func progressWriter(ctx context.Context, d *db.DB, ratingID int64, attempt int) func(rating.Progress) {
+// progressWriter stores each snapshot on the row the page polls, so the run
+// can be watched as it happens. Best effort: a failed write is a log line,
+// never a failed run. `save` is the row: a free rating writes to
+// free_ratings.progress, a tracked run to runs.progress, and the two share
+// this writer so a paying customer cannot end up with the silent one.
+func progressWriter(ctx context.Context, attempt int, what string, save func(context.Context, []byte) error) func(rating.Progress) {
 	return func(p rating.Progress) {
 		p.Attempt = attempt
 		raw, err := json.Marshal(p)
@@ -173,8 +177,8 @@ func progressWriter(ctx context.Context, d *db.DB, ratingID int64, attempt int) 
 		}
 		wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		if err := d.SetProgress(wctx, ratingID, raw); err != nil {
-			log.Printf("rating %d: progress: %v", ratingID, err)
+		if err := save(wctx, raw); err != nil {
+			log.Printf("%s: progress: %v", what, err)
 		}
 	}
 }
@@ -454,12 +458,22 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	runID, siteID := job.Payload.RunID, job.Payload.SiteID
 	jctx, cancel := context.WithTimeout(ctx, 25*time.Minute)
 	defer cancel()
+	// The same live feed the free rating has had since spec/07. It was
+	// missing here, so the anonymous stranger watching a free rating saw
+	// every page and every answer land and the customer who paid for this
+	// run saw nothing at all for ten minutes.
+	progress := progressWriter(ctx, job.Attempts, fmt.Sprintf("run %d", runID),
+		func(c context.Context, raw []byte) error { return d.SetRunProgress(c, runID, raw) })
 	fail := func(err error) {
 		log.Printf("run %d site %d attempt %d: %v", runID, siteID, job.Attempts, err)
 		if job.Attempts >= 3 {
 			d.FinishRun(ctx, runID, nil, 0, err.Error())
 			notifyOwner(ctx, mailer, fmt.Sprintf("Run %d failed after 3 attempts", runID),
 				fmt.Sprintf("Site %d, run %d.\n\n%v\n", siteID, runID, err))
+		} else {
+			// Retries left: the page says so, in the same words the free
+			// rating's does, instead of showing a stalled stage.
+			progress(rating.Progress{Stage: "retry"})
 		}
 		d.FinishJob(ctx, job.ID, err)
 	}
@@ -554,6 +568,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		Scouts:    envInt("GEO_SCOUTS", 5),
 		Market:    engine.Market{Country: site.Country, Language: site.Language},
 		ReadPages: true, KnownPages: known, BotAudit: audit,
+		OnProgress: progress,
 	})
 	if err != nil {
 		fail(err)

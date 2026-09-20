@@ -66,9 +66,21 @@ visitor cannot act on it and it reads as a promise.
 
 ## 3. Moment 2: onboarding (spec 21 §5, PRs 7 and 8)
 
+> **Amended 2026-09-20: the order is pay, then onboard, then run.** This
+> section said "nothing runs and nothing is billed until step 4", which
+> puts onboarding in front of checkout; §2's own offer button contradicts
+> it, and the paywall (PRD §8, spec/05) settles it — `/app` is walled for
+> an account that has never paid, so these four screens are unreachable
+> before checkout and the first reading was never buildable. The moment
+> the customer pays is §2's button. What step 4 starts is the first
+> **run**, not the billing: nothing is asked of an engine, and no cent of
+> engine spend is committed, until the questions are approved. spec/21 §5
+> and spec/20 §2 already assumed this order — an `active` webhook on a
+> site without `onboarded_at` creates no run — and they are unchanged.
+
 Four steps on one page, a progress rail on the left, each step a card
-that collapses to a summary line when done. Nothing runs and nothing is
-billed until step 4.
+that collapses to a summary line when done. The plan is already paid for;
+the questions are not yet approved, so nothing runs until step 4.
 
 1. **This is what we read.** The profile: name, category, one sentence of
    what you sell, who buys it, in which country and language. Country and
@@ -84,7 +96,10 @@ billed until step 4.
 4. **Start the first run.** A summary: "18 questions on 6 engines, 5
    rivals, United States, English. About 10 minutes. Runs every Monday
    after this, plus three a week you can start yourself." Button: "Run it
-   now". Lands on the live progress page (spec 07).
+   now". Lands on the live progress page (spec 07), which a tracked run
+   can only have because `runs.progress` now exists: spec 07 built the
+   live feed for free ratings alone, so until this the paying customer
+   watched nothing while a stranger watched everything.
 
 If the account has no free rating (bare signup), step 1 runs the crawl
 inline and steps 2 and 3 prefill from the generator; copy changes to "we

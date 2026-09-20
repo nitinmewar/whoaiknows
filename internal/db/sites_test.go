@@ -237,3 +237,97 @@ func TestBotAuditIsStoredOnTheSiteAndQueuedAsAJob(t *testing.T) {
 		t.Fatalf("claimed %+v, %v", job, err)
 	}
 }
+
+// Onboarding is recorded on the site and only once: two clicks on "Run it
+// now" must not become two first runs (spec/21 §5). The column travels
+// through every site reader for the same reason the market does — the
+// `active` webhook reads it from SiteByUser, the app from the same row.
+func TestOnboardingIsRecordedOnceAndReachesEverySiteReader(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, err := d.CreateUser(ctx, "onboard@b.co", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := d.CreateSite(ctx, u.ID, "acme.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if site.OnboardedAt != nil {
+		t.Fatalf("a new site has not been onboarded: %+v", site)
+	}
+	first, err := d.FinishOnboarding(ctx, site.ID)
+	if err != nil || !first {
+		t.Fatalf("the first call is the one that onboards: %v %v", first, err)
+	}
+	again, err := d.FinishOnboarding(ctx, site.ID)
+	if err != nil || again {
+		t.Fatalf("a second call changes nothing: %v %v", again, err)
+	}
+
+	d.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID)
+	byUser, _ := d.SiteByUser(ctx, u.ID)
+	byID, _ := d.SiteByID(ctx, site.ID)
+	sites, _ := d.ActiveSites(ctx)
+	var active Site
+	for _, s := range sites {
+		if s.ID == site.ID {
+			active = s
+		}
+	}
+	for name, got := range map[string]Site{"SiteByUser": byUser, "SiteByID": byID, "ActiveSites": active} {
+		if got.OnboardedAt == nil {
+			t.Fatalf("%s drops onboarded_at: %+v", name, got)
+		}
+	}
+}
+
+// Activation is "approved a baseline and opened the first report" (spec/19
+// §3.2), so the report half is recorded rather than inferred — and opening an
+// older run afterwards must not un-record the newer one.
+func TestTheViewedRunOnlyEverMovesForward(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, err := d.CreateUser(ctx, "viewed@b.co", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := d.CreateSite(ctx, u.ID, "acme.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewed := func() *int64 {
+		var id *int64
+		if err := d.QueryRow(ctx, `SELECT last_viewed_run_id FROM sites WHERE id = $1`, site.ID).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	if viewed() != nil {
+		t.Fatal("a new site has opened no report")
+	}
+	first, err := d.CreateRun(ctx, site.ID, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.FinishRun(ctx, first, []byte(`{}`), 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	backdate(t, d, site.ID)
+	second, err := d.CreateRun(ctx, site.ID, "weekly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ViewedRun(ctx, site.ID, second); err != nil {
+		t.Fatal(err)
+	}
+	if got := viewed(); got == nil || *got != second {
+		t.Fatalf("viewing a run records it: %v", got)
+	}
+	if err := d.ViewedRun(ctx, site.ID, first); err != nil {
+		t.Fatal(err)
+	}
+	if got := viewed(); got == nil || *got != second {
+		t.Fatalf("opening an older report must not move it back: %v", got)
+	}
+}

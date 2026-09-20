@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -219,5 +220,83 @@ func TestTheLockWindowOutlivesSeveralHeartbeats(t *testing.T) {
 	}
 	if 3*heartbeat >= db.LockTTL {
 		t.Fatalf("heartbeat %v must beat at least three times inside the %v lock window", heartbeat, db.LockTTL)
+	}
+}
+
+// A tracked run is watched the way a free rating is. `runTracked` passed no
+// OnProgress, so every moving thing spec/07 built was there for the anonymous
+// visitor and absent for the customer who paid — and spec/26 §3's onboarding
+// ends on a page that has nothing to show until this exists.
+//
+// The run here fails in the crawl on purpose: what is being proved is that
+// the pipeline's snapshots reach runs.progress while the run is in flight,
+// and that an attempt with retries left says so on the row the page polls.
+func TestATrackedRunReportsItsProgressWhileItRuns(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, err := d.CreateUser(ctx, "paid@b.co", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	var runID int64
+	var seen []string
+	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			return
+		}
+		// What the page would be showing at this moment in the run.
+		var raw []byte
+		if runID != 0 {
+			if err := d.QueryRow(ctx, "SELECT progress FROM runs WHERE id = $1", runID).Scan(&raw); err != nil {
+				t.Error(err)
+			}
+		}
+		var p rating.Progress
+		if json.Unmarshal(raw, &p) == nil && p.Stage != "" {
+			seen = append(seen, p.Stage)
+		}
+		// Nothing readable comes back, so the crawl fails and the run ends
+		// without asking an engine a thing.
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer pages.Close()
+
+	site, err := d.CreateSite(ctx, u.ID, strings.TrimPrefix(pages.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runID, err = d.CreateRun(ctx, site.ID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	job, err := d.ClaimJob(ctx)
+	if err != nil || job == nil {
+		t.Fatalf("claim: %+v %v", job, err)
+	}
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	runJob(ctx, d, rating.Deps{Crawler: cr, LLM: llm.New("k", "judge")}, job, nil, "")
+
+	if len(seen) == 0 {
+		t.Fatal("the page had nothing to show while the run was running: no progress reached runs.progress")
+	}
+	if seen[len(seen)-1] != "crawl" {
+		t.Fatalf("the run says what it is doing as it does it, got %q", seen)
+	}
+	// Attempt one of three: the row says another attempt is coming, in the
+	// same word the free rating's page reads.
+	run, err := d.Run(ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p rating.Progress
+	if json.Unmarshal(run.Progress, &p) != nil || p.Stage != "retry" || p.Attempt != 1 {
+		t.Fatalf("a failed attempt with retries left says so: %q", run.Progress)
+	}
+	if run.Status != "pending" {
+		t.Fatalf("the run is not over yet: %q", run.Status)
 	}
 }

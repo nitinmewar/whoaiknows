@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"time"
 
 	"geo/internal/db"
@@ -18,13 +19,31 @@ const runsPerWeek = 3
 
 type runView struct {
 	ID         int64      `json:"id"`
-	Kind       string     `json:"kind"` // free|weekly|manual
+	Kind       string     `json:"kind"` // free|first|weekly|manual
 	Slug       string     `json:"slug,omitempty"`
 	Status     string     `json:"status"`
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
 	Score      *int       `json:"score"`
 	Error      string     `json:"error,omitempty"` // why a failed run failed
+	// What a pending run has learned so far (rating.Progress), so the run
+	// can be watched while it happens. Absent once it finishes.
+	Progress json.RawMessage `json:"progress,omitempty"`
+}
+
+// viewRun is the one place a run becomes what the app reads, so the list,
+// the single run and the run onboarding starts cannot describe the same row
+// differently.
+func viewRun(x db.Run) runView {
+	v := runView{ID: x.ID, Kind: x.Kind, Status: x.Status, CreatedAt: x.CreatedAt, FinishedAt: x.FinishedAt, Error: x.Error}
+	if x.Status == "done" {
+		v.Score = scoreOf(x.Result)
+	}
+	if x.Status == "pending" && len(x.Progress) > 0 {
+		// Written by our own worker, so it passes through as it is stored.
+		v.Progress = json.RawMessage(x.Progress)
+	}
+	return v
 }
 
 // scoreOf reads the overall score out of a stored rating without decoding
@@ -60,11 +79,7 @@ func (s *Server) getRuns(w http.ResponseWriter, r *http.Request, u db.User) {
 	}
 	out := make([]runView, 0, len(runs)+1)
 	for _, x := range runs {
-		v := runView{ID: x.ID, Kind: x.Kind, Status: x.Status, CreatedAt: x.CreatedAt, FinishedAt: x.FinishedAt, Error: x.Error}
-		if x.Status == "done" {
-			v.Score = scoreOf(x.Result)
-		}
-		out = append(out, v)
+		out = append(out, viewRun(x))
 	}
 	if site.Slug != "" {
 		fr, err := s.DB.Rating(ctx, site.Slug)
@@ -122,7 +137,40 @@ func (s *Server) postRun(w http.ResponseWriter, r *http.Request, u db.User) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"run": runView{ID: run.ID, Kind: run.Kind, Status: run.Status, CreatedAt: run.CreatedAt}})
+	writeJSON(w, http.StatusCreated, map[string]any{"run": viewRun(run)})
+}
+
+// getRun is one of the site's own runs, with the live snapshot while it is
+// pending. This is what the page a finished onboarding lands on polls
+// (spec/26 §3 step 4): before runs.progress existed there was nothing to
+// poll, and a customer who had just paid watched a blank page for ten
+// minutes while an anonymous stranger watched a free rating tick along.
+func (s *Server) getRun(w http.ResponseWriter, r *http.Request, u db.User) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	site, ok := s.siteFor(ctx, w, u)
+	if !ok {
+		return
+	}
+	// Ownership is in the query, so a run id alone can never read another
+	// account's run.
+	run, err := s.DB.RunForSite(ctx, site.ID, id)
+	if errors.Is(err, db.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	if err != nil {
+		log.Printf("run %d: %v", id, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"run": viewRun(run), "domain": site.Domain})
 }
 
 type sharePoint struct {

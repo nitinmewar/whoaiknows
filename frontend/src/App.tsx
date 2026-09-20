@@ -15,9 +15,10 @@ import Overview from './pages/Overview'
 import { QueriesPage } from './pages/Lists'
 import CompetitorsPage from './pages/Competitors'
 import { FixesPage, SourcesPage } from './pages/RatingPages'
-import RunsPage from './pages/Runs'
+import RunsPage, { RunLivePage } from './pages/Runs'
 import { DraftPage, DraftsPage } from './pages/Drafts'
 import BillingPage from './pages/Billing'
+import OnboardingPage from './pages/Onboarding'
 import AdminPage from './pages/Admin'
 import PerceptionPage from './pages/Perception'
 import { ProfilePage, SettingsPage } from './pages/Account'
@@ -121,7 +122,10 @@ export default function App() {
             <Route path="drafts" element={<DraftsPage />} />
             <Route path="drafts/:id" element={<DraftPage />} />
             <Route path="runs" element={<RunsPage />} />
+            {/* The live run, and the page a finished onboarding lands on. */}
+            <Route path="runs/:id" element={<RunLivePage />} />
             <Route path="runs/:id/report" element={<RunReportPage />} />
+            <Route path="onboarding" element={<OnboardingPage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="billing" element={<BillingPage />} />

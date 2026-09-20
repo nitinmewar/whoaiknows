@@ -5,7 +5,7 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { ApiError, engineShort, getRating, type Cell, type Progress, type RatingRow, type Signals } from '../api'
 import { EngineName } from './EngineLogo'
-import { Card, CardHead, Tag, tabular } from './ui'
+import { Card, CardHead, Scroller, Tag, tabular } from './ui'
 import { easeCss, useTokens } from '../theme'
 
 // useRatingPoll follows a rating until it is done or failed. The interval is
@@ -181,7 +181,11 @@ function GridCard({ p }: { p: Progress }) {
       <Box sx={{ px: 2, pt: 2 }}>
         <CardHead title="What buyers ask, and who gets named" sub="One question per row, one engine per column. A tick lands when the answer names you." />
       </Box>
-      <Box sx={{ overflowX: 'auto' }}>
+      {/* The grid is wider than a phone, so it scrolls sideways — through
+          Scroller, which is the one that takes focus and names itself. A
+          plain overflow box is reachable by mouse and not by keyboard, which
+          axe reports as scrollable-region-focusable (CLAUDE.md). */}
+      <Scroller note="Scroll sideways for the rest of the engines">
         <Table size="small">
           <TableHead>
             <TableRow>
@@ -210,7 +214,7 @@ function GridCard({ p }: { p: Progress }) {
             ))}
           </TableBody>
         </Table>
-      </Box>
+      </Scroller>
       <Typography variant="body2" sx={{ px: 2, py: 1.5, borderTop: 1, borderColor: 'divider', fontWeight: 500, ...tabular }}>
         {answered === 0 ? 'Waiting for the first answer.' : `Named in ${named} of ${answered} answers${finished ? '.' : ' so far.'}`}
       </Typography>
@@ -234,7 +238,8 @@ export default function LiveRun({ row }: { row: RatingRow }) {
           </Typography>
         </Box>
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flex: 'none', pt: 0.5 }}>
-          <CircularProgress size={14} thickness={5} sx={{ color: 'text.secondary' }} />
+          {/* Named, or it is a progressbar with no accessible name. */}
+          <CircularProgress size={14} thickness={5} aria-label="This run is still going" sx={{ color: 'text.secondary' }} />
           <Elapsed since={row.created_at} />
         </Stack>
       </Stack>

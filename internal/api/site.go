@@ -85,7 +85,12 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, u db.User) {
 }
 
 func siteView(s db.Site) map[string]any {
-	return map[string]any{"id": s.ID, "domain": s.Domain, "slug": s.Slug, "country": s.Country, "language": s.Language}
+	// onboarded_at is what sends a paid account to the four steps or to the
+	// dashboard (spec/26 §3), so every surface that loads the site gets it.
+	return map[string]any{
+		"id": s.ID, "domain": s.Domain, "slug": s.Slug, "country": s.Country, "language": s.Language,
+		"onboarded_at": s.OnboardedAt,
+	}
 }
 
 // A market is two ISO codes and nothing else: alpha-2 upper for the country,

@@ -129,7 +129,7 @@ export function planMeta(u: User): PlanMeta {
         entitled: false,
         badge: BADGES.none,
         banner: null,
-        statusLine: 'Start the plan and the first run goes out on Monday, then one every week.',
+        statusLine: 'Start the plan, approve your questions, and the first run starts there and then. After that one goes out every Monday.',
         blocked: true,
         lockedAction: { label: 'Unlock full report', to: '/app/billing' },
       }
