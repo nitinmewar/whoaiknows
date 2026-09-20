@@ -236,8 +236,8 @@ this run's answers as CSV, the score history as CSV.
 **Billing (`/app/billing`).** Plan status (none, active, past due,
 cancelled), period end and whether it cancels then; one action: start the
 plan (hosted checkout) or manage billing (hosted portal, cards and
-cancellation). API access: create or revoke the one read-only token, shown
-once. When billing is not configured the page says so.
+cancellation). When billing is not configured the page says so. No API:
+the product sells reports, not a data feed (2026-09-21).
 
 **Admin (`/app/admin`, operator accounts only, 404 to everyone else).**
 Counts: users, paying, became a site, free ratings today and over seven

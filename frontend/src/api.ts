@@ -247,7 +247,6 @@ export type Me = {
     // does too — so this is read, never re-derived.
     entitled: boolean
     has_password: boolean
-    has_api_token: boolean
     admin: boolean // on GEO_ADMIN_EMAILS; shows the Admin page
   }
 }
@@ -409,16 +408,11 @@ export const fullHref = (row: { kind: RunKind; id?: number; slug?: string }) =>
   row.kind === 'free' ? `/r/${row.slug}/full` : `/app/runs/${row.id}/report`
 
 // CSV downloads are plain links, not fetches: the session cookie authenticates
-// them and the browser saves the file. An API token works on them too.
+// them and the browser saves the file.
 // The market tracked runs ask in. Empty country means US English, which is
 // what the free rating always uses.
 export const setMarket = (country: string, language: string) =>
   call<{ site: Me['site'] }>('/api/site/market', { method: 'PUT', body: JSON.stringify({ country, language }) })
-
-// The raw token comes back once and is never stored; a second create
-// replaces the old one, which is how a leaked token is revoked.
-export const createAPIToken = () => post<{ token: string }>('/api/token')
-export const revokeAPIToken = () => call<unknown>('/api/token', { method: 'DELETE' })
 
 export const resultsCSVHref = (runID: number) => `/api/site/runs/${runID}/results.csv`
 export const historyCSVHref = '/api/site/history.csv'
@@ -554,7 +548,7 @@ export type AdminOverview = {
   users: {
     id: number; email: string; plan: string; period_end: string | null; domain: string; country: string; language: string
     queries: number; competitors: number; runs: number; last_run_at: string | null; last_run_status: string; last_score: number | null
-    spend: number; spend_all: number; has_token: boolean; created_at: string
+    spend: number; spend_all: number; created_at: string
   }[]
   runs: { id: number; domain: string; kind: string; status: string; created_at: string; finished_at: string | null; cost_usd: number; score: number | null; error: string }[]
   free: { count: number; done: number; failed: number; cost_usd: number; claimed: number }
