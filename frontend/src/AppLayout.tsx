@@ -124,6 +124,15 @@ function PlanBanner({ me }: { me: Me }) {
 // Profile is the password and the way out of the session, which is account
 // security and was never sold. Admin is an operator screen the server
 // answers 404 for anyway, and an operator with no plan still has to open it.
+//
+// Settings is not in this list and does not need to be: it dropped out of
+// `lockedScreens` instead, because it is not an empty screen. It renders the
+// account's own domain and the link to its public rating, both of which come
+// from the open /api/me and both of which exist the moment a site is claimed.
+// Drawing "there is nothing here" over a screen that has something on it is
+// the lie this whole change is about. The one thing on it that needs a plan
+// is saving a market (PUT /api/site/market is `everPaid`), so that control
+// carries the paywall and the rest of the screen is simply the screen.
 const openWithoutAPlan = ['/app/billing', '/app/profile', '/app/admin']
 
 // Whether this route is drawn as its own empty state rather than run.
@@ -515,7 +524,20 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
           {/* The page itself. It was a plain div, so no /app route had a main
               landmark at all: axe read every route as `landmark-one-main` plus
               one `region` per block of content. */}
-          <main className="min-w-0">
+          {/* The page's own top inset. It lives here, on the page, and not as a
+              margin on whichever block happens to render first: the banner
+              had `mb-4` and no `mt`, so it sat flush against y=0 — and when
+              the banner went away the claim card underneath it inherited the
+              same bug at the same pixel. One inset on the page fixes it for
+              everything that can ever be first.
+
+              The page head is the one exception, and it opts out rather than
+              the inset being weakened for everyone. It is chrome, not
+              content: its bottom border is the same 56px line as the rail's
+              own top band, and the two make one bar across the app. Pushing
+              it down by the inset would break that seam on every route to
+              give a banner air on three of them. */}
+          <main className="min-w-0 pt-6 [&>[data-pagehead]:first-child]:-mt-6">
             {/* Two nags for the same fact never appear together. A locked
                 screen already says "starts with a plan" and carries the
                 button, and the Billing page is the thing the banner points
@@ -524,7 +546,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
                 comment: don't stack the banner on the prompt. */}
             {!locked(me, path) && path !== '/app/billing' && <PlanBanner me={me} />}
             {locked(me, path)
-              ? <ScreenEmpty screen={locked(me, path)!} />
+              ? <ScreenEmpty screen={locked(me, path)!} hasSite={!!me.site} />
               : children ?? <Outlet />}
           </main>
         </div>

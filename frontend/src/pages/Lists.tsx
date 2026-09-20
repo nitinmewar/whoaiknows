@@ -2,9 +2,11 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, Skeleton, Stack, TextField, Typography } from '@mui/material'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
-import { limitsFor, planFor } from '../plan'
+import { GlobeIcon } from 'lucide-react'
+import { NO_SITE, limitsFor, planFor } from '../plan'
+import { RouteEmpty } from '../components/RouteEmpty'
 import { useApp, useSiteRating } from '../AppLayout'
-import { Card, Group, IconButtonSquare, PageHead, Row, Tag, tabular } from '../components/ui'
+import { Group, IconButtonSquare, PageHead, Row, Tag, tabular } from '../components/ui'
 import {
   ApiError, getCompetitors, getQueries, setCompetitors, setQueries,
   type RetiredQuery, type Scout,
@@ -207,13 +209,21 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
   )
 }
 
+// The same fact as a never-paid account's no-site screen, so it is the same
+// shape and the same words: one glyph, the headline that names what is
+// missing, one line, and the one free action that fixes it. This one is
+// reached by an account that HAS paid and has no site yet, which is rarer but
+// is the identical situation, and two different screens for it would be two
+// different answers to one question.
 export function NoSite() {
   return (
-    <Card sx={{ p: 3, maxWidth: 560 }}>
-      <Typography variant="h3" component="h1">No site yet</Typography>
-      <Typography color="text.secondary" sx={{ mt: 1 }}>Attach a rating on the Overview first, then the lists it tracks appear here.</Typography>
-      <Button component={RouterLink} to="/app" variant="contained" sx={{ mt: 2.5 }}>Go to Overview</Button>
-    </Card>
+    <RouteEmpty
+      icon={<GlobeIcon />}
+      title={NO_SITE.head}
+      line="Rate your site first and the lists every run tracks are drafted from it. It is free and takes about two minutes."
+    >
+      <Button component={RouterLink} to={NO_SITE.action.to} variant="contained">{NO_SITE.action.label}</Button>
+    </RouteEmpty>
   )
 }
 

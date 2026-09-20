@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Button, Link, MenuItem, Stack, TextField, Typography } from '@mui/material'
+import { LockIcon } from 'lucide-react'
 import { useApp, signOut } from '../AppLayout'
 import { Group, PageHead, Row, SiteMark } from '../components/ui'
 import { NoSite } from './Lists'
+import { NO_RUN, planMeta } from '../plan'
 import { ApiError, setMarket, setPassword } from '../api'
 import { busyAction } from '../components/busy'
 
@@ -48,6 +50,8 @@ function MarketCard() {
   const [saved, setSaved] = useState(false)
 
   const dirty = country !== site.country || language !== site.language
+  // The paywall this page carries, and the only one on it.
+  const locked = planMeta(me.user).neverPaid ? NO_RUN.action : null
 
   async function save() {
     setBusy(true)
@@ -98,12 +102,27 @@ function MarketCard() {
           <MenuItem value="">Default (English)</MenuItem>
           {LANGUAGES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
         </TextField>
-        <Button variant="contained" onClick={save} sx={{ mt: 0.25 }} {...busyAction(busy, 'Saving', 'Save')} disabled={!dirty || busy} />
+        {/* Settings is not a locked screen — the domain and the public
+            rating link on it are the account's own and come from the open
+            /api/me. Saving a market is the one thing here that needs a plan
+            (PUT /api/site/market is `everPaid`), so the paywall is on this
+            button and nowhere else on the page. It is `neverPaid`, not
+            `entitled`: an account whose plan ended may still change its
+            market, because the server still lets it. */}
+        {locked
+          ? (
+            <Button component={RouterLink} to={locked.to} variant="contained" sx={{ mt: 0.25 }} startIcon={<LockIcon size={15} />}>
+              {locked.label}
+            </Button>
+          )
+          : <Button variant="contained" onClick={save} sx={{ mt: 0.25 }} {...busyAction(busy, 'Saving', 'Save')} disabled={!dirty || busy} />}
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1.75 }}>
-        {saved && !dirty
-          ? 'Saved. It applies from the next run.'
-          : 'Applies from the next run. Your queries stay as written; delete the ones you no longer want and the next top-up writes new ones for this market.'}
+        {locked
+          ? 'Pick your market now if you like — it is saved with your first run, and every run after that asks the engines from there.'
+          : saved && !dirty
+            ? 'Saved. It applies from the next run.'
+            : 'Applies from the next run. Your queries stay as written; delete the ones you no longer want and the next top-up writes new ones for this market.'}
       </Typography>
     </Group>
   )
