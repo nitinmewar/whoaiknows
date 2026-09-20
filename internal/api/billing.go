@@ -51,10 +51,13 @@ func (s *Server) checkout(w http.ResponseWriter, r *http.Request, u db.User) {
 	if !s.Billing.Sold(plan) {
 		// The plan is in the table but has no Polar product behind it, which
 		// is what an unset env var looks like. Say so rather than sending the
-		// customer to the other plan's checkout.
+		// customer to another plan's checkout — and name the plan, because
+		// with three tiers "that plan" does not tell support which product id
+		// is missing. PlanKey already proved it is in the table.
+		p, _ := billing.PlanByKey(plan)
 		log.Printf("checkout: no Polar product configured for plan %q", plan)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"error": "That plan is not on sale yet. Email hello@whoaiknows.com and we will set it up."})
+			"error": p.Name + " is not on sale yet. Email hello@whoaiknows.com and we will set it up."})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)

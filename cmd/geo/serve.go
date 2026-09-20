@@ -212,12 +212,18 @@ func planCap(plan string, queries, competitors []string) (maxQueries int, q, c [
 
 // polarClient builds the Polar client with a product per plan.
 //
-// POLAR_PRODUCT_ID stays what it has always been, the Full plan's product,
-// so an existing deploy keeps working untouched. Every plan in billing.Plans
-// can also be named explicitly as POLAR_PRODUCT_ID_<KEY> — POLAR_PRODUCT_ID_
-// STARTER is the one that has to be created before the $79 tier can be sold.
+// POLAR_PRODUCT_ID stays what it has always been, the Company plan's
+// product, so an existing deploy keeps working untouched. Every plan in
+// billing.Plans can also be named explicitly as POLAR_PRODUCT_ID_<KEY>:
+// POLAR_PRODUCT_ID_INDIE and POLAR_PRODUCT_ID_STARTER are the two that have
+// to be created in Polar before $29 and $79 can be sold, and
+// POLAR_PRODUCT_ID_COMPANY_YEAR before $1,290 a year can. The loop reads the
+// table, so a tier added there is a variable that exists the same day — this
+// comment named STARTER while no such plan was in the table, and the variable
+// was read by nothing.
+//
 // A plan whose variable is unset is simply not on sale: checkout refuses it
-// by name rather than charging that customer at the other plan's price.
+// by name rather than charging that customer at another plan's price.
 func polarClient() *billing.Client {
 	c := billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL())
 	for _, p := range billing.Plans {

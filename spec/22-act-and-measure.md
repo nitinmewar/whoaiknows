@@ -328,6 +328,11 @@ lines of copy, ~400 lines, Company only).
 `Analytics bool`: Indie 3, 5, false; Company 10, 25, true. The bot audit
 is on both plans. The same shared-caller test covers the new fields.
 
+**Open since 2026-09-20: there is no Starter row here.** 19 §4.1 was amended
+to three paid plans and this section was written for two. Nothing in it is
+built yet, and its amendment marks this row open rather than guessing at it,
+so do not build these three fields until the author gives Starter its values.
+
 ## 8. Schema (one migration, `013_act.sql`)
 
 ```

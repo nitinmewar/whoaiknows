@@ -89,8 +89,9 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const nav = useNavigate()
   const [params] = useSearchParams()
   const claim = params.get('claim') ?? ''
-  // The landing's pricing CTAs link here as /signup?plan=starter and
-  // ?plan=full. Nothing used to read that, so the choice was lost between the
+  // The landing's pricing CTAs link here as /signup?plan=indie, ?plan=starter
+  // and ?plan=company; ?plan=full is the live page's older word for $129.
+  // Nothing used to read the parameter, so the choice was lost between the
   // pricing table and the till — and the till charged $129 either way.
   // Remembered on render rather than on submit: a magic link leaves this page
   // and comes back through /auth/magic, and the pick has to survive that.

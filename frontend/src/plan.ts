@@ -3,7 +3,7 @@ import type { Tone } from './theme'
 
 type User = Me['user']
 
-// The plan table. Two tiers, and every price, name and cap the app says out
+// The plan table. Three tiers, and every price, name and cap the app says out
 // loud is in this one literal, so a price change is one edit and cannot
 // half-land.
 //
@@ -14,6 +14,7 @@ type User = Me['user']
 // matches them literally.
 export const PLANS = [
   { key: 'indie', name: 'Indie', price: '$29 a month', queries: 10, rivals: 3, perDomain: true, yearPrice: '' },
+  { key: 'starter', name: 'Starter', price: '$79 a month', queries: 25, rivals: 3, perDomain: false, yearPrice: '' },
   { key: 'company', name: 'Company', price: '$129 a month', queries: 50, rivals: 5, perDomain: false, yearPrice: '$1,290 a year' },
 ] as const
 
@@ -43,12 +44,14 @@ export const limitsFor = (key: string) => {
   return { queries: p.queries, rivals: p.rivals }
 }
 
-// The ?plan= words the live landing's pricing CTAs send, mapped onto the
-// table. They are the page's own names for these two tiers and they are in
-// links already out in the world, so they resolve rather than being dropped.
-// Go's billing.PlanKey does the same for the checkout call; this copy is what
-// lets the Billing page mark the card the visitor clicked.
-const LEGACY: Record<string, PlanKey> = { starter: 'indie', full: 'company' }
+// The ?plan= words the landing's CTAs have sent that are not keys in the
+// table. 'full' is the live page's word for the $129 plan and it is in links
+// already out in the world, so it resolves rather than being dropped.
+//
+// 'starter' is no longer aliased: it is a key now, at the $79 the link that
+// carries it promised. Go's billing.legacySlugs says the same, and
+// TestThePlanTableMatchesTheApp fails if this file names a plan Go does not.
+const LEGACY: Record<string, PlanKey> = { full: 'company' }
 
 const planKey = (raw: string | null | undefined): PlanKey | null =>
   !raw ? null : (PLANS.find(p => p.key === raw)?.key ?? LEGACY[raw] ?? null)

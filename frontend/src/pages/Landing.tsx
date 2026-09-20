@@ -64,14 +64,16 @@ const ENGINES: { id: string; who: ReactNode }[] = [
 // the ten-segment index, at the source's own coordinates
 const SEGS = [0, 100.9, 201.8, 302.7, 403.6, 504.4, 605.3, 706.2, 807.1, 908]
 
-// The two paid plans are billing.Plans, mirrored in plan.ts under a Go test
+// The three paid plans are billing.Plans, mirrored in plan.ts under a Go test
 // that reads that file (TestThePlanTableMatchesTheApp). The cards take their
 // name, price, caps and both conditions — per domain, the annual price — from
 // there instead of repeating them. This page is the loudest place the product
 // says a price and it was the last surface still saying them by hand: it sold
-// a $79 "Starter" that spec/19 §4.1 deleted on 2026-09-14, linking to a
-// checkout that charged $129. Only the sentences below are the page's.
-const [INDIE, COMPANY] = PLANS
+// a $79 "Starter" linking to a checkout that charged $129. The $79 tier is
+// back, by the author's decision of 2026-09-20 (spec/19 §4.1, amended), and
+// this time it is a row in the table, so the link and the till agree.
+// Only the sentences below are the page's.
+const [INDIE, STARTER, COMPANY] = PLANS
 // "$29 a month" splits into the figure the button and the card show, and the
 // period beside it. PerDomain is the rest of the price, not a footnote — the
 // Billing page renders it in the same words.
@@ -700,17 +702,6 @@ export default function Landing() {
         </div>
         <div className="prices">
           <div className="price">
-            <h3 className="price-lbl"><span className="lbl">Free rating</span></h3>
-            <p className="amount">$0</p>
-            <p className="price-sum">See where you stand today, in about a minute.</p>
-            <ul className="includes">
-              <li><span className="inc-k">Buyer questions</span><span className="inc-v"><span data-placeholder="free-rating-questions">10</span></span></li>
-              <li><span className="inc-k">Rivals</span><span className="inc-v">Up to 3, found for you</span></li>
-              <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
-            </ul>
-            <a className="btn btn-line" href="#closing" data-primary="">Rate my site</a>
-          </div>
-          <div className="price">
             <h3 className="price-lbl"><span className="lbl">{INDIE.name}</span></h3>
             <p className="amount">{amount(INDIE.price)} <span className="amount-per">{period(INDIE)}</span></p>
             <p className="price-sum">For one product. Asked again every Monday, with the fixes written for you.</p>
@@ -721,7 +712,23 @@ export default function Landing() {
             </ul>
             <RouterLink className="btn btn-line" to={`/signup?plan=${INDIE.key}`}>Start at {amount(INDIE.price)}</RouterLink>
           </div>
+          {/* The middle tier carries the field, the ink hairline and the ink
+              button (PRODUCT.md, 2026-09-20, second entry). No badge: the
+              emphasis marks the plan without telling the readers of the other
+              two that they are choosing wrong, and the three summary lines
+              are the ladder that gives it its reason. */}
           <div className="price is-pick">
+            <h3 className="price-lbl"><span className="lbl">{STARTER.name}</span></h3>
+            <p className="amount">{amount(STARTER.price)} <span className="amount-per">{period(STARTER)}</span></p>
+            <p className="price-sum">For a product with more than one kind of buyer, and more of their questions.</p>
+            <ul className="includes">
+              <li><span className="inc-k">Buyer questions</span><span className="inc-v">{STARTER.queries}</span></li>
+              <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {STARTER.rivals}, you choose</span></li>
+              <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
+            </ul>
+            <RouterLink className="btn btn-ink" to={`/signup?plan=${STARTER.key}`}>Start at {amount(STARTER.price)}</RouterLink>
+          </div>
+          <div className="price">
             <h3 className="price-lbl"><span className="lbl">{COMPANY.name}</span></h3>
             <p className="amount">{amount(COMPANY.price)} <span className="amount-per">{period(COMPANY)}</span></p>
             {/* The annual price is named, not buttoned, exactly as the Billing
@@ -734,7 +741,7 @@ export default function Landing() {
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {COMPANY.rivals}, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">All six</span></li>
             </ul>
-            <RouterLink className="btn btn-ink" to={`/signup?plan=${COMPANY.key}`}>Start at {amount(COMPANY.price)}</RouterLink>
+            <RouterLink className="btn btn-line" to={`/signup?plan=${COMPANY.key}`}>Start at {amount(COMPANY.price)}</RouterLink>
           </div>
         </div>
       </section>

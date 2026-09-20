@@ -117,9 +117,9 @@ func (s *Server) putQueries(w http.ResponseWriter, r *http.Request, u db.User) {
 	if !decodeUpTo(w, r, &req, listBodyLimit) {
 		return
 	}
-	// The cap is the account's plan's, not a constant: a Starter account buys
-	// 25 questions and a Full one 50. u is already in hand, so this costs no
-	// query. spec/21 §8.
+	// The cap is the account's plan's, not a constant: Indie buys 10 buyer
+	// questions, Starter 25 and Company 50 (spec/19 §4.1, amended
+	// 2026-09-20). u is already in hand, so this costs no query.
 	maxQueries, _ := billing.Limits(u.Plan)
 	list, ok := cleanList(req.Queries, maxQueries, maxQueryLen)
 	if !ok {

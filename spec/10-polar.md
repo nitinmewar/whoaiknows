@@ -47,7 +47,16 @@ Status map: `active`, `trialing` → active; `past_due` → past_due;
 `POLAR_ACCESS_TOKEN` (organization token with `checkouts:write` and
 `customer_sessions:write`), `POLAR_WEBHOOK_SECRET`, `POLAR_PRODUCT_ID`,
 and `POLAR_SERVER`, `production` unless set to `sandbox`, which points the
-client at sandbox-api.polar.sh. Without a token the billing endpoints answer
+client at sandbox-api.polar.sh.
+
+One product per plan, since 19 §4.1's amendment of 2026-09-20: each tier in
+`billing.Plans` reads `POLAR_PRODUCT_ID_<KEY>`, and a plan sold annually
+reads `POLAR_PRODUCT_ID_<KEY>_YEAR` as well, because Polar carries the
+recurring interval on the product. `POLAR_PRODUCT_ID` stays what it was, the
+Default plan's product, so an existing deploy is untouched. A plan with no
+product is not on sale: checkout answers 503 naming it rather than charging
+another plan's product. The list of variables and which exist is in the
+README. Without a token the billing endpoints answer
 503 and the page says so. Discount codes are allowed at checkout: a 100%
 code is how a live checkout is tested without a charge.
 
