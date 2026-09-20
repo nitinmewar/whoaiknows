@@ -43,7 +43,7 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `GEO_RUN_MAX_USD`, `GEO_TRACKED_DAILY_USD` | 15, 25 | cost cap per tracked run, and across all tracked runs per UTC day |
 | `GEO_OWNER_EMAIL` | | mailed when a tracked run fails for good or the daily cap refuses one |
 | `GEO_ADMIN_EMAILS` | | comma-separated accounts that may open `/app/admin`; everyone else gets 404 |
-| `GEO_ENGINES` | `chatgpt,gemini,perplexity,aio,claude` | add `grok` to enable it |
+| `GEO_ENGINES` | `chatgpt,gemini,perplexity,aio,claude` | overrides `engine.Names`; a name with no model is skipped with a warning |
 | `DATABASE_URL` | | Postgres DSN for `serve` |
 | `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 100 | free-rating limits |
 | `GEO_HASH_SALT` | | salt for IP hashing (set in prod) |

@@ -3,7 +3,7 @@ import { Alert, Box, Button, Stack, Typography } from '@mui/material'
 import type { SxProps, Theme } from '@mui/material/styles'
 import { useApp } from '../AppLayout'
 import { Card, PageHead, Tag } from '../components/ui'
-import { ApiError, billingCheckout, billingPortal } from '../api'
+import { ApiError, allEngines, billingCheckout, billingPortal } from '../api'
 import { PLANS, PICK, amount, period, planFor, planMeta, pickedPlan, startPlanLabel } from '../plan'
 import { busyAction } from '../components/busy'
 import { mono, useTokens } from '../theme'
@@ -137,7 +137,7 @@ function CurrentPlan({ u, plan, busy, err, onPortal }: {
           <Ladders sx={{ width: { xs: 1, md: 360 }, flex: 'none' }}>
             <Ladder k="Buyer questions" v={tier.queries} />
             <Ladder k="Rivals" v={`Up to ${tier.rivals}, you choose`} />
-            <Ladder k="AI assistants" v="All six" />
+            <Ladder k="AI assistants" v={allEngines} />
           </Ladders>
         )}
       </Stack>
@@ -211,7 +211,7 @@ function PlanChoice({ busy, opening, onPick }: { busy: boolean; opening: string 
           <Ladders sx={{ alignSelf: 'start' }}>
             <Ladder k="Buyer questions" v={p.queries} />
             <Ladder k="Rivals" v={`Up to ${p.rivals}, you choose`} />
-            <Ladder k="AI assistants" v="All six" />
+            <Ladder k="AI assistants" v={allEngines} />
           </Ladders>
 
           <Button
