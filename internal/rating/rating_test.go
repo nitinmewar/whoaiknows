@@ -198,6 +198,129 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// stageDeps returns the same deps TestRun uses: three engines, one that
+// never answers because it has no key, so a stage-timing test sees a real
+// judge call count (two engines, not three) and a real missing-answer engine.
+func stageDeps(c *llm.Client) Deps {
+	return Deps{
+		LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c), engine.NewLLM("perplexity", "perp/model", c), engine.NewSerper("", c.HTTP)},
+	}
+}
+
+// Every stage the pipeline runs through is timed and recorded once, in
+// order, with the calls it made (spec/27).
+func TestRunRecordsEveryStageOnceInOrder(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := stageDeps(c)
+	deps.Crawler = cr
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Stage{
+		{Name: "crawl", Calls: 0},
+		{Name: "profile", Calls: 1},
+		{Name: "queries", Calls: 1},
+		{Name: "engines", Calls: 9},
+		{Name: "engines/chatgpt", Calls: 3},
+		{Name: "engines/perplexity", Calls: 3},
+		{Name: "engines/aio", Calls: 3},
+		{Name: "judge", Calls: 2}, // aio never answers, so it never reaches the judge
+		{Name: "analyze", Calls: 3},
+	}
+	if len(r.Stages) != len(want) {
+		t.Fatalf("stages = %+v, want %d entries", r.Stages, len(want))
+	}
+	for i, w := range want {
+		g := r.Stages[i]
+		if g.Name != w.Name || g.Calls != w.Calls || g.Seconds <= 0 {
+			t.Fatalf("stage %d = %+v, want name=%s calls=%d seconds>0", i, g, w.Name, w.Calls)
+		}
+	}
+}
+
+// The live page shows elapsed time per finished stage, so the last snapshot
+// a run reports must carry every stage that finished (spec/27).
+func TestRunProgressCarriesTheFinishedStages(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := stageDeps(c)
+	deps.Crawler = cr
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var last Progress
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{
+		BaseURL: s.URL, Queries: 3, Pages: 5,
+		OnProgress: func(p Progress) {
+			mu.Lock()
+			defer mu.Unlock()
+			last = p
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(last.Stages) != len(r.Stages) {
+		t.Fatalf("last progress stages = %+v, want the run's %+v", last.Stages, r.Stages)
+	}
+	for i, s := range r.Stages {
+		if last.Stages[i] != s {
+			t.Fatalf("last progress stage %d = %+v, want %+v", i, last.Stages[i], s)
+		}
+	}
+}
+
+// The log line is the before-and-after evidence spec/27 asks for: it names
+// every stage the run went through and the total.
+func TestRunLogsTheStageLine(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := stageDeps(c)
+	deps.Crawler = cr
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	if _, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5}); err != nil {
+		t.Fatal(err)
+	}
+	l := logs.String()
+	if !strings.Contains(l, "rating acmewidgets.com:") {
+		t.Fatalf("log = %q, want the run's stage line", l)
+	}
+	for _, name := range []string{"crawl", "profile", "queries", "engines", "engines/chatgpt", "engines/perplexity", "engines/aio", "judge", "analyze", "total"} {
+		if !strings.Contains(l, name+" ") {
+			t.Fatalf("log = %q, missing stage %q", l, name)
+		}
+	}
+}
+
 // A tracked run supplies its own query list and competitors: the customer edits
 // them, so the pipeline must not regenerate or ignore them.
 func TestRunWithFixedQueriesAndCompetitors(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math"
 	"net/url"
 	"sort"
 	"strings"
@@ -178,6 +179,9 @@ type Rating struct {
 	BlockedAIBots []string
 	CostUSD       float64
 	Duration      time.Duration
+	// Stages is where the minutes went: one entry per pipeline stage that
+	// ran, in the order it ran, timed (spec/27).
+	Stages []Stage
 }
 
 func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error) {
@@ -197,11 +201,23 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		}
 	}
 	report()
+	// stageStart marks the beginning of whatever stage is running; finishStage
+	// closes it out, records it on the rating and the live progress, and
+	// starts the clock on the next one.
+	stageStart := start
+	finishStage := func(name string, calls int) {
+		s := Stage{Name: name, Seconds: time.Since(stageStart).Seconds(), Calls: calls}
+		r.Stages = append(r.Stages, s)
+		prog.Stages = append(prog.Stages, s)
+		stageStart = time.Now()
+		report()
+	}
 
 	site, err := crawlSite(ctx, d.Crawler, domain, o)
 	if err != nil {
 		return nil, fmt.Errorf("crawl: %w", err)
 	}
+	finishStage("crawl", 0)
 	r.Signals, r.BlockedAIBots = site.Signals, site.BlockedAIBots
 	prog.Stage, prog.Pages, prog.Signals = "profile", len(site.Pages), &r.Signals
 	report()
@@ -209,6 +225,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	if r.Profile, err = d.LLM.Profile(ctx, site); err != nil {
 		return nil, fmt.Errorf("profile: %w", err)
 	}
+	finishStage("profile", 1)
 	r.CostUSD += r.Profile.CostUSD
 	// The market is recorded on the profile, so it is stored with the rating
 	// and reaches the query writer without another parameter.
@@ -220,15 +237,18 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	prog.Stage, prog.Name, prog.What = "queries", r.Profile.Name, r.Profile.What
 	report()
 	var scoutQs []string
-	if r.Queries, scoutQs, err = queries(ctx, d, r.Profile, o); err != nil {
+	var qCalls int
+	if r.Queries, scoutQs, qCalls, err = queries(ctx, d, r.Profile, o); err != nil {
 		return nil, fmt.Errorf("queries: %w", err)
 	}
+	finishStage("queries", qCalls)
 
 	// The live grid is matched with the same matcher as the final result, so
 	// the ticks a buyer watches land are the ticks the score is made of.
 	m := match.New(r.Profile.Name, domain, r.Profile.Aliases)
 	prog.Stage, prog.Queries, prog.Engines = "engines", r.Queries, engineNames(d.Engines)
 	report()
+	engineStart := stageStart // RunBudget dispatches every engine's jobs together
 	var pmu sync.Mutex
 	r.Answers = engine.RunBudget(ctx, d.Engines, r.Queries, d.Concurrency, o.MaxUSD, o.Market, func(a engine.Answer) {
 		pmu.Lock()
@@ -236,6 +256,30 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		prog.Answers = append(prog.Answers, Cell{Engine: a.Engine, Query: a.Query, Missing: a.Err != "", Mentioned: a.Err == "" && m.Mentioned(a.Text, a.CitedURLs)})
 		report()
 	})
+	finishStage("engines", len(r.Answers))
+	// Per engine, the simplest honest measure without threading dispatch
+	// timestamps through RunBudget: dispatch start to that engine's last
+	// answer (RanAt), which is its slowest call's finish.
+	for _, e := range d.Engines {
+		var last time.Time
+		calls := 0
+		for _, a := range r.Answers {
+			if a.Engine != e.Name() {
+				continue
+			}
+			calls++
+			if a.RanAt.After(last) {
+				last = a.RanAt
+			}
+		}
+		if calls == 0 {
+			continue
+		}
+		s := Stage{Name: "engines/" + e.Name(), Seconds: last.Sub(engineStart).Seconds(), Calls: calls}
+		r.Stages = append(r.Stages, s)
+		prog.Stages = append(prog.Stages, s)
+	}
+	report()
 	r.Models = map[string]string{}
 	for _, a := range r.Answers {
 		r.CostUSD += a.CostUSD
@@ -306,6 +350,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 			res.Accuracy, res.Claims = "", nil
 		}
 	}
+	finishStage("judge", len(byEngine))
 
 	// After the tracked queries, on what is left of the budget, and judged on
 	// their own: no scout answer is ever in Results (spec/25 §2).
@@ -314,6 +359,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		var cost float64
 		r.Scouts, scoutAnswers, cost = askScouts(ctx, d, r.Profile, scoutQs, o, m, r.CostUSD)
 		r.CostUSD += cost
+		finishStage("scouts", len(scoutAnswers))
 	}
 
 	r.Overall = score.Compute(toScore(r.Results, ""), r.Signals)
@@ -338,6 +384,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		<-pagesDone
 		r.Pages = pageNotes(r, cands, got, o.KnownPages, m)
 		linkPages(r)
+		finishStage("pages", len(got))
 	}
 	// After the pages, because a read page's title is what tells a ranked list
 	// from an ordinary page when the path says nothing (spec/22 §4.1).
@@ -403,20 +450,40 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	// The pages are written up after the analysis, because the move each
 	// note is written against comes from the host type the analysis assigns.
 	// Only pages read this run and not yet written up are sent.
+	analyzeCalls := 3 // rivals, analyze, artifacts, above
 	if ev := pageEvidence(r); len(ev) > 0 {
 		notes, cost, err := d.LLM.Pages(ctx, r.Profile, ev)
 		r.CostUSD += cost
+		analyzeCalls++
 		if err != nil {
 			log.Printf("rating %s: pages: %v", domain, err)
 		} else {
 			applyPageNotes(r, notes)
 		}
 	}
+	finishStage("analyze", analyzeCalls)
 	// Last, so nothing in the run above can read a scout by walking Answers:
 	// every index into Answers is a Results index until here.
 	r.Answers = append(r.Answers, scoutAnswers...)
 	r.Duration = time.Since(start)
+	log.Print(stageLine(domain, r.Stages, r.Duration))
 	return r, nil
+}
+
+// stageLine is the before-and-after evidence for spec/27: one line naming
+// every stage the run went through and where the minutes went.
+func stageLine(domain string, stages []Stage, total time.Duration) string {
+	parts := make([]string, 0, len(stages)+1)
+	for _, s := range stages {
+		secs := int(math.Round(s.Seconds))
+		if s.Calls != 0 {
+			parts = append(parts, fmt.Sprintf("%s %ds/%d calls", s.Name, secs, s.Calls))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s %ds", s.Name, secs))
+		}
+	}
+	parts = append(parts, fmt.Sprintf("total %ds", int(math.Round(total.Seconds()))))
+	return fmt.Sprintf("rating %s: %s", domain, strings.Join(parts, " · "))
 }
 
 func fallbackHeadline(r *Rating) string {
@@ -436,7 +503,7 @@ func fallbackHeadline(r *Rating) string {
 // are never dropped.
 // Scouts, when asked for, come out of the same generation as the top-up:
 // the survivors past the tracked list are the ones nobody is measuring yet.
-func queries(ctx context.Context, d Deps, p llm.Profile, o Options) (qs, scouts []string, err error) {
+func queries(ctx context.Context, d Deps, p llm.Profile, o Options) (qs, scouts []string, calls int, err error) {
 	seen := map[string]bool{}
 	var out []string
 	add := func(q string) {
@@ -451,17 +518,18 @@ func queries(ctx context.Context, d Deps, p llm.Profile, o Options) (qs, scouts 
 	}
 	need := max(o.Queries-len(out), 0)
 	if need+o.Scouts == 0 {
-		return out, nil, nil
+		return out, nil, 0, nil
 	}
+	calls = 1
 	gen, err := d.LLM.Queries(ctx, p, need+o.Scouts, o.Good, o.Avoid)
 	if err != nil {
 		// A tracked run still has the customer's own list; only a run with
 		// nothing to ask is a failure.
 		if len(out) > 0 {
 			log.Printf("rating %s: query top-up: %v", p.Domain, err)
-			return out, nil, nil
+			return out, nil, calls, nil
 		}
-		return nil, nil, err
+		return nil, nil, calls, err
 	}
 	// The tracked list is filled first: the ruler before anything beside it.
 	for _, q := range Dedupe(gen, append(append([]string{}, out...), o.Avoid...)) {
@@ -471,7 +539,7 @@ func queries(ctx context.Context, d Deps, p llm.Profile, o Options) (qs, scouts 
 			scouts = append(scouts, strings.TrimSpace(q))
 		}
 	}
-	return out, scouts, nil
+	return out, scouts, calls, nil
 }
 
 // pinCompetitors puts the tracked names first, keeping their measured counts,
