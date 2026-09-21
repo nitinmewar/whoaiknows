@@ -11,32 +11,16 @@ import { mono, useTokens } from '../theme'
 // spa() to index.html and answered 200, so the footer of every public page —
 // on a product taking subscription payments — pointed at the marketing page.
 //
-// ---------------------------------------------------------------------------
-// AUTHOR REVIEW REQUIRED BEFORE MERGE.
-//
-// Every factual claim below was read out of this repository's own code and
-// schema, and nothing describes a practice the product does not have. That is
-// as far as an engineer can take it. What the company *promises* — who the
-// contracting entity is, where it is, whose law governs, what a refund is
-// worth, what liability is capped at — is not in the code and is not invented
-// here. Those sit in the text as [BRACKETED CAPITALS] and must be filled in or
-// struck out by the author, who is the one who will be held to them.
-//
-// The placeholders, in one list, so none is missed:
-//   [COMPANY LEGAL NAME]            the contracting entity, both pages
-//   [REGISTERED ADDRESS]            privacy §1 and terms §1
-//   [COUNTRY OF INCORPORATION]      terms §1
-//   [GOVERNING LAW AND COURTS]      terms §14
-//   [REFUND POLICY]                 terms §7 — see the PR notes; there is no
-//                                   refund policy anywhere in the product today
-//   [LIABILITY CAP]                 terms §12
-//   [EU/UK REPRESENTATIVE]          privacy §9, only if the entity sits outside
-//                                   the EU and UK and sells into them
-//   [SUPERVISORY AUTHORITY]         privacy §9, follows from the jurisdiction
+// Every factual claim below was read out of this repository's code and schema.
+// The promises that are not in the code — who the controller is, the refund
+// stance, the liability cap, governing law — were decided by the author on
+// 2026-09-21 and live in the text, not in a config.
 // ---------------------------------------------------------------------------
 
 const UPDATED = '21 September 2026'
 const CONTACT = 'hello@whoaiknows.com'
+const OWNER = 'Nitin Mewar'
+const BASED_IN = 'India'
 
 // The reading measure for a document. The product's own prose sits at 40ch
 // because it is captions and notes; this is a page someone reads end to end.
@@ -115,8 +99,9 @@ export function PrivacyPage() {
 
       <Section n={1} title="Who this is about">
         <P>
-          Who AI Knows is run by [COMPANY LEGAL NAME], of [REGISTERED ADDRESS]. We decide what
-          happens to the personal data described here, which makes us its controller. Write to us
+          Who AI Knows is an independent product, built and run by {OWNER} in {BASED_IN}. There
+          is no company behind it; &ldquo;we&rdquo; on this page means him. We decide what happens
+          to the personal data described here, which makes us its controller. Write to us
           at <Mail /> about anything on this page.
         </P>
       </Section>
@@ -254,8 +239,12 @@ export function PrivacyPage() {
             would any other visitor.
           </Row>
           <Row>
-            <Term>[HOSTING AND CDN PROVIDER]</Term> — running the service. Their edge logs contain
-            IP addresses, as the logs of any web host do.
+            <Term>Railway</Term> — runs the service and its database.
+          </Row>
+          <Row>
+            <Term>Cloudflare</Term> — the DNS and the proxy every request passes through on its
+            way to Railway. Both keep the IP addresses of requests in their logs, as any web host
+            does.
           </Row>
         </Rows>
       </Section>
@@ -288,7 +277,7 @@ export function PrivacyPage() {
           If you are in the UK or the EU, the law gives you the right to see what we hold, to have
           it corrected, to have it deleted, to get it in a portable form, to object to how we use
           it, and to ask us to restrict what we do with it while something is being sorted out.
-          Section 8 is how you use any of them. You can also complain to [SUPERVISORY AUTHORITY].
+          Section 8 is how you use any of them. You can also complain to the data protection authority where you live.
         </P>
         <P>
           Our lawful bases: performing the contract, for everything the product does for a paying
@@ -296,15 +285,14 @@ export function PrivacyPage() {
           keeping the service secure; and consent, for analytics, which you can withdraw in
           section 5 as easily as you gave it.
         </P>
-        <P>[EU/UK REPRESENTATIVE, IF THE ENTITY IS OUTSIDE BOTH.]</P>
       </Section>
 
       <Section n={10} title="Where the data is">
         <P>
-          The service and its database run in [HOSTING REGION]. The companies in section 6 process
-          data in their own regions, which may be outside the UK and the EU; where that is so,
-          transfers rely on the standard contractual clauses or the provider&rsquo;s own approved
-          transfer mechanism.
+          The service and its database are hosted by Railway. Railway and the other companies in
+          section 6 process data in their own regions, which may be outside the UK, the EU and the
+          country you live in; where that is so, transfers rely on the standard contractual clauses
+          or the provider&rsquo;s own approved transfer mechanism.
         </P>
       </Section>
 
@@ -338,9 +326,9 @@ export function TermsPage() {
 
       <Section n={1} title="Who you are agreeing with">
         <P>
-          These terms are between you and [COMPANY LEGAL NAME], a company incorporated in
-          [COUNTRY OF INCORPORATION] at [REGISTERED ADDRESS]. Using Who AI Knows means accepting
-          them. If you are agreeing on behalf of a company, you are saying you may.
+          These terms are between you and {OWNER}, who builds and runs Who AI Knows as an
+          independent product from {BASED_IN}. Using Who AI Knows means accepting them. If you
+          are agreeing on behalf of a company, you are saying you may.
         </P>
       </Section>
 
@@ -421,11 +409,12 @@ export function TermsPage() {
       </Section>
 
       <Section n={7} title="Refunds">
-        <P>[REFUND POLICY. There is none anywhere in the product today, and this page must not
-          invent one. Decide the answer to two questions and write it here in plain English: is a
-          part-used period refundable, and within what window. Note for the author, to be deleted
-          before this ships: a refund issued in Polar does not cancel the subscription or close off
-          access in the product — that is a separate action, and today it is a manual one.]</P>
+        <P>
+          A plan runs to the end of the period you paid for. Cancelling stops the next charge; it
+          does not refund the current one, and we do not refund part-used periods. If a charge was
+          a mistake — you were billed after cancelling, or billed twice — write to <Mail /> and we
+          put it right.
+        </P>
       </Section>
 
       <Section n={8} title="What you may not do">
@@ -499,7 +488,7 @@ export function TermsPage() {
           Beyond that: we are not liable for lost profits, lost revenue, lost business or lost
           data, or for anything that follows indirectly from using the service — including any
           decision made on the strength of a rating. Our total liability for everything else is
-          capped at [LIABILITY CAP].
+          capped at what you paid us in the twelve months before the claim.
         </P>
       </Section>
 
@@ -514,8 +503,8 @@ export function TermsPage() {
 
       <Section n={14} title="Law">
         <P>
-          These terms are governed by the law of [GOVERNING LAW AND COURTS], and that is where any
-          dispute is settled. If you are a consumer rather than a business, this does not take away
+          These terms are governed by the law of {BASED_IN}, and its courts are where any dispute
+          is settled. If you are a consumer rather than a business, this does not take away
           rights your own country gives you.
         </P>
       </Section>
