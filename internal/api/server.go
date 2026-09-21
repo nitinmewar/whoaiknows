@@ -59,6 +59,7 @@ type Server struct {
 
 	once                                               sync.Once
 	loginIP, loginEmail, signupIP, magicEmail, magicIP *limiter
+	iconIP                                             *limiter
 }
 
 // initLimits runs from Handler, so a Server built in a test needs no extra setup.
@@ -69,6 +70,9 @@ func (s *Server) initLimits() {
 		s.signupIP = newLimiter(5, time.Hour)
 		s.magicEmail = newLimiter(3, 15*time.Minute)
 		s.magicIP = newLimiter(10, time.Hour)
+		// Counts icon-service fetches, not icon requests (see s.icon): a
+		// rating page is about fifteen hosts, so this is several pages a minute.
+		s.iconIP = newLimiter(90, time.Minute)
 	})
 }
 
@@ -164,6 +168,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/billing/webhook", s.billingWebhook)
 	mux.HandleFunc("GET /api/r/{slug}", s.result)
 	mux.HandleFunc("GET /api/r/{slug}/full", s.full)
+	mux.HandleFunc("GET /api/icon/{host}", s.icon)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	// Ahead of the catch-all, and exact patterns so Go's mux prefers them:
 	// both used to fall through spa() and answer index.html as text/html.
@@ -241,12 +246,10 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		h := w.Header()
 		// connect-src carries api.openpanel.dev: the analytics SDK is bundled
 		// with the app (so script-src 'self' covers it) and POSTs its events
-		// there. img-src carries icons.duckduckgo.com for exactly one image:
-		// the favicon of the domain the signed-in account tracks, in the app
-		// rail's header. Every other brand in the product is drawn as a
-		// monogram, so a customer's competitor set is never announced to an
-		// icon service. Fonts and scripts stay 'self'.
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://icons.duckduckgo.com; connect-src 'self' https://api.openpanel.dev; frame-ancestors 'none'")
+		// there. img-src is 'self' again: favicons come through /api/icon on
+		// this origin (icon.go), so no visitor's browser asks an icon service
+		// about the hosts on a page. Fonts and scripts stay 'self'.
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.openpanel.dev; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		if s.Secure {

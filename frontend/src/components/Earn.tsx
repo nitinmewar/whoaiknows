@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Box, Button, Skeleton, Stack, Typography } from '@mui/material'
-import { Card, PageLink, Tag, tabular } from './ui'
+import { Card, PageLink, SiteMark, Tag, tabular } from './ui'
 import {
   citedIn, engineShort, externalShareLine, getOpportunities, kindLabel, oppActions, oppStatusLabel,
   requestOutreach, setOpportunityStatus, type Opportunity,
@@ -96,6 +96,8 @@ export function EarnTeaser({ list, total }: { list: Opportunity[]; total: number
       <Stack sx={{ gap: 1 }}>
         {list.map((o) => (
           <Card key={o.URL} sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
+            {/* Public page, so the host's own mark (see SiteMark). */}
+            <SiteMark domain={o.Host} size={16} own={false} />
             <PageLink url={o.URL} host={o.Host} />
             <Tag tone={kindTone[o.Kind] ?? 'neutral'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
             <Typography variant="body2" color="text.secondary" sx={{ ...tabular, ml: 'auto' }}>{citedIn(o.Answers)}</Typography>

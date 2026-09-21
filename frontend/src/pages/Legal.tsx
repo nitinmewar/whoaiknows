@@ -236,9 +236,11 @@ export function PrivacyPage() {
             <Term>OpenPanel</Term> — page-view analytics, and only after you have said yes.
           </Row>
           <Row>
-            <Term>DuckDuckGo</Term> — one image. The dashboard draws the favicon of the domain you
-            track, which means asking their icon service for it. Every other logo in the product is
-            drawn as a monogram, so your competitors are never named to anyone.
+            <Term>DuckDuckGo</Term> — site icons. Our server asks their icon service for the favicon
+            of the domain you track, and of the sites a public rating already names, then serves it
+            from our own domain. Your browser never contacts them, and they are told a hostname and
+            nothing about you. Inside the dashboard your competitors are drawn as monograms, so the
+            set you track is never named to anyone.
           </Row>
           <Row>
             <Term>Our own crawler</Term> — not a third party, but worth saying plainly: producing a
