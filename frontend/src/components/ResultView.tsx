@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Box, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography, Alert } from '@mui/material'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
@@ -6,14 +6,16 @@ import { motion, useMotionValue, useTransform, animate, useReducedMotion } from 
 import { Link as RouterLink } from 'react-router-dom'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { band, buyerLine, engineShort, pageHost, type Lost, type Rating, type Result, type SOVRow } from '../api'
 import { coverageLine } from '../overview'
-import { PRICE } from '../plan'
+import { PLANS } from '../plan'
 import { ease, mono } from '../theme'
-import { EngineName } from './EngineLogo'
+import { EngineLogo, EngineName } from './EngineLogo'
 import { BarRows, Figure, InsetGroup, Panel } from './app/blocks'
-import { BrandRow, Card, MetricCell, PageLink, Stat, StatRow, Tag, tabular } from './ui'
+import { BrandRow, Card, MetricCell, PageLink, SiteMark, Stat, StatRow, Tag, tabular } from './ui'
 import { EarnTeaser } from './Earn'
+import { PlansDialog } from './PlansDialog'
 import type { Tone } from '../theme'
 
 export const bandTone: Record<string, Tone> = { success: 'good', warning: 'warn', error: 'bad' }
@@ -252,6 +254,38 @@ function shareRows(r: Rating, named: number): SOVRow[] {
   return five
 }
 
+// A brand's real mark, on the public page only (see SiteMark for why there).
+// A share-of-voice row carries a NAME, never a domain, and a guessed
+// `${name}.com` would print a stranger's logo beside a brand. So the mark is
+// only ever one the run itself vouches for: yours is the rated domain, an
+// assistant is its vendor mark from this repository, and anyone else is a
+// host the engines cited whose label IS the brand's name ("Mem0" and
+// mem0.ai, "River City Bicycles" and rivercitybicycles.com). No match keeps
+// the monogram.
+// ponytail: exact label match only, so "Notion Labs" misses notion.so; carry
+// a domain per competitor from the judge if the misses start to show.
+const assistants: Record<string, string> = {
+  chatgpt: 'chatgpt', openai: 'chatgpt', claude: 'claude', anthropic: 'claude',
+  gemini: 'gemini', googlegemini: 'gemini', perplexity: 'perplexity', perplexityai: 'perplexity',
+}
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+function brandHost(name: string, hosts: string[]): string | undefined {
+  const n = squash(name)
+  if (n.length < 3) return undefined
+  return hosts
+    .filter((h) => h.replace(/^www\./, '').split('.').slice(0, -1).some((l) => squash(l) === n))
+    .sort((a, b) => a.length - b.length)[0]
+}
+
+function brandMark(row: SOVRow, r: Rating, size = 20): React.ReactNode {
+  if (row.Own) return <SiteMark domain={r.Domain} size={size} />
+  const engine = assistants[squash(row.Brand)]
+  if (engine) return <EngineLogo engine={engine} size={size} />
+  const host = brandHost(row.Brand, (r.Sources ?? []).filter((x) => !x.Own).map((x) => x.Host))
+  return host ? <SiteMark domain={host} size={size} own={false} /> : undefined
+}
+
 // The winner's name, marked, in an engine's own words. The text is untrusted
 // engine output: it is rendered as text, and only the name is wrapped.
 function Marked({ text, name }: { text: string; name: string }) {
@@ -272,9 +306,15 @@ function Marked({ text, name }: { text: string; name: string }) {
   return <>{out}</>
 }
 
-export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0 }: {
-  r: Rating; lost?: Lost | null; fullHref?: string; opportunitiesTotal?: number
+// `fullHref` is set for a reader who can open the full report, and only then.
+// Everyone else gets the plans in a dialog, on this page: the CTA used to
+// send them to /r/:slug/full to be told there, a page later, that it costs
+// $129 — one plan, when three are sold. `paywall` opens that dialog on
+// arrival, for a reader the full report's 402 sent back here.
+export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0, paywall = false }: {
+  r: Rating; lost?: Lost | null; fullHref?: string; opportunitiesTotal?: number; paywall?: boolean
 }) {
+  const [plans, setPlans] = useState(paywall)
   const b = band(r.Overall.Score)
   const guess = buyerLine(r.Profile)
   const answered = r.Results.filter((x) => !x.Missing)
@@ -306,8 +346,13 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0 }
     <Stack sx={{ gap: 5 }}>
       {/* 1 · the verdict, and 2 · the three counts under it. */}
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="min-w-0 overflow-hidden rounded-md border border-rule bg-card">
-          <div className="grid min-w-0 gap-5 p-5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-10">
+        {/* From `lg` the three counts stand beside the verdict instead of
+            under it. Under it, the verdict's 62ch measure ended halfway across
+            an 84rem card and the right half was bare paper; the counts are
+            the verdict's evidence, so they take that half. The InsetGroup is
+            auto-fit, so a 300px column stacks it with no second layout. */}
+        <div className="grid min-w-0 overflow-hidden rounded-md border border-rule bg-card lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="grid min-w-0 content-start gap-5 p-5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-10">
             <div className="min-w-0">
               <Figure label="Score" value={r.Overall.Score} unit="/100" size={64} />
               <div className="mt-3"><Badge tone={bandTone[b.color]}>{b.label}</Badge></div>
@@ -315,17 +360,18 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0 }
             <div className="min-w-0">
               {/* The verdict line, spec/26 §2.1. The domain is said once: it is
                   the subject of the sentence, not a label above it. */}
-              <h1 className="min-w-0 text-[22px] font-normal leading-tight tracking-[-0.018em] break-words sm:text-[26px]">
-                {r.Domain} scores {r.Overall.Score} of 100
+              <h1 className="flex min-w-0 items-center gap-2.5 text-[22px] font-normal leading-tight tracking-[-0.018em] sm:text-[26px]">
+                <SiteMark domain={r.Domain} size={26} />
+                <span className="min-w-0 break-words">{r.Domain} scores {r.Overall.Score} of 100</span>
               </h1>
-              <p className="mt-2 max-w-[52ch] text-[17px] leading-relaxed">
+              <p className="mt-2 max-w-[62ch] text-[17px] leading-relaxed">
                 Named in {named} of {attempted} answers; competitors appear in {rivals}.
               </p>
-              {r.Headline && <p className="mt-2 max-w-[62ch] text-sm text-muted-foreground">{r.Headline}</p>}
-              {guess && <p className="mt-2 max-w-[62ch] text-sm text-muted-foreground">{guess}</p>}
+              {r.Headline && <p className="mt-2 max-w-[72ch] text-sm text-muted-foreground">{r.Headline}</p>}
+              {guess && <p className="mt-2 max-w-[72ch] text-sm text-muted-foreground">{guess}</p>}
             </div>
           </div>
-          <InsetGroup min={210}>
+          <InsetGroup min={210} className="lg:auto-rows-fr lg:[&>*]:content-center">
             <Figure label="Recommended" value={recommended} unit={`of ${attempted}`} size={24}
               note="Named first in the answer" />
             <Figure label="Named" value={named} unit={`of ${attempted}`} size={24}
@@ -360,7 +406,7 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0 }
               label: (
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="w-4 flex-none text-right font-mono tabular-nums text-faint">{i + 1}</span>
-                  <BrandRow name={row.Brand} own={row.Own} bold={row.Own} suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
+                  <BrandRow name={row.Brand} own={row.Own} bold={row.Own} mark={brandMark(row, r)} suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
                 </span>
               ),
               value: <span className="text-muted-foreground">{row.Total}</span>,
@@ -383,8 +429,9 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0 }
               &hellip;<Marked text={lost.Excerpt} name={lost.Winner} />&hellip;
             </blockquote>
             {lost.Page && (
-              <p className="mt-3 min-w-0 text-sm text-muted-foreground">
-                It cited <PageLink url={lost.Page} host={pageHost(lost.Page)} />
+              <p className="mt-3 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
+                It cited <SiteMark domain={pageHost(lost.Page)} size={16} own={false} />
+                <PageLink url={lost.Page} host={pageHost(lost.Page)} />
               </p>
             )}
           </div>
@@ -432,15 +479,19 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0 }
             the text to paste, then see whether it moved.
           </p>
           <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
-            <Button asChild size="lg">
-              <RouterLink to={fullHref ?? '/#pricing'}>Track {r.Domain}</RouterLink>
-            </Button>
+            {fullHref ? (
+              <Button asChild size="lg"><RouterLink to={fullHref}>Open the full report</RouterLink></Button>
+            ) : (
+              <Button size="lg" onClick={() => setPlans(true)}>Track {r.Domain}</Button>
+            )}
             <p className="text-sm text-muted-foreground">
-              {PRICE}. The first run starts as soon as you approve your questions.
+              Plans start at {PLANS[0].price}. The first run starts as soon as you approve your questions.
             </p>
           </div>
         </div>
       </Panel>
+
+      <PlansDialog open={plans} onOpenChange={setPlans} domain={r.Domain} />
 
       {/* Below the fold, as today. */}
       <Card sx={{ p: 0, overflow: 'hidden' }}><EngineStrip r={r} /></Card>
@@ -461,6 +512,7 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0 }
                   borderBottom: i < Math.min(r.Sources!.length, 5) - 1 ? 1 : 0, borderColor: 'divider',
                 }}>
                   <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+                    <SiteMark domain={s.Host} size={16} own={s.Own} />
                     <Typography noWrap>{s.Host}</Typography>
                     {s.Own && <Tag tone="you">yours</Tag>}
                   </Stack>
@@ -475,5 +527,122 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0 }
         <EarnTeaser list={r.Opportunities ?? []} total={opportunitiesTotal} />
       </Box>
     </Stack>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Loading. The page used to wait behind ONE 320px grey slab, which says
+// "something" and then jumps to a layout it gave no hint of. These are the
+// page's own boxes — the same grid, the same panels, the same row heights —
+// with bones where the words go, so the content lands where the eye already
+// is and nothing moves when it does. Anything that changes the layout above
+// changes it here.
+// ---------------------------------------------------------------------------
+
+// A panel with its head band drawn and bones in the body.
+export function PanelSkeleton({ children, sub = true }: { children: React.ReactNode; sub?: boolean }) {
+  return (
+    <section className="flex min-w-0 flex-col overflow-hidden rounded-md border border-rule bg-card">
+      <header className="border-b border-rule px-4 py-3">
+        <Skeleton className="h-[22px] w-44 max-w-full" />
+        {sub && <Skeleton className="mt-1.5 h-4 w-64 max-w-full" />}
+      </header>
+      <div className="min-w-0 p-4">{children}</div>
+    </section>
+  )
+}
+
+function FigureSkeleton({ size }: { size: number }) {
+  return (
+    <div className="min-w-0">
+      <Skeleton className="h-3 w-24" />
+      <Skeleton className="mt-1.5" style={{ height: size, width: size * 1.6 }} />
+      {size < 40 && <Skeleton className="mt-2 h-4 w-40 max-w-full" />}
+    </div>
+  )
+}
+
+export function ResultSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col gap-10">
+      <span className="sr-only" role="status">Loading the rating</span>
+      <div className="flex min-w-0 flex-col gap-3">
+        <div className="grid min-w-0 overflow-hidden rounded-md border border-rule bg-card lg:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="grid min-w-0 content-start gap-5 p-5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-10">
+            <div className="min-w-0">
+              <FigureSkeleton size={64} />
+              <Skeleton className="mt-3 h-[22px] w-24" />
+            </div>
+            <div className="min-w-0">
+              <Skeleton className="h-8 w-80 max-w-full" />
+              <Skeleton className="mt-3 h-5 w-[28rem] max-w-full" />
+              <Skeleton className="mt-3 h-4 w-full max-w-[72ch]" />
+              <Skeleton className="mt-2 h-4 w-3/4 max-w-[60ch]" />
+            </div>
+          </div>
+          <InsetGroup min={210} className="lg:auto-rows-fr lg:[&>*]:content-center">
+            <FigureSkeleton size={24} />
+            <FigureSkeleton size={24} />
+            <FigureSkeleton size={24} />
+          </InsetGroup>
+        </div>
+        <Skeleton className="h-4 w-96 max-w-full" />
+      </div>
+
+      {/* Who wins instead: five bars, the same 36px rows and 4px gaps. */}
+      <PanelSkeleton>
+        <div className="flex min-w-0 flex-col gap-1">
+          {[100, 78, 78, 62, 18].map((w, i) => (
+            <Skeleton key={i} className="h-9 rounded-sm" style={{ width: `${w}%` }} />
+          ))}
+        </div>
+      </PanelSkeleton>
+
+      {/* One question you lose: the question, who is named, the passage. */}
+      <PanelSkeleton>
+        <Skeleton className="h-6 w-[32rem] max-w-full" />
+        <Skeleton className="mt-2.5 h-4 w-56 max-w-full" />
+        <div className="mt-3 border-l-2 border-rule pl-3">
+          <Skeleton className="h-4 w-full max-w-[70ch]" />
+          <Skeleton className="mt-2 h-4 w-2/3 max-w-[48ch]" />
+        </div>
+      </PanelSkeleton>
+
+      {/* This week's move. */}
+      <PanelSkeleton sub={false}>
+        <Skeleton className="h-5 w-96 max-w-full" />
+        <Skeleton className="mt-3 h-4 w-full max-w-[75ch]" />
+        <Skeleton className="mt-2 h-4 w-80 max-w-full" />
+      </PanelSkeleton>
+
+      {/* The offer: the pitch, then the button and its line. */}
+      <PanelSkeleton sub={false}>
+        <Skeleton className="h-5 w-full max-w-[62ch]" />
+        <Skeleton className="mt-2 h-5 w-1/2 max-w-[40ch]" />
+        <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
+          <Skeleton className="h-10 w-44" />
+          <Skeleton className="h-4 w-72 max-w-full" />
+        </div>
+      </PanelSkeleton>
+
+      <TableSkeleton rows={5} />
+    </div>
+  )
+}
+
+// A table's bones: a head band and `rows` rows of a name and two figures.
+export function TableSkeleton({ rows }: { rows: number }) {
+  return (
+    <div className="min-w-0 overflow-hidden rounded-md border border-rule bg-card">
+      <div className="border-b border-rule px-4 py-2.5"><Skeleton className="h-4 w-20" /></div>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex min-w-0 items-center gap-3 border-b border-rule px-4 py-2.5 last:border-b-0">
+          <Skeleton className="size-[18px] flex-none rounded-sm" />
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="ml-auto h-4 w-10" />
+          <Skeleton className="h-4 w-12" />
+        </div>
+      ))}
+    </div>
   )
 }
