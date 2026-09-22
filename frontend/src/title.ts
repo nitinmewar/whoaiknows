@@ -48,7 +48,7 @@ const PUBLIC: Record<string, string> = {
 
 // The landing is the brand itself: it keeps index.html's full title, which is
 // the one the search engines and the link unfurls have.
-export const LANDING_TITLE = document.title
+export const LANDING_TITLE = typeof document === 'undefined' ? '' : document.title
 
 // Every path the router has a screen for. A path that matches none of them
 // is the not-found screen, and the tab says so: "Overview" over a page that

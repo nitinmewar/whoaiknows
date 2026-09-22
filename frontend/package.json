@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && node scripts/one-price.mjs && node scripts/engines.mjs && node scripts/busy-ctas.mjs && node scripts/routes.mjs && rm -rf ../internal/api/dist/assets && vite build && node scripts/no-fixture.mjs",
+    "build": "tsc -b && node scripts/one-price.mjs && node scripts/engines.mjs && node scripts/busy-ctas.mjs && node scripts/routes.mjs && rm -rf ../internal/api/dist/assets && vite build && node scripts/prerender.mjs && node scripts/no-fixture.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "check:contrast": "node scripts/contrast.mjs",
