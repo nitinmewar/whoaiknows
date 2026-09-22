@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -169,7 +168,8 @@ func (s *Server) Handler() http.Handler {
 	// both used to fall through spa() and answer index.html as text/html.
 	mux.HandleFunc("GET /robots.txt", s.robots)
 	mux.HandleFunc("GET /sitemap.xml", s.sitemap)
-	mux.Handle("GET /", spa())
+	mux.HandleFunc("GET /llms.txt", s.llms)
+	mux.Handle("GET /", s.spa())
 	return s.headers(s.csrf(mux))
 }
 
@@ -201,39 +201,6 @@ func clientRoute(p string) bool {
 		return rest != "" && !strings.Contains(rest, "/")
 	}
 	return false
-}
-
-// spa serves the built frontend; a path with no file behind it falls back to
-// index.html so client-side routes like /r/{slug} load. A path that is no
-// route either gets the same body with a 404 status, so the reader still sees
-// the not-found screen inside the landing's chrome and a crawler is told.
-func spa() http.Handler {
-	sub, _ := fs.Sub(dist, "dist")
-	files := http.FileServer(http.FS(sub))
-	index, _ := fs.ReadFile(sub, "index.html")
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/")
-		if p == "" {
-			p = "index.html"
-		}
-		if f, err := sub.Open(p); err == nil {
-			f.Close()
-			if strings.HasPrefix(p, "assets/") {
-				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			}
-			files.ServeHTTP(w, r)
-			return
-		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if !clientRoute(r.URL.Path) {
-			w.WriteHeader(http.StatusNotFound)
-		}
-		w.Write(index)
-	})
 }
 
 func (s *Server) headers(next http.Handler) http.Handler {

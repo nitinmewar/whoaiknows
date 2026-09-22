@@ -275,6 +275,7 @@ func paywallRoutes() []gated {
 		// neither can be gated on a session it will never have.
 		{pattern: "GET /robots.txt"},
 		{pattern: "GET /sitemap.xml"},
+		{pattern: "GET /llms.txt"},
 		{pattern: "GET /"},
 
 		// Signed in, and open in every state. This is the list that keeps the
