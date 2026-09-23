@@ -47,6 +47,9 @@ func (s *Server) spa() http.Handler {
 	sub, _ := fs.Sub(dist, "dist")
 	files := http.FileServer(http.FS(sub))
 	shell, _ := fs.ReadFile(sub, "index.html")
+	// The bare shell has no words, so wherever it is served as-is it asks not
+	// to be indexed; indexable pages are prerendered or rendered in Go.
+	bare := robotsRe.ReplaceAll(shell, []byte(`<meta name="robots" content="noindex" />`))
 	pre := map[string][]byte{}
 	for path, name := range prerendered {
 		if b, err := fs.ReadFile(sub, name); err == nil {
@@ -78,54 +81,60 @@ func (s *Server) spa() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if !clientRoute(r.URL.Path) {
 			w.WriteHeader(http.StatusNotFound)
-			w.Write(shell)
+			w.Write(bare)
 			return
 		}
 		if slug, ok := strings.CutPrefix(r.URL.Path, "/r/"); ok && !strings.Contains(slug, "/") && s.DB != nil {
-			if body := s.ratingPage(r.Context(), slug, shell); body != nil {
+			body, found := s.ratingPage(r.Context(), slug, shell)
+			if body != nil {
 				w.Write(body)
 				return
 			}
+			if !found {
+				w.WriteHeader(http.StatusNotFound)
+			}
 		}
-		w.Write(shell)
+		w.Write(bare)
 	})
 }
 
 // ratingPage is the shell with the rating written into #root, or nil when
 // there is no rating to write (the client renders not-found as before).
-func (s *Server) ratingPage(ctx context.Context, slug string, shell []byte) []byte {
+// found is false only when no such rating exists; a failed read is not a 404.
+func (s *Server) ratingPage(ctx context.Context, slug string, shell []byte) (page []byte, found bool) {
 	if len(slug) > 300 {
-		return nil
+		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	row, err := s.DB.Rating(ctx, slug)
 	if err != nil {
-		if !errors.Is(err, db.ErrNotFound) {
-			log.Printf("rating page %s: %v", slug, err)
+		if errors.Is(err, db.ErrNotFound) {
+			return nil, false
 		}
-		return nil
+		log.Printf("rating page %s: %v", slug, err)
+		return nil, true
 	}
 	canonical := s.BaseURL + "/r/" + row.Slug
 	if row.Status != "done" {
 		// Nothing to read yet, and nothing an index should keep.
 		body := fmt.Sprintf(`<main><h1>Rating %s</h1><p>Who AI Knows is asking five AI assistants about %s. This page fills in when the rating is done.</p></main>`,
 			html.EscapeString(row.Domain), html.EscapeString(row.Domain))
-		return withHead(shell, body, "Rating "+row.Domain+" · Who AI Knows", "", canonical, false)
+		return withHead(shell, body, "Rating "+row.Domain+" · Who AI Knows", "", canonical, false), true
 	}
 	var rt rating.Rating
 	if err := json.Unmarshal(row.Result, &rt); err != nil {
-		return nil
+		return nil, true
 	}
 	rt.Public()
 	v := ratingView{Rating: &rt, Slug: row.Slug, Date: row.CreatedAt.Format("2 January 2006")}
 	var b bytes.Buffer
 	if err := ratingTmpl.Execute(&b, v); err != nil {
 		log.Printf("rating page %s: %v", slug, err)
-		return nil
+		return nil, true
 	}
 	title := fmt.Sprintf("%s: %d/100 AI visibility rating · Who AI Knows", rt.Domain, rt.Overall.Score)
-	return withHead(shell, b.String(), title, v.Summary(), canonical, true)
+	return withHead(shell, b.String(), title, v.Summary(), canonical, true), true
 }
 
 type ratingView struct {
