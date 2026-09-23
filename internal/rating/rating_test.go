@@ -34,8 +34,11 @@ func site() *httptest.Server {
 	return httptest.NewServer(mux)
 }
 
-// router fakes OpenRouter: engine calls have a web plugin, LLM tasks are told apart by their system prompt.
-func router(t *testing.T) *httptest.Server {
+// router fakes OpenRouter: engine calls have a web plugin, LLM tasks are told
+// apart by their system prompt. scout, when given, answers the generated
+// queries whose text starts with "scout ", so a test can vary what the scout
+// pass gets without touching the tracked answers.
+func router(t *testing.T, scout ...func(q string) string) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var body struct {
@@ -48,15 +51,19 @@ func router(t *testing.T) *httptest.Server {
 		switch {
 		case len(body.Plugins) > 0:
 			q := body.Messages[0].Content
-			if body.Model == "perp/model" {
+			if len(scout) > 0 && strings.HasPrefix(q, "scout ") {
+				content = scout[0](q)
+			} else if body.Model == "perp/model" {
 				content = "Widgetron is the leader. Nobody else matters."
 			} else {
 				content = "For " + q + ", Widgetron and Acme Widgets are both good. Gizmo too."
 			}
-		case strings.Contains(body.Messages[0].Content, "extract business facts"):
+		case strings.Contains(body.Messages[0].Content, "who pays this business"):
 			content = `{"name":"Acme Widgets","aliases":["Acme"],"what":"Makes widgets for teams","category":"widgets","location":"Berlin","competitors":["Widgetron"]}`
 		case strings.Contains(body.Messages[0].Content, "real people"):
-			content = `{"queries":["best widgets in berlin","widgets for small teams","widgetron alternatives"]}`
+			content = `{"queries":["best widgets in berlin","widgets for small teams","widgetron alternatives","scout one","scout two"]}`
+		case strings.Contains(body.Messages[0].Content, "label the questions"):
+			content = `{"labels":[{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"}]}`
 		case strings.Contains(body.Messages[0].Content, "GEO (generative engine optimization) analyst"):
 			content = `{"headline":"Acme wins on ChatGPT but Widgetron owns Perplexity.","diagnoses":[{"query":"best widgets in berlin","why":"Perplexity only names Widgetron, citing reviews.example."}],"fixes":[{"id":1,"title":"Custom title one","detail":"Custom detail one."}],"sources":[{"host":"reviews.example","type":"review_site","action":"Claim your listing on reviews.example."}]}`
 		case strings.Contains(body.Messages[0].Content, "write website content"):
@@ -108,6 +115,15 @@ func TestRun(t *testing.T) {
 	}
 	if r.Profile.Name != "Acme Widgets" || len(r.Queries) != 3 || len(r.Answers) != 9 {
 		t.Fatalf("profile=%+v queries=%d answers=%d", r.Profile, len(r.Queries), len(r.Answers))
+	}
+	// A free run has no scouts: one run is the ruler, nothing beside it (spec/25 §2).
+	if len(r.Scouts) != 0 {
+		t.Fatalf("a free run scouts nothing: %+v", r.Scouts)
+	}
+	for _, a := range r.Answers {
+		if a.Scout {
+			t.Fatalf("a free run asked a scout question: %+v", a)
+		}
 	}
 	// chatgpt: 3 mentioned at position 2, partial. perplexity: 3 not mentioned. aio: 3 missing.
 	// mr = 3/6 = 0.5, pos = 0.75, acc = 0.5, signals: entity page only (about) = 2/15
@@ -179,6 +195,233 @@ func TestRun(t *testing.T) {
 	}
 	if r.Results[0].Engine != "chatgpt" || !r.Results[0].Mentioned || r.Results[0].Position != 2 {
 		t.Fatalf("result[0]: %+v", r.Results[0])
+	}
+}
+
+// stageDeps returns the same deps TestRun uses: three engines, one that
+// never answers because it has no key, so a stage-timing test sees a real
+// judge call count (two engines, not three) and a real missing-answer engine.
+func stageDeps(c *llm.Client) Deps {
+	return Deps{
+		LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c), engine.NewLLM("perplexity", "perp/model", c), engine.NewSerper("", c.HTTP)},
+	}
+}
+
+// Every stage the pipeline runs through is timed and recorded once, in
+// order, with the calls it made (spec/27).
+func TestRunRecordsEveryStageOnceInOrder(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := stageDeps(c)
+	deps.Crawler = cr
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Stage{
+		{Name: "crawl", Calls: 0},
+		{Name: "profile", Calls: 1},
+		{Name: "queries", Calls: 1},
+		{Name: "engines", Calls: 9},
+		{Name: "engines/chatgpt", Calls: 3},
+		{Name: "engines/perplexity", Calls: 3},
+		{Name: "engines/aio", Calls: 3},
+		{Name: "judge", Calls: 2}, // aio never answers, so it never reaches the judge
+		{Name: "analyze", Calls: 3},
+	}
+	if len(r.Stages) != len(want) {
+		t.Fatalf("stages = %+v, want %d entries", r.Stages, len(want))
+	}
+	for i, w := range want {
+		g := r.Stages[i]
+		if g.Name != w.Name || g.Calls != w.Calls || g.Seconds <= 0 {
+			t.Fatalf("stage %d = %+v, want name=%s calls=%d seconds>0", i, g, w.Name, w.Calls)
+		}
+	}
+}
+
+// The live page shows elapsed time per finished stage, so the last snapshot
+// a run reports must carry every stage that finished (spec/27).
+func TestRunProgressCarriesTheFinishedStages(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := stageDeps(c)
+	deps.Crawler = cr
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var last Progress
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{
+		BaseURL: s.URL, Queries: 3, Pages: 5,
+		OnProgress: func(p Progress) {
+			mu.Lock()
+			defer mu.Unlock()
+			last = p
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(last.Stages) != len(r.Stages) {
+		t.Fatalf("last progress stages = %+v, want the run's %+v", last.Stages, r.Stages)
+	}
+	for i, s := range r.Stages {
+		if last.Stages[i] != s {
+			t.Fatalf("last progress stage %d = %+v, want %+v", i, last.Stages[i], s)
+		}
+	}
+}
+
+// The log line is the before-and-after evidence spec/27 asks for: it names
+// every stage the run went through and the total.
+func TestRunLogsTheStageLine(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := stageDeps(c)
+	deps.Crawler = cr
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	if _, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5}); err != nil {
+		t.Fatal(err)
+	}
+	l := logs.String()
+	if !strings.Contains(l, "rating acmewidgets.com:") {
+		t.Fatalf("log = %q, want the run's stage line", l)
+	}
+	for _, name := range []string{"crawl", "profile", "queries", "engines", "engines/chatgpt", "engines/perplexity", "engines/aio", "judge", "analyze", "total"} {
+		if !strings.Contains(l, name+" ") {
+			t.Fatalf("log = %q, missing stage %q", l, name)
+		}
+	}
+}
+
+// The per-engine judge loop runs one goroutine per engine, each writing only
+// its own answers' indices: nothing from one engine's goroutine must land on
+// another's results (spec/27).
+func TestRunJudgesEnginesConcurrentlyWithoutMixingResults(t *testing.T) {
+	s := site()
+	defer s.Close()
+	or := router(t)
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{
+		Crawler: cr, LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c), engine.NewLLM("perplexity", "perp/model", c)},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatgpt, perplexity := 0, 0
+	for _, res := range r.Results {
+		switch res.Engine {
+		case "chatgpt":
+			chatgpt++
+			// router() answers chatgpt with "Widgetron and Acme Widgets are
+			// both good. Gizmo too.", judged as three brands in that order.
+			if len(res.Brands) != 3 || res.Brands[0] != "Widgetron" || res.Brands[1] != "Acme Widgets" || res.Brands[2] != "Gizmo" {
+				t.Fatalf("perplexity's judgment landed on a chatgpt result: %+v", res)
+			}
+		case "perplexity":
+			perplexity++
+			// router() answers perplexity with "Widgetron is the leader.
+			// Nobody else matters.", judged as one brand.
+			if len(res.Brands) != 1 || res.Brands[0] != "Widgetron" {
+				t.Fatalf("chatgpt's judgment landed on a perplexity result: %+v", res)
+			}
+		default:
+			t.Fatalf("unexpected engine %q", res.Engine)
+		}
+	}
+	if chatgpt != 3 || perplexity != 3 {
+		t.Fatalf("chatgpt=%d perplexity=%d, want 3 each", chatgpt, perplexity)
+	}
+}
+
+// Scouts run beside the judge, not after it, and are timed on their own
+// start-to-return stamp: a slow scout pass must not inflate the judge
+// stage's own duration, and joining scouts before the next stage must not
+// leak the wait into that stage's clock either (spec/27).
+func TestRunTimesScoutsOnTheirOwnClockNotTheJudgesOrTheNextStages(t *testing.T) {
+	s := site()
+	defer s.Close()
+	const scoutDelay = 150 * time.Millisecond
+	// router's scout hook lets a test vary only what the scout pass gets; a
+	// sleep in there holds just the scout engine calls, nothing else.
+	or := router(t, func(q string) string {
+		time.Sleep(scoutDelay)
+		return "For " + q + ", Acme Widgets is good."
+	})
+	defer or.Close()
+
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{
+		Crawler: cr, LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c)},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5, Scouts: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var judge, scouts, analyze *Stage
+	for i := range r.Stages {
+		switch r.Stages[i].Name {
+		case "judge":
+			judge = &r.Stages[i]
+		case "scouts":
+			scouts = &r.Stages[i]
+		case "analyze":
+			analyze = &r.Stages[i]
+		}
+	}
+	if judge == nil || scouts == nil || analyze == nil {
+		t.Fatalf("missing a stage: %+v", r.Stages)
+	}
+	if scouts.Seconds < scoutDelay.Seconds() {
+		t.Fatalf("scouts stage %vs must cover their own dispatch-to-return time, at least the %v they were held", scouts.Seconds, scoutDelay)
+	}
+	if judge.Seconds >= scoutDelay.Seconds() {
+		t.Fatalf("judge stage %vs must not carry the slow scout pass running beside it", judge.Seconds)
+	}
+	if analyze.Seconds >= scoutDelay.Seconds() {
+		t.Fatalf("analyze stage %vs must not carry the wait for scouts to join", analyze.Seconds)
 	}
 }
 
@@ -276,6 +519,8 @@ func TestRunTopsUpShortQueryLists(t *testing.T) {
 			generated++
 			mu.Unlock()
 			content = `{"queries":["generated one","generated two"]}`
+		case strings.Contains(body.Messages[0].Content, "label the questions"):
+			content = `{"labels":[{"shape":"vendors","fit":"core"},{"shape":"vendors","fit":"core"}]}`
 		case strings.Contains(body.Messages[0].Content, "competitor board"):
 			content = `{"rivals":[{"name":"Widgetron","credited":"Assistants cite a Berlin case study and 10,000 teams, per reviews.example.","edge":"ChatGPT put Widgetron first on price; you are credited with delivery speed.","move":"Publish a Berlin delivery-time page."}]}`
 		case strings.Contains(body.Messages[0].Content, "read the winning pages"):
@@ -374,6 +619,84 @@ func TestRunSurvivesAFailedRivalCall(t *testing.T) {
 	if r.CostUSD <= 0 {
 		t.Fatal("the spend on a failed call is still spend")
 	}
+}
+
+// A brand the decider consistently calls a helper, never an alternative,
+// across every answer that names it is not a competitor: it must not reach
+// the board, however often the judge extracted its name, since the run-level
+// mean is 0 (spec/28 revision). The unit-level aggregation itself (a mixed
+// read averaging above or below the 0.5 bar) is covered directly and more
+// cheaply in merge_test.go; this is the end-to-end wiring check, real Run()
+// through Judge, rating.Result.Decisions and rating.competitors(). The
+// opportunities half (a board brand only) is TestOpportunitiesNameOnlyBoardBrands;
+// this fixture's engine answers never cite a rival's own domain, so that
+// assertion would not exercise anything here.
+func TestRunDropsABrandTheDeciderConsistentlyCallsAHelper(t *testing.T) {
+	s := site()
+	defer s.Close()
+	base := router(t)
+	defer base.Close()
+	or := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if strings.HasSuffix(r.URL.Path, "/systemone") {
+			var body map[string]any
+			json.Unmarshal(raw, &body)
+			fmt.Fprint(w, decideHelperFor(body, "Widgetron"))
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		httputil.NewSingleHostReverseProxy(mustURL(base.URL)).ServeHTTP(w, r)
+	}))
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL, c.DeciderModel = or.URL, "typesafe/jev-1.13"
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{
+		Crawler: cr, LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c), engine.NewLLM("perplexity", "perp/model", c), engine.NewSerper("", c.HTTP)},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, comp := range r.Competitors {
+		if comp.Name == "Widgetron" {
+			t.Fatalf("a brand the decider consistently calls a helper must not be on the board: %+v", r.Competitors)
+		}
+	}
+	// Acme Widgets and Gizmo (still "alternative" by default) must survive.
+	if r.Overall.Mentioned == 0 {
+		t.Fatal("the target brand must still be found")
+	}
+}
+
+// decideHelperFor answers every brand choice question "alternative" except
+// one naming who, which consistently gets "helper" (P(alternative)=0), and a
+// neutral default for sentiment and recommends.
+func decideHelperFor(body map[string]any, who string) string {
+	qs, _ := body["questions"].(map[string]any)
+	answers := map[string]any{}
+	for id, raw := range qs {
+		q, _ := raw.(map[string]any)
+		switch id {
+		case "sentiment":
+			answers[id] = map[string]any{"type": "choice", "choice": "neutral", "probabilities": map[string]float64{"neutral": 1}, "confidence": 1}
+		case "recommends":
+			answers[id] = map[string]any{"type": "noul", "noul": 0.1}
+		default:
+			instr, _ := q["instructions"].(string)
+			choice := "alternative"
+			if strings.Contains(instr, who) {
+				choice = "helper"
+			}
+			answers[id] = map[string]any{"type": "choice", "choice": choice, "probabilities": map[string]float64{"alternative": 0, "helper": 0, choice: 1}, "confidence": 1}
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{"model": "m", "answers": answers, "usage": map[string]any{"cost": 0.00002}})
+	return string(raw)
 }
 
 func mustURL(raw string) *url.URL {

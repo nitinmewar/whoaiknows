@@ -27,15 +27,16 @@ var dummyHash = auth.HashPassword("password-that-is-never-used")
 // handler is a route that needs a signed-in user.
 type handler func(w http.ResponseWriter, r *http.Request, u db.User)
 
-// user resolves the session cookie. The second result is false for anonymous
-// requests, which is not an error.
-func (s *Server) user(r *http.Request) (db.User, bool) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
+// sessionUser resolves the session cookie, and only the cookie. No cookie is
+// (User{}, false) here; whether that request is anonymous or a bearer token
+// is user()'s question, not this one's.
+func (s *Server) sessionUser(r *http.Request) (db.User, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil || c.Value == "" {
-		return s.tokenUser(ctx, r)
+		return db.User{}, false
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
 	u, err := s.DB.UserBySession(ctx, auth.Hash(c.Value))
 	if err != nil {
 		if !errors.Is(err, db.ErrNotFound) {
@@ -46,23 +47,17 @@ func (s *Server) user(r *http.Request) (db.User, bool) {
 	return u, true
 }
 
-// tokenUser authenticates an API token, and only for reads. A bearer POST is
-// anonymous, so a leaked token cannot start runs, edit lists or touch the
-// plan: it reads data the customer already owns. CSRF is untouched by this,
-// because CSRF never applied to GET.
-func (s *Server) tokenUser(ctx context.Context, r *http.Request) (db.User, bool) {
-	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || raw == "" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
-		return db.User{}, false
+// user resolves the session cookie. The second result is false for anonymous
+// requests, which is not an error.
+//
+// It used to fall back to a bearer API token. The product does not sell an
+// API (author's decision, 2026-09-21), so the only credential that opens an
+// account is the session cookie, and `Authorization` is read nowhere.
+func (s *Server) user(r *http.Request) (db.User, bool) {
+	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+		return s.sessionUser(r)
 	}
-	u, err := s.DB.UserByAPIToken(ctx, auth.Hash(raw))
-	if err != nil {
-		if !errors.Is(err, db.ErrNotFound) {
-			log.Printf("api token lookup: %v", err)
-		}
-		return db.User{}, false
-	}
-	return u, true
+	return db.User{}, false
 }
 
 // authed requires a session.
@@ -78,11 +73,40 @@ func (s *Server) authed(h handler) http.HandlerFunc {
 }
 
 // active requires a session and a live subscription. Gating happens here, on
-// the server, never on what the browser believes about the plan.
+// the server, never on what the browser believes about the plan. The decision
+// is db.User.Entitled and only ever that: see the comment on it.
+//
+// 402, deliberately, and everywhere. The two walls used to answer differently
+// — 403 here, 402 on the free rating's full report — which was an accident of
+// who wrote them, not a distinction. 402 is the only status whose meaning is
+// exactly this one, and picking it leaves 403 to mean one thing: you are
+// signed in and this is not yours. /api/r/{slug}/full needs that separation
+// already — it answers 403 for another account's report — and a customer who
+// is told to pay for something that is not theirs to buy is worse than either
+// error alone. The CSRF gate is the other 403 in the product, so the two
+// remaining 403s are both "not yours", and 402 is always "not paid for".
 func (s *Server) active(h handler) http.HandlerFunc {
 	return s.authed(func(w http.ResponseWriter, r *http.Request, u db.User) {
-		if !u.Paid() {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "subscription required"})
+		if !u.Entitled(time.Now()) {
+			writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "subscription required"})
+			return
+		}
+		h(w, r, u)
+	})
+}
+
+// everPaid requires a session and an account that has been a customer at some
+// point: db.User.EverPaid, and only that. It is the gate on the dashboard
+// reads — the screens a customer filled with their own runs.
+//
+// It answers 402 like `active`, because it is the same sentence to the same
+// person: this needs a plan. Which of the two walls the browser draws is a
+// question of who the account is, not of which status came back, and /api/me
+// already carries what the browser needs to tell them apart.
+func (s *Server) everPaid(h handler) http.HandlerFunc {
+	return s.authed(func(w http.ResponseWriter, r *http.Request, u db.User) {
+		if !u.EverPaid() {
+			writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "subscription required"})
 			return
 		}
 		h(w, r, u)
@@ -102,9 +126,15 @@ func (s *Server) isAdmin(u db.User) bool {
 // admin requires a session on the admin list. Anyone else gets 404, the
 // same answer as an unknown path, so the route's existence is never
 // confirmed to a customer or a stranger.
+//
+// sessionUser, not user: this used to fall through to tokenUser on a GET, so
+// a read-only API token belonging to an admin returned every customer's
+// email, plan and spend. The token is offered as "your data, exportable",
+// and a value pasted into a script or a spreadsheet integration was quietly
+// an admin console. The admin view needs a browser somebody signed into.
 func (s *Server) admin(h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		u, ok := s.user(r)
+		u, ok := s.sessionUser(r)
 		if !ok || !s.isAdmin(u) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 			return
@@ -261,11 +291,6 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, u db.User) {
 	defer cancel()
 	view := userView(u)
 	view["admin"] = s.isAdmin(u)
-	if has, err := s.DB.HasAPIToken(ctx, u.ID); err == nil {
-		view["has_api_token"] = has
-	} else {
-		log.Printf("me api token: %v", err)
-	}
 	out := map[string]any{"user": view, "site": nil, "claimable": nil}
 	if site, err := s.DB.SiteByUser(ctx, u.ID); err == nil {
 		out["site"] = siteView(site)
@@ -282,42 +307,18 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, u db.User) {
 
 func userView(u db.User) map[string]any {
 	return map[string]any{
-		"email":                u.Email,
-		"plan_status":          u.PlanStatus,
+		"email":       u.Email,
+		"plan_status": u.PlanStatus,
+		// Which tier, as opposed to what state it is in. The app reads its
+		// limits and its price from this; billing.Plans is the table.
+		"plan":                 u.Plan,
 		"period_end":           u.PeriodEnd,
 		"cancel_at_period_end": u.CancelAtPeriodEnd,
 		"has_password":         u.PasswordHash != "",
+		// The answer, not the ingredients. plan.ts used to re-derive this from
+		// plan_status, which was safe only while the rule was "active or
+		// past_due"; the moment the rule reads a date as well, a browser
+		// deriving it is a browser guessing. One decision, sent.
+		"entitled": u.Entitled(time.Now()),
 	}
-}
-
-// apiTokenPrefix marks our tokens in a log or a paste so a leaked one is
-// recognisable for what it is.
-const apiTokenPrefix = "wak_"
-
-// createAPIToken mints the account's read-only token, replacing any it had.
-// The raw value is returned once and never stored.
-func (s *Server) createAPIToken(w http.ResponseWriter, r *http.Request, u db.User) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	// The digest is over the prefixed value the customer holds, so the prefix
-	// is part of the secret and not a hint about what to strip.
-	secret, _ := auth.NewToken()
-	raw := apiTokenPrefix + secret
-	if err := s.DB.SetAPIToken(ctx, u.ID, auth.Hash(raw)); err != nil {
-		log.Printf("create api token: %v", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]string{"token": raw})
-}
-
-func (s *Server) deleteAPIToken(w http.ResponseWriter, r *http.Request, u db.User) {
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	if err := s.DB.DeleteAPIToken(ctx, u.ID); err != nil {
-		log.Printf("delete api token: %v", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

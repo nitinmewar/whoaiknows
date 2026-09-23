@@ -103,8 +103,11 @@ score and the link:
 
 The admin page gets one row of counters from tables that already exist, no
 new writes: free ratings (30 days) → distinct emails → signed up (a `users`
-row with that email) → claimed a site → paid → marked a fix done → second
-fix done. Each as a count and as a percentage of the step before. Spec 19
+row with that email) → paid → claimed a site → marked a fix done → second
+fix done. Paid comes before claimed since 2026-09-20: the claim card is an
+app screen and the app is behind the plan, so a self-serve account reaches it
+after checkout. The claim endpoint itself stays open to an account with no
+plan, so the two can still happen in either order. Each as a count and as a percentage of the step before. Spec 19
 names these as the metrics to track from day one; this is the day.
 
 ## Not in this spec

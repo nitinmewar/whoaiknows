@@ -1,22 +1,23 @@
-import { useEffect } from 'react'
-import { Link as RouterLink, useParams } from 'react-router-dom'
-import { Button, Skeleton, Stack, Typography } from '@mui/material'
-import ResultView from '../components/ResultView'
+import { Link as RouterLink, useLocation, useParams } from 'react-router-dom'
+import { Button, Stack, Typography } from '@mui/material'
+import { CopyButton } from '../components/ui'
+import ResultView, { ResultSkeleton } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
 import { useSession } from '../session'
+import { usePageTitle } from '../title'
 
 export default function ResultPage() {
   const { slug = '' } = useParams()
   const { row, err } = useRatingPoll(slug)
   const session = useSession()
-  // The full report needs an account, so a visitor goes to sign-up first and
-  // lands on the report after; an account goes straight there.
-  const full = `/r/${slug}/full`
-  const fullHref = session ? full : `/signup?next=${encodeURIComponent(full)}`
+  // The full report is linked only for an account that can open it. Anyone
+  // else is shown the plans in a dialog on this page (PlansDialog), which is
+  // also where the full report's own 402 sends a reader back to, with
+  // `paywall` in the navigation state so the dialog is already open.
+  const fullHref = session?.user.entitled ? `/r/${slug}/full` : undefined
+  const paywall = (useLocation().state as { paywall?: boolean } | null)?.paywall === true
 
-  useEffect(() => {
-    if (row?.rating) document.title = `${row.domain} scores ${row.rating.Overall.Score}/100 on AI visibility`
-  }, [row])
+  usePageTitle(row?.rating ? `${row.domain} scores ${row.rating.Overall.Score} of 100` : null)
 
   if (err && !row) {
     return (
@@ -26,7 +27,7 @@ export default function ResultPage() {
       </Stack>
     )
   }
-  if (!row) return <Skeleton variant="rounded" height={320} />
+  if (!row) return <ResultSkeleton />
   if (row.status === 'pending') return <LiveRun row={row} />
   if (row.status === 'failed' || !row.rating) {
     return (
@@ -39,10 +40,14 @@ export default function ResultPage() {
   }
   return (
     <Stack spacing={6}>
-      <ResultView r={row.rating} fullHref={fullHref} opportunitiesTotal={row.opportunities_total ?? 0} />
-      <Typography variant="body2" color="text.secondary">
-        This page is public and safe to share. It shows only the domain and the score, never your email.
-      </Typography>
+      <ResultView r={row.rating} lost={row.lost} fullHref={fullHref} paywall={paywall} opportunitiesTotal={row.opportunities_total ?? 0} />
+      {/* spec/26 §2: what the page says about itself, and the way to send it. */}
+      <Stack direction="row" sx={{ gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Typography variant="body2" color="text.secondary">
+          Public page. Shows the domain and the score, never your email.
+        </Typography>
+        <CopyButton text={window.location.href} label="Copy link" />
+      </Stack>
     </Stack>
   )
 }

@@ -153,19 +153,22 @@ Anatomy is exact. Sizes are the light-theme defaults.
   hairlines, not boxed.
 - **BrandMark.** 20px square, radius 6, series colour fill, white monogram 10px
   600. Unchanged rationale: monograms, never third-party favicons.
-- **EngineLogo / EngineName.** Six engines: ChatGPT, Gemini, Perplexity,
-  Google AI Overviews, Claude and Grok. These are the ones that answer through
+- **EngineLogo / EngineName.** Five engines: ChatGPT, Gemini, Perplexity,
+  Google AI Overviews and Claude. These are the ones that answer through
   their own native web search on OpenRouter, so what we score is what the
   product tells real users. Meta AI, DeepSeek and Microsoft Copilot were tried
   and dropped: their models have no native search there (Copilot has no model
   at all), and an answer with a third-party search bolted on would not be
-  theirs. A plan runs four of the six; the cost is the reason (spec/01: about
-  three cents a search-enabled call).
+  theirs. Grok was a sixth from 2026-09-19 and is withdrawn (2026-09-21); its
+  mark is deleted rather than left unused. A plan runs all five; the cost is
+  why there are not more (spec/01: about three cents a search-enabled call).
+  The list is `engine.Names` in Go, mirrored by `engineLabel` in api.ts and
+  held there by TestTheEngineListMatchesTheApp — the page said six while five
+  were asked for a month, because nothing connected the two.
   The vendors' own marks, from lobe-icons 1.95.0 (MIT), kept as SVG files in
   `frontend/src/assets/engines/` so any one can be swapped by replacing the
-  file. Monochrome marks (OpenAI, Grok) are filled with `currentColor` and
-  take the engine ink, which is what turns Grok's black mark white on the dark
-  ground; colour marks keep their vendor's gradients. Mark and name share one
+  file. The monochrome mark (OpenAI) is filled with `currentColor` and takes
+  the engine ink; colour marks keep their vendor's gradients. Mark and name share one
   colour so the pair reads as a single lockup.
 
   Ink is the brand hue darkened until it clears 4.5:1 on the page grey; dark
@@ -179,7 +182,6 @@ Anatomy is exact. Sizes are the light-theme defaults.
   | Perplexity | `#22b8cd` | `#167987` | `#22b8cd` |
   | AI Overviews | `#4285f4` | `#366dc8` | `#4285f4` |
   | Claude | `#d97757` | `#a55a42` | `#d97757` |
-  | Grok | `#111113` | `#111113` | `#f4f4f5` |
 
   This is the one exception to "colour is reserved for data", and it costs
   something: ChatGPT's green sits near `good` and Claude's clay near `warn`. It
@@ -212,7 +214,9 @@ Sidebar left, content right with TopBar, VerdictLine, then the grid. Under
 
 ### Overview (the dashboard)
 Rendered from the site's own rating (`GET /api/r/{slug}`, the slug carried on
-`me.site`), never from example data. Before a site exists the page is one
+`me.site`), never from example data. Before a plan exists the page is one card and so is every
+other app screen: the billing prompt (PRD §7.2), which names the domain when
+the account has one. With a plan and before a site exists the page is one
 card: the claim card when a rating is waiting for this email, otherwise a
 prompt to run one. With a single run there is no trend, so the chart card
 shows per-engine bars and says a trend line appears after the second run.

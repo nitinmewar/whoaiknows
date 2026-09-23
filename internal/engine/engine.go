@@ -3,6 +3,7 @@ package engine
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -28,6 +29,9 @@ type Answer struct {
 	// Model is what actually answered, so a trend can say when it changed.
 	// When the model changes the line breaks, like a core update.
 	Model string `json:"model"`
+	// Scout marks an answer to a question asked beside the tracked list and
+	// never counted in the score (spec/25 §2).
+	Scout bool `json:"scout,omitempty"`
 }
 
 // Market is where the buyer is and what they read in: ISO 3166-1 alpha-2 and
@@ -137,18 +141,31 @@ var Models = map[string]string{
 	"gemini":     env("GEO_MODEL_GEMINI", "google/gemini-3.5-flash-lite"),
 	"perplexity": env("GEO_MODEL_PERPLEXITY", "perplexity/sonar"),
 	"claude":     env("GEO_MODEL_CLAUDE", "anthropic/claude-sonnet-5"),
-	// Grok has native web search on OpenRouter, so it can be measured the same
-	// way as the others; off by default for cost. Meta AI, DeepSeek and
-	// Microsoft Copilot are deliberately absent: their OpenRouter models have no
-	// native search (Copilot has no model at all), and an answer produced with a
-	// third-party search bolted on is not what those products tell real users.
-	"grok": env("GEO_MODEL_GROK", "x-ai/grok-4.3"),
+	// Grok was here, defined but off by default, from 2026-09 to 2026-09-21.
+	// It is gone by the author's decision, and gone rather than merely off:
+	// a model nothing asks for is a model nobody re-measures, and the product
+	// spent months selling "six AI assistants" on the landing while
+	// engine.Default ran five (spec/21 → "Fix the hero or turn Grok on").
+	// Meta AI, DeepSeek and Microsoft Copilot are absent for a different and
+	// unchanged reason: their OpenRouter models have no native search (Copilot
+	// has no model at all), and an answer produced with a third-party search
+	// bolted on is not what those products tell real users.
 }
 
-// Default returns the engines a run asks: the PRD's four plus Claude. Grok
-// is defined but off by default (cost); GEO_ENGINES overrides the list.
+// Names is the engine list, and the only one. The app mirrors it —
+// TestTheEngineListMatchesTheApp reads frontend/src/api.ts and fails if the
+// two disagree — because the page that says how many assistants we ask had
+// nothing linking it to the list that gets asked.
+var Names = []string{"chatgpt", "gemini", "perplexity", "aio", "claude"}
+
+// Default returns the engines a run asks. GEO_ENGINES overrides the list.
+//
+// A name with no model behind it used to be dropped without a word, which is
+// how a typo in GEO_ENGINES buys a quieter run at the same price. It says so
+// now, once per boot — and it will say so the day Grok's removal reaches a
+// deployment whose GEO_ENGINES still lists it, which is the point.
 func Default(c *llm.Client, serperKey string) []Engine {
-	names := []string{"chatgpt", "gemini", "perplexity", "aio", "claude"}
+	names := Names
 	if v := os.Getenv("GEO_ENGINES"); v != "" {
 		names = splitComma(v)
 	}
@@ -158,9 +175,12 @@ func Default(c *llm.Client, serperKey string) []Engine {
 			out = append(out, &SerperEngine{key: serperKey, http: c.HTTP})
 			continue
 		}
-		if m, ok := Models[n]; ok {
-			out = append(out, &LLMEngine{name: n, model: m, c: c})
+		m, ok := Models[n]
+		if !ok {
+			log.Printf("warning: GEO_ENGINES names %q, which has no model; it is not being asked", n)
+			continue
 		}
+		out = append(out, &LLMEngine{name: n, model: m, c: c})
 	}
 	return out
 }
@@ -175,10 +195,13 @@ func Run(ctx context.Context, engines []Engine, queries []string, concurrency in
 	return RunBudget(ctx, engines, queries, concurrency, 0, m, nil)
 }
 
-// RunBudget is Run with a cap in dollars; zero means no cap. Dispatch stops
-// once the money already spent reaches the cap, so the overshoot is bounded by
-// one in-flight call per worker. The answers not asked are recorded as skipped
-// rather than left missing, so the run can be failed with the reason.
+// RunBudget is Run with a cap in dollars; zero means no cap. concurrency is
+// the cap per engine, not shared across them, so five engines run up to five
+// times concurrency calls together and one slow engine cannot hold up the
+// others' slots (spec/27). Dispatch stops once the money already spent
+// reaches the cap, so the overshoot is bounded by one in-flight call per
+// worker. The answers not asked are recorded as skipped rather than left
+// missing, so the run can be failed with the reason.
 //
 // each, when set, sees every answer the moment it is decided, skipped ones
 // included, so a live page can fill its grid. It is called from the worker
@@ -189,7 +212,9 @@ func RunBudget(ctx context.Context, engines []Engine, queries []string, concurre
 		q string
 	}
 	var jobs []job
+	sems := make(map[Engine]chan struct{}, len(engines))
 	for _, e := range engines {
+		sems[e] = make(chan struct{}, concurrency)
 		for _, q := range queries {
 			jobs = append(jobs, job{e, q})
 		}
@@ -201,7 +226,6 @@ func RunBudget(ctx context.Context, engines []Engine, queries []string, concurre
 			each(a)
 		}
 	}
-	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	spent := 0.0
@@ -209,6 +233,7 @@ func RunBudget(ctx context.Context, engines []Engine, queries []string, concurre
 		wg.Add(1)
 		go func(i int, j job) {
 			defer wg.Done()
+			sem := sems[j.e]
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			mu.Lock()

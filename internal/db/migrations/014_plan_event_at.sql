@@ -1,0 +1,12 @@
+-- Polar does not guarantee webhook delivery order, and retries a failed
+-- delivery up to ten times with exponential backoff, which reorders by
+-- construction: a `canceled` that errored and is retried lands after the
+-- `active` that was sent later and succeeded first. ApplySubscription applied
+-- whatever arrived with no comparison, so that redelivery resurrected the
+-- cancelled plan.
+--
+-- plan_event_at is the modified_at of the subscription the plan was last set
+-- from: the object's own version stamp, so two events about one subscription
+-- are directly comparable. An event older than what is stored is recorded
+-- (Polar stops retrying it) and applied to nothing.
+ALTER TABLE users ADD COLUMN plan_event_at timestamptz;

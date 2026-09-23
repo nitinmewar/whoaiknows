@@ -84,6 +84,8 @@ func TestRunsNeedASiteAndASession(t *testing.T) {
 	c := newClient(t, srv)
 	s.DB.CreateUser(context.Background(), "a@b.co", auth.HashPassword("rightpassword"))
 	c.post("/api/auth/login", map[string]string{"email": "a@b.co", "password": "rightpassword"}, true)
+	// Paying, with no site yet: the 404 has to be the handler's, not the gate's.
+	activate(t, s, "a@b.co")
 	if st, _ := c.get("/api/site/runs"); st != 404 {
 		t.Fatalf("no site: %d", st)
 	}
@@ -95,8 +97,9 @@ func TestManualRunNeedsAPlanAndRunsOneAtATime(t *testing.T) {
 	ownerWithSite(t, s, c)
 	ctx := context.Background()
 
-	// A run spends money, so the plan is checked on the server.
-	if st, _ := c.post("/api/site/runs", nil, true); st != 403 {
+	// A run spends money, so the plan is checked on the server: 402.
+	noPlan(t, s, "owner@b.co")
+	if st, _ := c.post("/api/site/runs", nil, true); st != 402 {
 		t.Fatalf("without a plan: %d", st)
 	}
 	u := mustUser(t, s, "owner@b.co")
@@ -206,6 +209,7 @@ func TestLatestIsTheNewestRunNotTheFirstRating(t *testing.T) {
 	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
 	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
 	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@b.co")
 	u := mustUser(t, s, "owner@b.co")
 	site, _ := s.DB.SiteByUser(ctx, u.ID)
 
@@ -243,9 +247,12 @@ func TestLatestIsTheNewestRunNotTheFirstRating(t *testing.T) {
 		t.Fatalf("latest keeps the read pages: %v", rt["Pages"])
 	}
 
-	// The run's own full report needs a live plan, and belongs to its owner.
+	// The run's own full report needs a LIVE plan, where everything above
+	// this line needs only a plan that once existed. That is the whole
+	// difference between the dashboard and the report.
 	path := "/api/site/runs/" + fmt.Sprint(int64(out["id"].(float64))) + "/full"
-	if st, _ := c.get(path); st != 403 {
+	noPlan(t, s, "owner@b.co")
+	if st, _ := c.get(path); st != 402 {
 		t.Fatalf("unpaid account: %d", st)
 	}
 	s.DB.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID)
@@ -278,6 +285,7 @@ func TestShareTrendIsPercentPerRunWithEntrants(t *testing.T) {
 	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
 	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
 	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@b.co")
 	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
 
 	share := func(rows ...rating.SOVRow) []byte {
@@ -322,7 +330,10 @@ func TestShareTrendIsPercentPerRunWithEntrants(t *testing.T) {
 	if len(entered) != 1 || entered[0] != "Gizmo" {
 		t.Fatalf("a brand that was not there last week is news: %v", entered)
 	}
-	if st, _ := signedIn(t, s, srv, "stranger@b.co").get("/api/site/share"); st != 404 {
+	// A paying stranger, so the 404 is "you have no site", not "you have no plan".
+	stranger := signedIn(t, s, srv, "stranger@b.co")
+	activate(t, s, "stranger@b.co")
+	if st, _ := stranger.get("/api/site/share"); st != 404 {
 		t.Fatalf("a stranger has no share to read: %d", st)
 	}
 }

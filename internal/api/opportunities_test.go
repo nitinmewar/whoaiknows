@@ -106,6 +106,7 @@ func TestSiteOpportunitiesListAndStatus(t *testing.T) {
 	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
 	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
 	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@b.co")
 	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
 	runWith(t, s, site.ID, oppRating(5))
 

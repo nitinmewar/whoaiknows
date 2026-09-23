@@ -5,6 +5,7 @@ import Chart, { Legend, type Line } from '../components/Chart'
 import { Card, CardHead, MetricTabs, Stat, StatRow, Tag, ago, tabular } from '../components/ui'
 import { engineShort, getAdminOverview, type AdminOverview } from '../api'
 import { useTokens, type Tone } from '../theme'
+import { planBadge } from '../plan'
 
 // The morning glance for the people running the service. Every number comes
 // from counts and the small per-engine column; the page never loads a run.
@@ -13,8 +14,7 @@ import { useTokens, type Tone } from '../theme'
 
 const usd = (n: number) => `$${n.toFixed(n >= 100 ? 0 : 2)}`
 const when = (s: string | null) => (s ? new Date(s).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
-const planTone: Record<string, Tone> = { active: 'green', past_due: 'orange', canceled: 'grey', none: 'grey' }
-const statusTone: Record<string, Tone> = { done: 'green', pending: 'blue', failed: 'red' }
+const statusTone: Record<string, Tone> = { done: 'good', pending: 'neutral', failed: 'bad' }
 const engineName = (e: string) => (e === 'llm' ? 'Judge & writer' : engineShort[e] ?? e)
 
 // One line per engine plus the judge and writer, tracked and free together,
@@ -57,7 +57,7 @@ export default function AdminPage() {
   const answers = (e: AdminOverview['engines'][number]) => e.ok + e.missing
 
   return (
-    <Stack sx={{ gap: 2, maxWidth: 1040 }}>
+    <Stack sx={{ gap: 3 }}>
       <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
         <Box>
           <Typography variant="h3" component="h1">Admin</Typography>
@@ -119,7 +119,7 @@ export default function AdminPage() {
             <TableBody>
               {o.engines.map((e) => (
                 <TableRow key={e.engine}>
-                  <TableCell sx={{ fontWeight: 600 }}>{engineName(e.engine)}</TableCell>
+                  <TableCell sx={{ fontWeight: 500 }}>{engineName(e.engine)}</TableCell>
                   <TableCell align="right" sx={tabular}>{e.engine === 'llm' ? '' : answers(e)}</TableCell>
                   <TableCell align="right" sx={{ ...tabular, color: e.missing ? 'error.main' : undefined }}>{e.engine === 'llm' ? '' : e.missing}</TableCell>
                   <TableCell align="right" sx={tabular}>{e.engine === 'llm' ? '' : e.searched}</TableCell>
@@ -144,12 +144,12 @@ export default function AdminPage() {
             <TableBody>
               {o.users.map((u) => (
                 <TableRow key={u.id}>
-                  <TableCell sx={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{u.email}{u.has_token && <Tag tone="blue">token</Tag>}</TableCell>
-                  <TableCell><Tag tone={planTone[u.plan] ?? 'grey'}>{u.plan}</Tag></TableCell>
+                  <TableCell sx={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{u.email}</TableCell>
+                  <TableCell><Tag tone={planBadge(u.plan).tone}>{u.plan}</Tag></TableCell>
                   <TableCell sx={tabular}>{u.domain || '—'}{u.country && <Typography component="span" variant="caption" color="text.secondary"> {u.country}{u.language && `/${u.language}`}</Typography>}</TableCell>
                   <TableCell align="right" sx={tabular}>{u.domain ? `${u.queries} + ${u.competitors}` : ''}</TableCell>
                   <TableCell align="right" sx={tabular}>{u.runs}</TableCell>
-                  <TableCell sx={tabular}>{u.last_run_at ? <>{ago(u.last_run_at)} ago <Tag tone={statusTone[u.last_run_status] ?? 'grey'}>{u.last_run_status}</Tag></> : ''}</TableCell>
+                  <TableCell sx={tabular}>{u.last_run_at ? <>{ago(u.last_run_at)} ago <Tag tone={statusTone[u.last_run_status] ?? 'neutral'}>{u.last_run_status}</Tag></> : ''}</TableCell>
                   <TableCell align="right" sx={tabular}>{u.last_score ?? ''}</TableCell>
                   <TableCell align="right" sx={tabular}>{usd(u.spend)}</TableCell>
                   <TableCell align="right" sx={{ ...tabular, color: 'text.secondary' }}>{usd(u.spend_all)}</TableCell>
@@ -174,7 +174,7 @@ export default function AdminPage() {
                   <TableCell sx={{ ...tabular, color: 'text.disabled' }}>{r.id}</TableCell>
                   <TableCell>{r.domain}</TableCell>
                   <TableCell sx={tabular}>{when(r.created_at)}</TableCell>
-                  <TableCell><Tag tone={statusTone[r.status] ?? 'grey'}>{r.status}</Tag></TableCell>
+                  <TableCell><Tag tone={statusTone[r.status] ?? 'neutral'}>{r.status}</Tag></TableCell>
                   <TableCell align="right" sx={tabular}>{r.score ?? ''}</TableCell>
                   <TableCell align="right" sx={tabular}>{usd(r.cost_usd)}</TableCell>
                   <TableCell sx={{ whiteSpace: 'normal', color: 'text.secondary', maxWidth: 360, fontFamily: r.error ? 'ui-monospace, monospace' : undefined, fontSize: 12 }}>{r.error}</TableCell>

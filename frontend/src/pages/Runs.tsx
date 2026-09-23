@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink, useParams } from 'react-router-dom'
 import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
-import { Card, MetricCell, Tag, tabular } from '../components/ui'
+import { Card, MetricCell, PageHead, Scroller, Tag, tabular } from '../components/ui'
+import LiveRun from '../components/LiveRun'
 import { NoSite } from './Lists'
-import { ApiError, band, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
+import { ApiError, getRun, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
+import { planMeta } from '../plan'
+import { busyAction } from '../components/busy'
 
-const statusTone: Record<Run['status'], Tone> = { pending: 'blue', done: 'green', failed: 'red' }
+// A run that worked is not news: `done` is the expected state and takes the
+// neutral tag, so the one red row on the page is the one worth opening.
+const statusTone: Record<Run['status'], Tone> = { pending: 'neutral', done: 'neutral', failed: 'bad' }
 const statusLabel: Record<Run['status'], string> = { pending: 'Running', done: 'Done', failed: 'Failed' }
-const kindTone: Record<Run['kind'], Tone> = { free: 'grey', weekly: 'violet', manual: 'blue' }
-const kindLabel: Record<Run['kind'], string> = { free: 'Free rating', weekly: 'Scheduled', manual: 'Started by you' }
+const kindTone: Record<Run['kind'], Tone> = { free: 'neutral', first: 'neutral', weekly: 'neutral', manual: 'neutral' }
+const kindLabel: Record<Run['kind'], string> = { free: 'Free rating', first: 'First run', weekly: 'Scheduled', manual: 'Started by you' }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
@@ -19,7 +24,7 @@ export default function RunsPage() {
   const [runs, setRuns] = useState<Run[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const paid = me.user.plan_status === 'active' || me.user.plan_status === 'past_due'
+  const paid = planMeta(me.user).entitled
 
   async function runNow() {
     setBusy(true)
@@ -50,25 +55,26 @@ export default function RunsPage() {
   const tracked = runs.filter((r) => r.kind !== 'free').length
   const pending = runs.some((r) => r.status === 'pending')
   return (
-    <Stack sx={{ gap: 2, maxWidth: 880 }}>
-      <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
-        <Box>
-          <Typography variant="h3" component="h1">Runs</Typography>
-          <Typography color="text.secondary" sx={{ mt: 0.5, maxWidth: '64ch' }}>
-            Every time we asked the engines about {me.site.domain}, newest first. Your free rating is run 1. A tracked run happens every Monday on its own. You can start up to three more a week from here, one a day.
-          </Typography>
-        </Box>
-        {paid && (
-          <Stack direction="row" sx={{ gap: 1, flex: 'none' }}>
-            <Button component="a" href={historyCSVHref} download variant="outlined" sx={{ flex: 'none' }}>
+    <Stack sx={{ gap: 3 }}>
+      <PageHead
+        title="Runs"
+        lead={`Every time we asked the engines about ${me.site.domain}, newest first. Your free rating is run 1. Your first tracked run starts as soon as you approve your questions, then one goes out every Monday on its own. You can start up to three more a week from here, one a day.`}
+        action={paid && (
+          <>
+            <Button component="a" href={historyCSVHref} download variant="outlined" size="small" sx={{ flex: 'none' }}>
               History CSV
             </Button>
-            <Button variant="contained" onClick={runNow} disabled={busy || pending} sx={{ flex: 'none' }}>
-              {pending ? 'Run in progress' : busy ? 'Starting' : 'Run now'}
-            </Button>
-          </Stack>
+            <Button
+              variant="contained"
+              size="small"
+              onClick={runNow}
+              sx={{ flex: 'none' }}
+              {...busyAction(busy, 'Starting', pending ? 'Run in progress' : 'Run now')}
+              disabled={busy || pending}
+            />
+          </>
         )}
-      </Stack>
+      />
       {err && <Alert severity="error">{err}</Alert>}
 
       {!paid && tracked === 0 && (
@@ -78,6 +84,10 @@ export default function RunsPage() {
       )}
 
       <Card sx={{ p: 0, overflow: 'hidden' }}>
+        {/* The Card clips, so on a phone the last three columns were simply
+            gone — 281px of the table unreachable by any gesture. Scroller is
+            the one that scrolls, fades the cut edge and takes focus. */}
+        <Scroller note="Scroll sideways for the score and the report">
         <Table size="small">
           <TableHead>
             <TableRow>
@@ -86,7 +96,10 @@ export default function RunsPage() {
               <TableCell>Kind</TableCell>
               <TableCell>Status</TableCell>
               <TableCell align="right">Score</TableCell>
-              <TableCell align="right" />
+              {/* The actions column. A header cell with nothing in it at all
+                  is an axe `empty-table-header` violation, so it is named for
+                  a screen reader and hidden from everyone else. */}
+              <TableCell align="right"><span className="sr-only">Actions</span></TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -104,9 +117,12 @@ export default function RunsPage() {
                 <TableCell align="right">
                   {r.score == null
                     ? <Box component="span" sx={{ color: 'text.disabled' }}>–</Box>
-                    : <MetricCell value={r.score} tone={`${band(r.score).color}.main`} />}
+                    : <MetricCell value={r.score} />}
                 </TableCell>
                 <TableCell align="right">
+                  {r.status === 'pending' && r.kind !== 'free' && (
+                    <Button component={RouterLink} to={`/app/runs/${r.id}`} size="small" variant="text">Watch</Button>
+                  )}
                   {r.status === 'done' && (
                     <Stack direction="row" sx={{ gap: 0.5, justifyContent: 'flex-end' }}>
                       {paid && r.kind !== 'free' && (
@@ -124,7 +140,86 @@ export default function RunsPage() {
             ))}
           </TableBody>
         </Table>
+        </Scroller>
       </Card>
     </Stack>
+  )
+}
+
+
+// The page "Run it now" lands on, and the one the Runs table's Watch opens: a
+// tracked run as it happens (spec/07, spec/26 §3 step 4). It polls the run
+// until it is over, which is what runs.progress made possible — before that
+// column a paying customer had nothing to watch at all.
+export function RunLivePage() {
+  const { me } = useApp()
+  const id = Number(useParams().id)
+  const [run, setRun] = useState<Run | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!id) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let cancelled = false
+    async function tick() {
+      try {
+        const r = await getRun(id)
+        if (cancelled) return
+        setRun(r.run)
+        setErr(null)
+        if (r.run.status === 'pending') timer = setTimeout(tick, 2000)
+      } catch (x) {
+        if (cancelled) return
+        const gone = x instanceof ApiError && x.status === 404
+        setErr(gone ? 'There is no run at this address.' : 'Could not load the run. Retrying.')
+        if (!gone) timer = setTimeout(tick, 5000)
+      }
+    }
+    tick()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [id])
+
+  if (!me.site) return <NoSite />
+  if (err && !run) return <Alert severity="error">{err}</Alert>
+  if (!run) return <Skeleton variant="rounded" height={420} />
+
+  if (run.status === 'failed') {
+    return (
+      <Card sx={{ p: 3, maxWidth: 560 }}>
+        <Typography variant="h3" component="h1">This run did not finish</Typography>
+        <Typography color="text.secondary" sx={{ mt: 1 }}>{run.error || 'It stopped part-way through.'}</Typography>
+        <Stack direction="row" sx={{ gap: 1, mt: 2.5 }}>
+          <Button component={RouterLink} to="/app/runs" variant="contained">All runs</Button>
+        </Stack>
+      </Card>
+    )
+  }
+  if (run.status === 'done') {
+    // The score before the dashboard: a dense screen as a jump-cut wastes the
+    // moment the customer has been waiting ten minutes for (spec/07).
+    return (
+      <Card sx={{ p: 3, maxWidth: 560 }}>
+        <Typography variant="h3" component="h1">
+          {me.site.domain} scores {run.score ?? 0} of 100
+        </Typography>
+        <Typography color="text.secondary" sx={{ mt: 1 }}>
+          Your baseline. The next run goes out on Monday, and the dashboard says where you stand, why you lose
+          and what to change this week.
+        </Typography>
+        <Stack direction="row" sx={{ gap: 1, mt: 2.5 }}>
+          <Button component={RouterLink} to="/app" variant="contained">Open the dashboard</Button>
+          <Button component={RouterLink} to={`/app/runs/${run.id}/report`} variant="outlined">Full report</Button>
+        </Stack>
+      </Card>
+    )
+  }
+  return (
+    <Box sx={{ maxWidth: 960 }}>
+      {err && <Alert severity="warning" sx={{ mb: 2 }}>{err}</Alert>}
+      <LiveRun row={{ slug: '', domain: me.site.domain, status: 'pending', created_at: run.created_at, progress: run.progress }} />
+    </Box>
   )
 }

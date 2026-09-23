@@ -3,14 +3,16 @@ import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button, Link, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
 import Chart, { Legend, type Line } from '../components/Chart'
-import { BrandRow, Card, CardHead, Eyebrow, MetricCell, RankBadge, Tag, VerdictLine, tabular } from '../components/ui'
+import { EngineLogo } from '../components/EngineLogo'
+import { BrandRow, Card, CardHead, Eyebrow, Figure, MetricCell, Scroller, Tag, frozen, tabular } from '../components/ui'
 import { CompetitorList, NoSite } from './Lists'
 import { PageHead, RatingGate } from './RatingPages'
 import {
-  ApiError, MAX_COMPETITORS, engineShort, getCompetitors, getShareTrend, pagePath, safeURL, setCompetitors,
+  ApiError, engineShort, getCompetitors, getShareTrend, pagePath, safeURL, setCompetitors,
   type Rating, type Rival, type SharePoint,
 } from '../api'
-import { seriesColor, useTokens } from '../theme'
+import { useTokens } from '../theme'
+import { fullReportLink, limitsFor } from '../plan'
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 
@@ -49,9 +51,10 @@ function Battleground({ r, rivals }: { r: Rating; rivals: Rival[] }) {
   const engines = r.PerEngine.filter((e) => e.Attempted > 0).length || 1
   const shown = rivals.slice(0, 6)
   const oursOn = (q: string) => r.Results.filter((x) => x.Query === q && !x.Missing && x.Mentioned).length
-  // A cell is tinted by how many engines named that brand there: green when
-  // it is us, red when a rival holds a prompt we are missing from.
-  const Cell = ({ n, tone }: { n: number; tone: 'green' | 'red' | 'none' }) => {
+  // A cell is tinted by how many engines named that brand there: the teal
+  // wash when it is us, the bad wash when a rival holds a prompt we are
+  // missing from. Two fills, both already in the system.
+  const Cell = ({ n, tone }: { n: number; tone: 'you' | 'bad' | 'none' }) => {
     const fill = tone === 'none' ? '' : t.tag[tone][0]
     return (
       <TableCell align="center" sx={{
@@ -71,11 +74,12 @@ function Battleground({ r, rivals }: { r: Rating; rivals: Rival[] }) {
           sub={`How many of your ${engines} engines name each brand on each prompt. A row where you are blank and a rival is not is a prompt you are losing outright.`}
         />
       </Box>
-      <Box sx={{ overflowX: 'auto' }}>
+      {/* mb from the head band already spaces the table below it. */}
+      <Scroller note={`${shown.length} rival ${shown.length === 1 ? 'column' : 'columns'} — scroll the grid sideways`}>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell sx={{ minWidth: 220 }}>Prompt</TableCell>
+              <TableCell sx={{ minWidth: 240, ...frozen(t) }}>Prompt</TableCell>
               <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>You</TableCell>
               {shown.map((v) => (
                 <TableCell key={v.Name} align="center" sx={{ whiteSpace: 'nowrap' }}>{v.Name}</TableCell>
@@ -87,17 +91,17 @@ function Battleground({ r, rivals }: { r: Rating; rivals: Rival[] }) {
               const ours = oursOn(q)
               return (
                 <TableRow key={q}>
-                  <TableCell sx={{ whiteSpace: 'normal', minWidth: 220 }}>{q}</TableCell>
-                  <Cell n={ours} tone={ours ? 'green' : 'none'} />
+                  <TableCell sx={{ whiteSpace: 'normal', minWidth: 240, ...frozen(t) }}>{q}</TableCell>
+                  <Cell n={ours} tone={ours ? 'you' : 'none'} />
                   {shown.map((v) => (
-                    <Cell key={v.Name} n={v.ByPrompt?.[q] ?? 0} tone={!ours && v.ByPrompt?.[q] ? 'red' : 'none'} />
+                    <Cell key={v.Name} n={v.ByPrompt?.[q] ?? 0} tone={!ours && v.ByPrompt?.[q] ? 'bad' : 'none'} />
                   ))}
                 </TableRow>
               )
             })}
           </TableBody>
         </Table>
-      </Box>
+      </Scroller>
     </Card>
   )
 }
@@ -119,8 +123,20 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
   const was = lastShare(points)
   const own = r.ShareOfVoice?.find((x) => x.Own)
   const ourRank = ownRank(r)
-  const full = (tracked?.length ?? 0) >= MAX_COMPETITORS
+  const full = (tracked?.length ?? 0) >= limitsFor(useApp().me.user.plan).rivals
   const delta = (name: string) => (was[name] === undefined || now[name] === undefined ? undefined : Math.round((now[name] - was[name]) * 10) / 10)
+  // Bar-in-row. The fill lives in the frozen brand cell rather than on the
+  // whole row because that cell is sticky and paints over everything behind
+  // it — and behind the label is where the pattern wants the fill anyway.
+  // It has to end in an OPAQUE step (`t.card`, not transparent) or the cell
+  // stops occluding the columns that scroll under it.
+  // Scaled against the leader's share, not against 100: at a 28% ceiling every
+  // bar measured against 100 is a sliver and the column reads as empty.
+  const topShare = Math.max(1, ...[own?.Brand, ...rivals.map((v) => v.Name)].map((n) => (n ? now[n] ?? 0 : 0)))
+  const bar = (name: string | undefined, isOwn?: boolean) => {
+    const pct = Math.round((100 * (name ? now[name] ?? 0 : 0)) / topShare)
+    return { background: `linear-gradient(to right, ${isOwn ? t.youWash : t.sunken} ${pct}%, ${t.card} ${pct}%)` }
+  }
   return (
     <Card sx={{ p: 0, overflow: 'hidden' }}>
       <Box sx={{ px: 2, pt: 2 }}>
@@ -130,17 +146,42 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
         />
       </Box>
       {err && <Alert severity="error" sx={{ mx: 2, mb: 1 }}>{err}</Alert>}
-      <Box sx={{ overflowX: 'auto' }}>
+      {/* Thirteen columns, and the one that must never go missing is the
+          brand. It was the one being cut: the board truncated "Sellwood Cycle
+          Repair" to "Sellwo…" while spelling it out in full three times
+          further down the same page, and TAKES and TOGETHER were simply
+          clipped off the right edge with nothing admitting it.
+
+          Three changes, all from how Mercury and Rox handle a wide table.
+          The rank moves inside the brand cell so there is one identifier
+          column, not two, and it freezes. The six engine columns take their
+          engine's mark as the header instead of its name, which is Typefully's
+          trick and buys back roughly 250px. And the scroller says so: the
+          right edge fades while there is more, and a note under the table
+          names what is still out of view. */}
+      <Scroller note="Scroll sideways for the per-engine counts, Takes and Together">
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell sx={{ width: 28 }}>#</TableCell>
-              <TableCell sx={{ width: '100%' }}>Brand</TableCell>
+              <TableCell sx={{ minWidth: 190, ...frozen(t) }}>Brand</TableCell>
               <TableCell align="right">Answers</TableCell>
               <TableCell align="right">Share</TableCell>
               <TableCell align="right" title="Average place in the answer's list of brands">Rank</TableCell>
               {engines.map((e) => (
-                <TableCell key={e.Engine} align="right" sx={{ whiteSpace: 'nowrap' }}>{engineShort[e.Engine] ?? e.Engine}</TableCell>
+                <TableCell key={e.Engine} align="center" sx={{ px: 0.5 }}>
+                  <Box component="span" sx={{ display: 'inline-flex', verticalAlign: 'middle' }} title={engineShort[e.Engine] ?? e.Engine}>
+                    <EngineLogo engine={e.Engine} size={16} />
+                    {/* MUI's sizing system reads a unitless `width` of 1 or
+                        less as a FRACTION, so `width: 1` is 100%, not 1px —
+                        these six labels were rendering full width and adding
+                        836px to the board. Pixel strings, like the radii. */}
+                    <Box component="span" sx={{
+                      position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap',
+                    }}>
+                      {engineShort[e.Engine] ?? e.Engine}
+                    </Box>
+                  </Box>
+                </TableCell>
               ))}
               <TableCell align="right" title="Prompts they are named on and you are not">Takes</TableCell>
               <TableCell align="right" title="Prompts where one answer named you both, and how often they came first">Together</TableCell>
@@ -148,18 +189,17 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
             </TableRow>
           </TableHead>
           <TableBody>
-            <TableRow sx={{ bgcolor: t.sunken }}>
-              <TableCell sx={{ color: 'text.disabled', ...tabular }}>–</TableCell>
-              <TableCell sx={{ fontWeight: 600 }}>
-                <BrandRow name={r.Profile.name || r.Domain} index={0} bold suffix={<Tag tone="green">you</Tag>} />
+            <TableRow>
+              <TableCell data-barrow="1" sx={{ ...frozen(t), ...bar(own?.Brand, true), whiteSpace: 'normal', minWidth: 190 }}>
+                <BrandRow name={r.Profile.name || r.Domain} own bold wrap suffix={<Tag tone="you">you</Tag>} />
               </TableCell>
               <TableCell align="right">
-                <MetricCell kind="dot" color={seriesColor(t.dark, 0)} value={r.Overall.Mentioned} delta={delta(own?.Brand ?? '')} deltaSuffix="%" />
+                <MetricCell value={r.Overall.Mentioned} delta={delta(own?.Brand ?? '')} deltaSuffix="%" />
               </TableCell>
               <TableCell align="right" sx={tabular}>{own && now[own.Brand] !== undefined ? `${now[own.Brand]}%` : '–'}</TableCell>
               <TableCell align="right" sx={tabular}>{ourRank ? ourRank.toFixed(1) : '–'}</TableCell>
               {engines.map((e) => (
-                <TableCell key={e.Engine} align="right" sx={tabular}>{own?.ByEngine?.[e.Engine] ?? 0}</TableCell>
+                <TableCell key={e.Engine} align="center" sx={{ px: 0.5, ...tabular }}>{own?.ByEngine?.[e.Engine] ?? 0}</TableCell>
               ))}
               <TableCell align="right" sx={{ color: 'text.disabled' }}>–</TableCell>
               <TableCell align="right" sx={{ color: 'text.disabled' }}>–</TableCell>
@@ -170,18 +210,23 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
               const both = v.Both?.length ?? 0
               return (
                 <TableRow key={v.Name}>
-                  <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
-                  <TableCell sx={{ maxWidth: 0 }}>
-                    <BrandRow name={v.Name} index={i + 1} suffix={isTracked ? <Tag tone="blue">tracked</Tag> : undefined} />
+                  <TableCell data-barrow="1" sx={{ ...frozen(t), ...bar(v.Name), whiteSpace: 'normal', minWidth: 190 }}>
+                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
+                      <Box component="span" sx={{ color: 'text.disabled', width: 14, flex: 'none', ...tabular }}>{i + 1}</Box>
+                      <BrandRow name={v.Name} wrap suffix={isTracked ? <Tag>tracked</Tag> : undefined} />
+                    </Stack>
                   </TableCell>
                   <TableCell align="right">
-                    <MetricCell kind="dot" color={seriesColor(t.dark, i + 1)} value={v.Mentions} delta={delta(v.Name)} deltaSuffix="%" />
+                    <MetricCell value={v.Mentions} delta={delta(v.Name)} deltaSuffix="%" />
                   </TableCell>
                   <TableCell align="right" sx={tabular}>{now[v.Name] !== undefined ? `${now[v.Name]}%` : '–'}</TableCell>
                   <TableCell align="right" sx={tabular}>{v.AvgRank ? v.AvgRank.toFixed(1) : '–'}</TableCell>
-                  {engines.map((e) => (
-                    <TableCell key={e.Engine} align="right" sx={tabular}>{v.ByEngine?.[e.Engine] ?? 0}</TableCell>
-                  ))}
+                  {engines.map((e) => {
+                    const n = v.ByEngine?.[e.Engine] ?? 0
+                    return (
+                      <TableCell key={e.Engine} align="center" sx={{ px: 0.5, color: n ? 'text.primary' : 'text.disabled', ...tabular }}>{n || '·'}</TableCell>
+                    )
+                  })}
                   <TableCell align="right" sx={{ ...tabular, color: v.Takes?.length ? 'error.main' : 'text.disabled' }}>
                     {v.Takes?.length || '–'}
                   </TableCell>
@@ -198,14 +243,14 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
             })}
           </TableBody>
         </Table>
-      </Box>
+      </Scroller>
     </Card>
   )
 }
 
 // Why one rival wins: the numbers as a sentence, then what the model read out
 // of the answers themselves, then the pages those answers cited.
-function Why({ v, index, tracked }: { v: Rival; index: number; tracked: boolean }) {
+function Why({ v, tracked }: { v: Rival; tracked: boolean }) {
   const both = v.Both?.length ?? 0
   const sentences = [
     `Named in ${v.Mentions} ${v.Mentions === 1 ? 'answer' : 'answers'}${v.AvgRank ? `, on average ${v.AvgRank.toFixed(1)} in the list` : ''}.`,
@@ -214,7 +259,7 @@ function Why({ v, index, tracked }: { v: Rival; index: number; tracked: boolean 
   ].filter(Boolean)
   return (
     <Card>
-      <CardHead title={<BrandRow name={v.Name} index={index} bold size={22} suffix={tracked ? <Tag tone="blue">tracked</Tag> : undefined} />} sub={sentences.join(' ')} />
+      <CardHead title={<BrandRow name={v.Name} bold size={22} suffix={tracked ? <Tag>tracked</Tag> : undefined} />} sub={sentences.join(' ')} />
       <Stack sx={{ gap: 1.5 }}>
         {v.Credited && (
           <Box>
@@ -238,8 +283,8 @@ function Why({ v, index, tracked }: { v: Rival; index: number; tracked: boolean 
           <Box>
             <Eyebrow>Prompts they take from you</Eyebrow>
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 0.75 }}>
-              {v.Takes.slice(0, 8).map((q) => <Tag key={q} tone="grey">{q}</Tag>)}
-              {v.Takes.length > 8 && <Tag tone="grey">+{v.Takes.length - 8} more</Tag>}
+              {v.Takes.slice(0, 8).map((q) => <Tag key={q}>{q}</Tag>)}
+              {v.Takes.length > 8 && <Tag>+{v.Takes.length - 8} more</Tag>}
             </Stack>
           </Box>
         ) : null}
@@ -297,7 +342,7 @@ function LegacyBoard({ r }: { r: Rating }) {
                 <TableRow key={row.Brand} sx={row.Own ? { bgcolor: t.sunken } : undefined}>
                   <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
                   <TableCell sx={{ maxWidth: 0 }}>
-                    <BrandRow name={row.Brand} index={row.Own ? 0 : i + 1} bold={row.Own} suffix={row.Own ? <Tag tone="green">you</Tag> : undefined} />
+                    <BrandRow name={row.Brand} own={row.Own} bold={row.Own} wrap suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
                   </TableCell>
                   <TableCell align="right" sx={tabular}>{row.Total}</TableCell>
                   <TableCell align="right" sx={tabular}>{Math.round((100 * row.Total) / total)}%</TableCell>
@@ -316,9 +361,12 @@ function LegacyBoard({ r }: { r: Rating }) {
 
 export default function CompetitorsPage() {
   const { me } = useApp()
+  const maxRivals = limitsFor(me.user.plan).rivals
   const [tracked, setTracked] = useState<string[] | null>(null)
   const [points, setPoints] = useState<SharePoint[]>([])
   const [entered, setEntered] = useState<string[]>([])
+  // Which rival the reader has asked to see against your own line.
+  const [focus, setFocus] = useState<string | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [err, setErr] = useState<string | null>(null)
 
@@ -335,8 +383,8 @@ export default function CompetitorsPage() {
     setErr(null)
     try {
       const { competitors } = await getCompetitors()
-      if (competitors.length >= MAX_COMPETITORS) {
-        setErr(`You already track ${MAX_COMPETITORS}. Remove one below to make room.`)
+      if (competitors.length >= maxRivals) {
+        setErr(`You already track ${maxRivals}. Remove one below to make room.`)
         return
       }
       const { competitors: saved } = await setCompetitors([...competitors, name])
@@ -349,9 +397,10 @@ export default function CompetitorsPage() {
 
   if (!me.site) return <NoSite />
   return (
-    <Stack sx={{ gap: 2, maxWidth: 1040 }}>
+    <Stack sx={{ gap: 2.5 }}>
       <RatingGate>
         {(r, full) => {
+          const report = fullReportLink(me.user, `${full}#competitors`)
           const rivals = r.Rivals ?? []
           const withCopy = rivals.filter((v) => v.Credited || v.Edge || v.Move)
           const ahead = rivals.filter((v) => v.Mentions > r.Overall.Mentioned)
@@ -369,22 +418,23 @@ export default function CompetitorsPage() {
               <PageHead
                 title="Competitors"
                 lead="Who the engines name instead of you, how far ahead they are, and what they are credited with that you are not."
-                action={<Button component={RouterLink} to={`${full}#competitors`} variant="outlined" size="small">Full report</Button>}
+                action={<Button component={RouterLink} to={report.to} variant="outlined" size="small">{report.label}</Button>}
               />
               {rivals.length > 0 && (
-                <VerdictLine
-                  prefix="Board"
-                  ranks={<RankBadge label="Named more than you" rank={ahead.length} of={rivals.length} />}
-                >
-                  {verdict}
-                </VerdictLine>
+                <Box component="section" sx={{
+                  display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'auto minmax(0, 1fr)' },
+                  gap: { xs: 2, md: 5 }, alignItems: 'start', pb: 2.5, mb: 0.5, borderBottom: 1, borderColor: 'divider',
+                }}>
+                  <Figure label="Named more than you" value={ahead.length} unit={`of ${rivals.length}`} size={48} />
+                  <Typography sx={{ fontSize: { xs: 15, md: 17 }, lineHeight: 1.5, maxWidth: '62ch', pt: { md: 1.5 } }}>{verdict}</Typography>
+                </Box>
               )}
 
               {points.length >= 2 && (
                 <Card sx={{ p: 2.5 }}>
-                  <CardHead title="Share of voice over time" sub={`${points.length} runs. The share of every answer that names any brand.`} />
-                  <Chart lines={lines} labels={labels} max={Math.max(20, ...lines.flatMap((l) => l.values.map((v) => v ?? 0)))} suffix="%" />
-                  <Legend lines={lines} />
+                  <CardHead title="Share of voice over time" sub={`${points.length} runs. Your line leads; pick a rival to read it against.`} />
+                  <Chart lines={lines} labels={labels} max={Math.max(20, ...lines.flatMap((l) => l.values.map((v) => v ?? 0)))} suffix="%" focus={focus} />
+                  <Legend lines={lines} focus={focus} onFocus={setFocus} />
                 </Card>
               )}
 
@@ -402,7 +452,6 @@ export default function CompetitorsPage() {
                     <Why
                       key={v.Name}
                       v={v}
-                      index={rivals.findIndex((x) => x.Name === v.Name) + 1}
                       tracked={tracked === null ? v.Tracked : tracked.some((x) => x.toLowerCase() === v.Name.toLowerCase())}
                     />
                   )) : (

@@ -44,16 +44,17 @@ func serve() error {
 	}
 	dp := deps()
 	s := &api.Server{
-		DB:          d,
-		LLM:         dp.LLM,
-		AdminEmails: strings.Split(os.Getenv("GEO_ADMIN_EMAILS"), ","),
-		Mail:        mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
-		Billing:     billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL()),
-		BaseURL:     strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
-		Limits:      db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
-		HashSalt:    salt,
-		TrustProxy:  os.Getenv("GEO_TRUST_PROXY") == "1",
-		Secure:      os.Getenv("GEO_SECURE") == "1",
+		DB:               d,
+		LLM:              dp.LLM,
+		AdminEmails:      strings.Split(os.Getenv("GEO_ADMIN_EMAILS"), ","),
+		Mail:             mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
+		Billing:          polarClient(),
+		BaseURL:          strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
+		Limits:           db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
+		HashSalt:         salt,
+		TrustedProxies:   trustedProxies(),
+		BehindCloudflare: os.Getenv("GEO_BEHIND_CLOUDFLARE") == "1",
+		Secure:           os.Getenv("GEO_SECURE") == "1",
 	}
 	go worker(ctx, d, dp, s.Mail, s.BaseURL, salt)
 
@@ -143,7 +144,9 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	progress := progressWriter(ctx, d, job.Payload.RatingID, job.Attempts)
+	ratingID := job.Payload.RatingID
+	progress := progressWriter(ctx, job.Attempts, fmt.Sprintf("rating %d", ratingID),
+		func(c context.Context, raw []byte) error { return d.SetProgress(c, ratingID, raw) })
 	r, err := rating.Run(jctx, deps, job.Payload.Domain, rating.Options{OnProgress: progress})
 	if err != nil {
 		log.Printf("job %d %s attempt %d: %v", job.ID, job.Payload.Domain, job.Attempts, err)
@@ -169,10 +172,12 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	d.FinishJob(ctx, job.ID, nil)
 }
 
-// progressWriter stores each snapshot on the rating row so the page can show
-// the run as it happens. Best effort: a failed write is a log line, never a
-// failed run.
-func progressWriter(ctx context.Context, d *db.DB, ratingID int64, attempt int) func(rating.Progress) {
+// progressWriter stores each snapshot on the row the page polls, so the run
+// can be watched as it happens. Best effort: a failed write is a log line,
+// never a failed run. `save` is the row: a free rating writes to
+// free_ratings.progress, a tracked run to runs.progress, and the two share
+// this writer so a paying customer cannot end up with the silent one.
+func progressWriter(ctx context.Context, attempt int, what string, save func(context.Context, []byte) error) func(rating.Progress) {
 	return func(p rating.Progress) {
 		p.Attempt = attempt
 		raw, err := json.Marshal(p)
@@ -181,14 +186,92 @@ func progressWriter(ctx context.Context, d *db.DB, ratingID int64, attempt int) 
 		}
 		wctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		if err := d.SetProgress(wctx, ratingID, raw); err != nil {
-			log.Printf("rating %d: progress: %v", ratingID, err)
+		if err := save(wctx, raw); err != nil {
+			log.Printf("%s: progress: %v", what, err)
 		}
 	}
 }
 
+// planCap trims a run's lists to what the plan pays for, and returns the
+// query ceiling with them.
+//
+// A customer who downgrades from Company to Indie still has fifty questions
+// and five competitors saved. Deleting the surplus would be a plan change
+// silently destroying a list the customer wrote, unrecoverable if they
+// upgrade again a week later — so the list is kept and the RUN is capped
+// instead. Without this a $29 account went on asking fifty questions on five
+// engines every Monday, which is the entire margin of the plan.
+//
+// The editor refuses a list over the cap (putQueries), so a surplus can only
+// come from a downgrade, and the Queries screen says how many are asked.
+//
+// It takes the first N. The list has an order the customer set and the first
+// ones are the ones they put first; picking by any other rule would be this
+// function deciding which of their questions matter.
+func planCap(plan string, queries, competitors []string) (maxQueries int, q, c []string) {
+	maxQueries, maxCompetitors := billing.Limits(plan)
+	if len(queries) > maxQueries {
+		queries = queries[:maxQueries]
+	}
+	if len(competitors) > maxCompetitors {
+		competitors = competitors[:maxCompetitors]
+	}
+	return maxQueries, queries, competitors
+}
+
+// polarClient builds the Polar client with a product per plan.
+//
+// POLAR_PRODUCT_ID stays what it has always been, the Company plan's
+// product, so an existing deploy keeps working untouched. Every plan in
+// billing.Plans can also be named explicitly as POLAR_PRODUCT_ID_<KEY>:
+// POLAR_PRODUCT_ID_INDIE and POLAR_PRODUCT_ID_STARTER are the two that have
+// to be created in Polar before $29 and $79 can be sold, and
+// POLAR_PRODUCT_ID_COMPANY_YEAR before $1,290 a year can. The loop reads the
+// table, so a tier added there is a variable that exists the same day — this
+// comment named STARTER while no such plan was in the table, and the variable
+// was read by nothing.
+//
+// A plan whose variable is unset is simply not on sale: checkout refuses it
+// by name rather than charging that customer at another plan's price.
+func polarClient() *billing.Client {
+	c := billing.New(os.Getenv("POLAR_ACCESS_TOKEN"), os.Getenv("POLAR_WEBHOOK_SECRET"), os.Getenv("POLAR_PRODUCT_ID"), polarURL())
+	for _, p := range billing.Plans {
+		if id := os.Getenv("POLAR_PRODUCT_ID_" + strings.ToUpper(p.Key)); id != "" {
+			c.SetProduct(p.Key, id)
+		}
+		// The annual product, where a plan has one. Polar's product carries
+		// the recurring interval, so a year is a second product.
+		if p.YearPrice != "" {
+			if id := os.Getenv("POLAR_PRODUCT_ID_" + strings.ToUpper(p.Key) + "_YEAR"); id != "" {
+				c.SetProduct(p.Key+"/year", id)
+			}
+		}
+	}
+	return c
+}
+
 // polarURL picks Polar's API from POLAR_SERVER: "sandbox" for the test
 // environment, anything else for production. Switching is one env change.
+// trustedProxies is how many proxies sit in front of this process, and so
+// which X-Forwarded-For entry is the real client. Explicit, because the right
+// entry depends on the deployment: a fixed "leftmost" is attacker controlled
+// and a fixed "rightmost" is wrong the moment a second hop appears.
+//
+// Production is Railway's edge with Cloudflare on DNS-only records (README,
+// Deploy), which is one hop. GEO_TRUST_PROXY=1 keeps meaning one, so the
+// deploy that already sets it does not change behaviour; GEO_TRUSTED_PROXIES
+// states the number outright and is what to change if a proxy is added. The
+// default is 0: ignore the header, which is the answer that cannot be forged.
+func trustedProxies() int {
+	if n, err := strconv.Atoi(os.Getenv("GEO_TRUSTED_PROXIES")); err == nil && n >= 0 {
+		return n
+	}
+	if os.Getenv("GEO_TRUST_PROXY") == "1" {
+		return 1
+	}
+	return 0
+}
+
 func polarURL() string {
 	if os.Getenv("POLAR_SERVER") == "sandbox" {
 		return "https://sandbox-api.polar.sh"
@@ -442,12 +525,22 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	runID, siteID := job.Payload.RunID, job.Payload.SiteID
 	jctx, cancel := context.WithTimeout(ctx, 25*time.Minute)
 	defer cancel()
+	// The same live feed the free rating has had since spec/07. It was
+	// missing here, so the anonymous stranger watching a free rating saw
+	// every page and every answer land and the customer who paid for this
+	// run saw nothing at all for ten minutes.
+	progress := progressWriter(ctx, job.Attempts, fmt.Sprintf("run %d", runID),
+		func(c context.Context, raw []byte) error { return d.SetRunProgress(c, runID, raw) })
 	fail := func(err error) {
 		log.Printf("run %d site %d attempt %d: %v", runID, siteID, job.Attempts, err)
 		if job.Attempts >= 3 {
 			d.FinishRun(ctx, runID, nil, 0, err.Error())
 			notifyOwner(ctx, mailer, fmt.Sprintf("Run %d failed after 3 attempts", runID),
 				fmt.Sprintf("Site %d, run %d.\n\n%v\n", siteID, runID, err))
+		} else {
+			// Retries left: the page says so, in the same words the free
+			// rating's does, instead of showing a stalled stage.
+			progress(rating.Progress{Stage: "retry"})
 		}
 		d.FinishJob(ctx, job.ID, err)
 	}
@@ -461,7 +554,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		fail(err)
 		return
 	}
-	if !user.Paid() {
+	if !user.Entitled(time.Now()) {
 		// Not an error to retry: the account stopped paying between queueing and running.
 		d.FinishRun(ctx, runID, nil, 0, "plan not active")
 		d.FinishJob(ctx, job.ID, nil)
@@ -502,6 +595,11 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		fail(err)
 		return
 	}
+	saved := len(fixed)
+	maxQueries, fixed, comps := planCap(user.Plan, fixed, comps)
+	if len(fixed) < saved {
+		log.Printf("run %d site %d: %s plan asks %d of %d saved questions", runID, siteID, user.Plan, len(fixed), saved)
+	}
 	// The top-up learns from history: the last run's best queries as the
 	// shape to follow, retired ones as the shape to avoid.
 	hist := previousRatings(ctx, d, site, runID, 2)
@@ -512,6 +610,11 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	var good, avoid []string
 	if prev != nil {
 		good = rating.GoodQueries(prev, 5)
+		// Last week's scouts join the avoid list: a question is scouted once,
+		// then it is either tracked or gone (spec/25 §2).
+		for _, sc := range prev.Scouts {
+			avoid = append(avoid, sc.Query)
+		}
 	}
 	if rs, err := d.RetiredQueries(jctx, site.ID); err == nil {
 		for _, q := range rs {
@@ -533,9 +636,14 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		log.Printf("run %d site %d: %v", runID, siteID, err)
 	}
 	r, err := rating.Run(jctx, deps, site.Domain, rating.Options{
-		Fixed: fixed, Competitors: comps, Queries: max(len(fixed), 10), MaxUSD: cap, Good: good, Avoid: avoid,
+		// The top-up floor is ten, but never past the plan's ceiling: on a
+		// plan that buys ten, "at least ten" and "at most ten" are the same
+		// number, and on one that buys fifty the floor is unchanged.
+		Fixed: fixed, Competitors: comps, Queries: min(max(len(fixed), 10), maxQueries), MaxUSD: cap, Good: good, Avoid: avoid,
+		Scouts:    envInt("GEO_SCOUTS", 5),
 		Market:    engine.Market{Country: site.Country, Language: site.Language},
 		ReadPages: true, KnownPages: known, BotAudit: audit,
+		OnProgress: progress,
 	})
 	if err != nil {
 		fail(err)
@@ -572,10 +680,19 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	// The report is the one message a customer gets from us, and runs are
 	// daily, so it goes on Mondays and on any day something changed. A mail
 	// failure is logged, never retried into a second run.
-	if !report.Due(r, hist, time.Now()) {
+	at := time.Now()
+	if !report.Due(r, hist, at) {
 		return
 	}
-	subject, body := report.Weekly(r, hist, baseURL+"/app")
+	// The brief's second block is the work the customer marked done, measured
+	// against the baseline frozen at that moment (spec/26 §6). A read that
+	// fails costs the block, not the mail: the rest of the brief is still the
+	// week's news.
+	doneFixes, err := d.FixesDone(ctx, site.ID)
+	if err != nil {
+		log.Printf("run %d: fixes done: %v", runID, err)
+	}
+	subject, body := report.Weekly(r, hist, doneFixes, at, baseURL+"/app")
 	if err := mailer.Send(ctx, user.Email, subject, body); err != nil {
 		log.Printf("run %d: report mail: %v", runID, err)
 	}

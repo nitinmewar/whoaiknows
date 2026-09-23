@@ -53,7 +53,6 @@ type AdminUser struct {
 	LastScore   *int       `json:"last_score"` // newest finished run
 	Spend       float64    `json:"spend"`      // in the period: tracked runs plus the claimed rating
 	SpendAll    float64    `json:"spend_all"`
-	HasToken    bool       `json:"has_token"`
 	CreatedAt   time.Time  `json:"created_at"`
 }
 
@@ -187,8 +186,7 @@ func (d *DB) AdminUsers(ctx context.Context, days int) ([]AdminUser, error) {
 		       coalesce((SELECT sum(cost_usd) FROM runs r WHERE r.site_id = s.id AND finished_at > now() - make_interval(days => $1)), 0)::float8
 		     + coalesce((SELECT cost_usd FROM free_ratings f WHERE f.id = s.free_rating_id AND finished_at > now() - make_interval(days => $1)), 0)::float8,
 		       coalesce((SELECT sum(cost_usd) FROM runs r WHERE r.site_id = s.id), 0)::float8
-		     + coalesce((SELECT cost_usd FROM free_ratings f WHERE f.id = s.free_rating_id), 0)::float8,
-		       EXISTS (SELECT 1 FROM api_tokens t WHERE t.user_id = u.id)
+		     + coalesce((SELECT cost_usd FROM free_ratings f WHERE f.id = s.free_rating_id), 0)::float8
 		FROM users u LEFT JOIN sites s ON s.user_id = u.id
 		ORDER BY 15 DESC, u.created_at DESC`, days)
 	if err != nil {
@@ -199,7 +197,7 @@ func (d *DB) AdminUsers(ctx context.Context, days int) ([]AdminUser, error) {
 	for rows.Next() {
 		var a AdminUser
 		if err := rows.Scan(&a.ID, &a.Email, &a.Plan, &a.PeriodEnd, &a.CreatedAt, &a.Domain, &a.Country, &a.Language,
-			&a.Queries, &a.Competitors, &a.Runs, &a.LastRunAt, &a.LastStatus, &a.LastScore, &a.Spend, &a.SpendAll, &a.HasToken); err != nil {
+			&a.Queries, &a.Competitors, &a.Runs, &a.LastRunAt, &a.LastStatus, &a.LastScore, &a.Spend, &a.SpendAll); err != nil {
 			return nil, err
 		}
 		out = append(out, a)

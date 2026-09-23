@@ -5,9 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && node scripts/one-price.mjs && node scripts/engines.mjs && node scripts/busy-ctas.mjs && node scripts/routes.mjs && rm -rf ../internal/api/dist/assets && vite build && node scripts/prerender.mjs && node scripts/no-fixture.mjs",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check:contrast": "node scripts/contrast.mjs",
+    "check:fixture": "node scripts/no-fixture.mjs",
+    "check:price": "node scripts/one-price.mjs",
+    "check:busy": "node scripts/busy-ctas.mjs",
+    "check:routes": "node scripts/routes.mjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -18,17 +23,26 @@
     "@mui/icons-material": "^9.4.0",
     "@mui/material": "^9.4.0",
     "@openpanel/web": "1.4.1",
+    "@tanstack/react-table": "^9.2.4",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cn": "^0.3.0",
+    "lucide-react": "^1.47.0",
     "motion": "^13.2.0",
+    "radix-ui": "^1.6.7",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "react-router-dom": "^7.18.3"
+    "react-router-dom": "^7.18.3",
+    "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",
     "oxlint": "^1.79.0",
+    "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",
     "vite": "^8.2.2"
   }

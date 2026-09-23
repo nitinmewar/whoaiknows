@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"geo/internal/llm"
 )
@@ -174,6 +175,101 @@ func TestRunBudgetReportsEveryAnswer(t *testing.T) {
 	// A nil callback is the common case and must cost nothing.
 	if got := RunBudget(context.Background(), []Engine{e}, qs, 2, 0, Market{}, nil); len(got) != 4 {
 		t.Fatalf("nil callback: %d answers", len(got))
+	}
+}
+
+// blockingEngine holds every call on a channel the test controls, and counts
+// how many are in flight at once, so a test can prove the exact concurrency
+// reached without racing on timing.
+type blockingEngine struct {
+	name     string
+	cost     float64
+	release  chan struct{}
+	inflight int32
+	maxSeen  int32
+}
+
+func (e *blockingEngine) Name() string { return e.name }
+func (e *blockingEngine) Ask(_ context.Context, q string, _ Market) (Answer, error) {
+	n := atomic.AddInt32(&e.inflight, 1)
+	for {
+		old := atomic.LoadInt32(&e.maxSeen)
+		if n <= old || atomic.CompareAndSwapInt32(&e.maxSeen, old, n) {
+			break
+		}
+	}
+	<-e.release
+	atomic.AddInt32(&e.inflight, -1)
+	return Answer{Engine: e.name, Query: q, CostUSD: e.cost}, nil
+}
+
+func waitForInflight(t *testing.T, e *blockingEngine, n int32) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for atomic.LoadInt32(&e.inflight) != n {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never reached %d in flight, stuck at %d", e.name, n, atomic.LoadInt32(&e.inflight))
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// Concurrency is the cap per engine, not shared across them: two engines with
+// concurrency N must each independently reach N in flight, which a single
+// shared semaphore of size N could never do for both at once (spec/27).
+func TestRunBudgetConcurrencyIsPerEngine(t *testing.T) {
+	const n = 3
+	e1 := &blockingEngine{name: "e1", release: make(chan struct{})}
+	e2 := &blockingEngine{name: "e2", release: make(chan struct{})}
+	qs := make([]string, 5)
+	for i := range qs {
+		qs[i] = fmt.Sprintf("q%d", i)
+	}
+	done := make(chan []Answer, 1)
+	go func() {
+		done <- RunBudget(context.Background(), []Engine{e1, e2}, qs, n, 0, Market{}, nil)
+	}()
+
+	waitForInflight(t, e1, n)
+	waitForInflight(t, e2, n)
+	close(e1.release)
+	close(e2.release)
+	<-done
+
+	if e1.maxSeen != n || e2.maxSeen != n {
+		t.Fatalf("concurrency must be capped per engine at %d, not shared: e1 max %d, e2 max %d", n, e1.maxSeen, e2.maxSeen)
+	}
+}
+
+// The dollar cap stays global: it is spend shared across every engine, not a
+// budget each engine gets on its own, so once it is reached dispatch stops on
+// every engine, not just the one that happened to spend it. Both engines'
+// first call is held until both are dispatched, so each one's own single
+// call already spends the whole cap: the second call on every engine is then
+// skipped, whichever order the two engines finish in.
+func TestRunBudgetDollarCapIsGlobalAcrossEngines(t *testing.T) {
+	e1 := &blockingEngine{name: "e1", cost: 1, release: make(chan struct{})}
+	e2 := &blockingEngine{name: "e2", cost: 1, release: make(chan struct{})}
+	qs := []string{"q0", "q1"}
+	done := make(chan []Answer, 1)
+	go func() {
+		done <- RunBudget(context.Background(), []Engine{e1, e2}, qs, 1, 1, Market{}, nil)
+	}()
+
+	waitForInflight(t, e1, 1)
+	waitForInflight(t, e2, 1)
+	close(e1.release)
+	close(e2.release)
+	out := <-done
+
+	skipped := map[string]int{}
+	for _, a := range out {
+		if a.Err == BudgetExceeded {
+			skipped[a.Engine]++
+		}
+	}
+	if skipped["e1"] != 1 || skipped["e2"] != 1 {
+		t.Fatalf("a global cap must stop dispatch on both engines, not just one: %v", skipped)
 	}
 }
 

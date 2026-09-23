@@ -78,14 +78,22 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 		if res.Missing || res.Mentioned {
 			continue
 		}
+		// A rival is one the board recognises: a brand the judge extracted but
+		// the decider called a helper or a source (or that never cleared the
+		// mean-P(alternative) bar) never made the board, so it is not a reason
+		// to act on a page either (spec/28).
 		var rivals []string
 		for _, b := range res.Brands {
-			if strings.TrimSpace(b) != "" && !m.Mentioned(b, nil) {
-				rivals = append(rivals, b)
+			if strings.TrimSpace(b) == "" || m.Mentioned(b, nil) {
+				continue
 			}
+			if _, onBoard := merged[canonicalBrand(b, merged)]; !onBoard {
+				continue
+			}
+			rivals = append(rivals, b)
 		}
 		if len(rivals) == 0 {
-			continue // a judge failure leaves no brands, so the answer counts for nobody
+			continue // a judge failure, or no named brand on the board, so the answer counts for nobody
 		}
 		seen := map[string]bool{}
 		for _, u := range a.CitedURLs {
@@ -96,8 +104,10 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 				continue
 			}
 			h := strings.TrimPrefix(strings.ToLower(p.Hostname()), "www.")
-			if seen[u] || m.Mentioned("", []string{u}) {
-				continue // ours, or already counted for this one answer
+			// A rival's own site is not an opportunity: nobody gets listed
+			// on a competitor's page (spec/28).
+			if seen[u] || m.Mentioned("", []string{u}) || competitorHost(h, r.Competitors) {
+				continue // ours, already counted for this one answer, or a rival's own host
 			}
 			seen[u] = true
 			x := by[u]

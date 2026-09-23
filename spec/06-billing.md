@@ -50,8 +50,11 @@ the Billing page says billing is not set up, so a dev environment still runs.
 ## Frontend
 Billing page: current plan status, period end and whether it cancels at the
 end of it; one primary button, "Start the plan" (checkout) or "Manage
-billing" (portal). "Start tracking" on the dashboard and "See the plan" on
-Runs go to checkout for a signed-in account. The sidebar item becomes a link.
+billing" (portal). The billing prompt an account with no plan gets in place
+of every app screen sends them here, and so does "See the plan" on Runs for a
+plan that has ended. The sidebar item becomes a link. Billing is one of the
+three app routes the prompt never covers — with Profile and Admin — because a
+paywall that keeps an account away from checkout cannot be paid through.
 
 ## Tests, written first
 - Signature: a correctly signed body passes; a bad `v1` fails; a `t` older

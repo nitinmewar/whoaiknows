@@ -26,17 +26,21 @@ type Site struct {
 	BotAuditAt  *time.Time
 	GA4Property string
 	GA4Token    []byte
+	// When the customer approved their questions and rivals (spec/21 §5).
+	// Nil means the four steps are still ahead of them, and that is what
+	// decides whether an `active` webhook starts a run (spec/20 §2).
+	OnboardedAt *time.Time
 }
 
 // siteCols and scanSite are shared by every site read, so a column added here
 // cannot reach one caller and not another.
 const siteCols = `s.id, s.user_id, s.domain, COALESCE(f.slug, ''), s.country, s.language,
-	s.bot_audit, s.bot_audit_at, s.ga4_property, s.ga4_token`
+	s.bot_audit, s.bot_audit_at, s.ga4_property, s.ga4_token, s.onboarded_at`
 
 func scanSite(row pgx.Row) (Site, error) {
 	var s Site
 	err := row.Scan(&s.ID, &s.UserID, &s.Domain, &s.Slug, &s.Country, &s.Language,
-		&s.BotAudit, &s.BotAuditAt, &s.GA4Property, &s.GA4Token)
+		&s.BotAudit, &s.BotAuditAt, &s.GA4Property, &s.GA4Token, &s.OnboardedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -58,6 +62,28 @@ func (d *DB) EnqueueAudit(ctx context.Context, siteID int64) error {
 		SELECT 'audit', jsonb_build_object('site_id', $1::bigint)
 		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'audit' AND done_at IS NULL
 			AND payload->>'site_id' = $1::text)`, siteID)
+	return err
+}
+
+// FinishOnboarding marks the four steps done and reports whether this call
+// is the one that did it. The check is in the UPDATE rather than in the
+// caller, so two clicks on "Run it now" cannot both believe they were first
+// and queue two first runs.
+func (d *DB) FinishOnboarding(ctx context.Context, siteID int64) (bool, error) {
+	tag, err := d.Exec(ctx, `UPDATE sites SET onboarded_at = now() WHERE id = $1 AND onboarded_at IS NULL`, siteID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// ViewedRun records the newest report this site has opened: half of spec/19
+// §7.1's activation, which is onboarding finished AND the first report read.
+// It only ever moves forward, so opening an old run does not un-record a
+// newer one.
+func (d *DB) ViewedRun(ctx context.Context, siteID, runID int64) error {
+	_, err := d.Exec(ctx, `UPDATE sites SET last_viewed_run_id = $2
+		WHERE id = $1 AND (last_viewed_run_id IS NULL OR last_viewed_run_id < $2)`, siteID, runID)
 	return err
 }
 
@@ -87,11 +113,9 @@ type RetiredQuery struct {
 // retire a query: two, so one bad engine day does not throw a query away.
 const deadRunsToRetire = 2
 
-// MaxQueries and MaxCompetitors are the plan limits.
-const (
-	MaxQueries     = 50 // a weekly run at fifty on five engines keeps the plan profitable (spec/17)
-	MaxCompetitors = 5
-)
+// The query and competitor caps used to be constants here, 50 and 5 for
+// everyone. They are per-plan now and live with the plan table:
+// billing.Limits(user.Plan). spec/21 §8.
 
 func (d *DB) SiteByUser(ctx context.Context, userID int64) (Site, error) {
 	return scanSite(d.QueryRow(ctx, `
@@ -371,11 +395,23 @@ func (d *DB) SetFixVerified(ctx context.Context, siteID int64, key string, verif
 
 // EnqueueVerify queues a re-crawl for one fix, unless one is already waiting
 // for the same site and fix. It is a job, never a run.
+// VerifyCooldown is how long a fix waits before another verification of it
+// can be queued. The "one pending at a time" rule alone did not bound this:
+// mark, let the job finish, unmark, mark again queued a fresh ten-page crawl
+// every cycle, on the worker paying customers share, from a checkbox behind
+// `authed` rather than behind the plan. A customer who genuinely re-does the
+// work inside the hour is not left waiting on it either — every weekly run
+// re-checks each unverified fix (spec/21 §4.1), which is the path that
+// matters for the slow case.
+const VerifyCooldown = time.Hour
+
 func (d *DB) EnqueueVerify(ctx context.Context, siteID int64, key string) error {
 	_, err := d.Exec(ctx, `INSERT INTO jobs (kind, payload)
 		SELECT 'verify', jsonb_build_object('site_id', $1::bigint, 'fix_key', $2::text)
-		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'verify' AND done_at IS NULL
-			AND payload->>'site_id' = $1::text AND payload->>'fix_key' = $2)`, siteID, key)
+		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'verify'
+			AND payload->>'site_id' = $1::text AND payload->>'fix_key' = $2
+			AND (done_at IS NULL OR run_after > now() - $3::interval))`,
+		siteID, key, VerifyCooldown.String())
 	return err
 }
 

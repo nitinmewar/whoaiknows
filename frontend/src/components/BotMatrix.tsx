@@ -5,7 +5,7 @@ import { Card, Tag, ago } from './ui'
 import { cellLabel, matrix, type CellState } from '../audit'
 import type { Tone } from '../theme'
 
-const tone: Record<CellState, Tone> = { allowed: 'green', robots: 'red', refused: 'orange', broken: 'red', unknown: 'grey' }
+const tone: Record<CellState, Tone> = { allowed: 'good', robots: 'bad', refused: 'warn', broken: 'bad', unknown: 'neutral' }
 
 const pollEvery = 5000
 const pollFor = 3 * 60 * 1000 // an audit is up to 160 paced requests; longer than this is a worker problem
@@ -100,7 +100,7 @@ export default function BotMatrix({ fallback }: { fallback?: BotAudit | null }) 
               <TableBody>
                 {m.bots.map((b, i) => (
                   <TableRow key={b}>
-                    <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{b}</TableCell>
+                    <TableCell sx={{ fontWeight: 500, whiteSpace: 'nowrap' }}>{b}</TableCell>
                     {m.cells[i].map((c, j) => (
                       <TableCell key={m.urls[j]}><Tag tone={tone[c.state]}>{cellLabel(c)}</Tag></TableCell>
                     ))}

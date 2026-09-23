@@ -59,11 +59,15 @@ func deps() rating.Deps {
 	// the prompts and the artifacts are the product, so they get the better
 	// model. See spec/12.
 	c.WriterModel = env("GEO_WRITER_MODEL", "anthropic/claude-sonnet-5")
+	// The decider labels brands and sentiment instead of writing prose about
+	// them; empty means no decider and every caller keeps today's behaviour
+	// (spec/28).
+	c.DeciderModel = env("GEO_DECIDER_MODEL", "typesafe/jev-1.13")
 	if dir := os.Getenv("GEO_FIXTURES"); dir != "" {
 		// Record real calls to disk, or replay them with no key and no cost.
 		c.HTTP.Transport = &fixture.Transport{Dir: dir, Record: os.Getenv("GEO_RECORD") == "1", Next: http.DefaultTransport}
 	}
-	return rating.Deps{Crawler: crawl.NewClient(), LLM: c, Engines: engine.Default(c, os.Getenv("SERPER_API_KEY")), Concurrency: 8}
+	return rating.Deps{Crawler: crawl.NewClient(), LLM: c, Engines: engine.Default(c, os.Getenv("SERPER_API_KEY")), Concurrency: envInt("GEO_CONCURRENCY", 4)}
 }
 
 // loadDotEnv sets KEY=VALUE lines from ./.env when the variable is unset.
@@ -230,9 +234,16 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 
-// enqueueRuns queues one run for every paying site. The scheduler calls it
-// once a day; the serve process's worker does the runs. A site with a run
-// already pending is skipped, so a double call cannot double-spend.
+// enqueueRuns queues one run for every paying site, and is the whole of what
+// the scheduler does. railway.cron.json runs it weekly (Mondays 06:00 UTC);
+// the serve process's worker does the runs. A site with a run already pending
+// is skipped, so a double call cannot double-spend.
+//
+// It also sweeps the expired rows, because this is the scheduler that
+// db.PurgeExpired has always claimed called it and nothing did. Until now
+// every address that ever asked for a sign-in link was kept forever, next to
+// every session that had already died. The retention the privacy policy
+// describes is this line.
 func enqueueRuns() error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -258,5 +269,10 @@ func enqueueRuns() error {
 		}
 	}
 	log.Printf("queued %d of %d paying sites", queued, len(sites))
+	// After the queueing, and logged rather than returned: a failed sweep must
+	// never be the reason a paid weekly run did not go out.
+	if err := d.PurgeExpired(ctx); err != nil {
+		log.Printf("purge expired: %v", err)
+	}
 	return nil
 }

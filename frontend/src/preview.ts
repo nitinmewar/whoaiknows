@@ -66,34 +66,34 @@ export const metrics = [
 export type MetricKey = (typeof metrics)[number]['key']
 
 export const sources: { host: string; type: string; tone: Tone; used: number; cited: number; own?: boolean }[] = [
-  { host: 'yelp.com', type: 'Review site', tone: 'orange', used: 34, cited: 42 },
-  { host: 'reddit.com', type: 'UGC', tone: 'blue', used: 29, cited: 38 },
-  { host: 'bikeportland.org', type: 'Editorial', tone: 'orange', used: 21, cited: 27 },
-  { host: 'rivercitybicycles.com', type: 'Competitor', tone: 'violet', used: 18, cited: 24 },
-  { host: 'haldenbikes.com', type: 'Yours', tone: 'green', used: 11, cited: 14, own: true },
+  { host: 'yelp.com', type: 'Review site', tone: 'neutral', used: 34, cited: 42 },
+  { host: 'reddit.com', type: 'UGC', tone: 'neutral', used: 29, cited: 38 },
+  { host: 'bikeportland.org', type: 'Editorial', tone: 'neutral', used: 21, cited: 27 },
+  { host: 'rivercitybicycles.com', type: 'Competitor', tone: 'neutral', used: 18, cited: 24 },
+  { host: 'haldenbikes.com', type: 'Yours', tone: 'you', used: 11, cited: 14, own: true },
 ]
 
 export const sourceTypes: { label: string; value: number; tone: Tone }[] = [
-  { label: 'Review sites', value: 38, tone: 'orange' },
-  { label: 'UGC and forums', value: 29, tone: 'blue' },
-  { label: 'Competitor pages', value: 18, tone: 'violet' },
-  { label: 'Yours', value: 11, tone: 'green' },
-  { label: 'Other', value: 4, tone: 'grey' },
+  { label: 'Review sites', value: 38, tone: 'neutral' },
+  { label: 'UGC and forums', value: 29, tone: 'neutral' },
+  { label: 'Competitor pages', value: 18, tone: 'neutral' },
+  { label: 'Yours', value: 11, tone: 'you' },
+  { label: 'Other', value: 4, tone: 'neutral' },
 ]
 
 export const fixes: { category: string; tone: Tone; gain: number; title: string; detail: string }[] = [
   {
-    category: 'Third-party presence', tone: 'blue', gain: 14,
+    category: 'Third-party presence', tone: 'neutral', gain: 14,
     title: 'Claim the Yelp listing and answer the r/Portland shop threads',
     detail: 'Yelp is cited in 34% of answers to your queries and River City appears in every one of them. You appear in none.',
   },
   {
-    category: 'Missing content', tone: 'orange', gain: 9,
+    category: 'Missing content', tone: 'neutral', gain: 9,
     title: 'Publish a bike fitting FAQ page',
     detail: 'Three fitting queries name a competitor. Engines quote fitting advice from bikeportland.org instead of a shop page.',
   },
   {
-    category: 'Entity clarity', tone: 'grey', gain: 4,
+    category: 'Entity clarity', tone: 'neutral', gain: 4,
     title: 'Add a definition sentence to the homepage',
     detail: 'No "Halden Bikes is ..." sentence in the first 60 words, so engines have nothing plain to quote about who you are.',
   },

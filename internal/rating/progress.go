@@ -19,6 +19,17 @@ type Progress struct {
 	Queries []string       `json:"queries,omitempty"`
 	Engines []string       `json:"engines,omitempty"`
 	Answers []Cell         `json:"answers,omitempty"`
+	// Stages carries every stage the run has finished so far, in order, so a
+	// live page can show elapsed time per completed stage (spec/27).
+	Stages []Stage `json:"stages,omitempty"`
+}
+
+// Stage is one named step of the pipeline, timed. Seconds is wall time, not
+// CPU time, and Calls is model calls made during the stage (0 when none).
+type Stage struct {
+	Name    string  `json:"name"`
+	Seconds float64 `json:"seconds"`
+	Calls   int     `json:"calls,omitempty"`
 }
 
 // Cell is one engine's answer to one query, as far as the live grid needs it.

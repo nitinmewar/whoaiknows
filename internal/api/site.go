@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"time"
 
+	"geo/internal/billing"
 	"geo/internal/crawl"
 	"geo/internal/db"
 	"geo/internal/rating"
@@ -21,14 +22,14 @@ type siteReq struct {
 
 // seedFrom pulls the queries and competitors a free rating already worked out,
 // so a new customer starts with a filled-in account rather than a blank one.
-func seedFrom(raw []byte) (queries, competitors []string) {
+func seedFrom(raw []byte, maxCompetitors int) (queries, competitors []string) {
 	var r rating.Rating
 	if json.Unmarshal(raw, &r) != nil {
 		return nil, nil
 	}
 	queries = r.Queries
 	for i, c := range r.Competitors {
-		if i == db.MaxCompetitors {
+		if i == maxCompetitors {
 			break
 		}
 		competitors = append(competitors, c.Name)
@@ -57,7 +58,8 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, u db.User) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "That rating could not be found.", "field": "slug"})
 			return
 		}
-		queries, competitors := seedFrom(row.Result)
+		_, maxCompetitors := billing.Limits(u.Plan)
+		queries, competitors := seedFrom(row.Result, maxCompetitors)
 		site, err = s.DB.ClaimSite(ctx, u.ID, req.Slug, u.Email, queries, competitors)
 		if errors.Is(err, db.ErrNotFound) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
@@ -85,7 +87,12 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, u db.User) {
 }
 
 func siteView(s db.Site) map[string]any {
-	return map[string]any{"id": s.ID, "domain": s.Domain, "slug": s.Slug, "country": s.Country, "language": s.Language}
+	// onboarded_at is what sends a paid account to the four steps or to the
+	// dashboard (spec/26 §3), so every surface that loads the site gets it.
+	return map[string]any{
+		"id": s.ID, "domain": s.Domain, "slug": s.Slug, "country": s.Country, "language": s.Language,
+		"onboarded_at": s.OnboardedAt,
+	}
 }
 
 // A market is two ISO codes and nothing else: alpha-2 upper for the country,
@@ -101,9 +108,12 @@ type marketReq struct {
 	Language string `json:"language"`
 }
 
-// setMarket stores the country and language tracked runs ask in. It needs a
-// session but not a plan: a customer picks their market before paying, and
-// the run that spends money is gated where the money is spent.
+// setMarket stores the country and language tracked runs ask in. It is
+// s.everPaid: it used to be s.authed, on the reasoning that a customer picks
+// their market before paying, which was true while the whole setup lived in
+// front of the paywall. Setup is now behind it (PRD §7.2, §8), so the market
+// belongs to an account that has a plan or once had one. It still spends
+// nothing, which is why a lapsed customer may change it.
 func (s *Server) setMarket(w http.ResponseWriter, r *http.Request, u db.User) {
 	var req marketReq
 	if !decode(w, r, &req) {

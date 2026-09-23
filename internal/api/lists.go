@@ -3,12 +3,14 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"geo/internal/billing"
 	"geo/internal/db"
 )
 
@@ -36,6 +38,16 @@ func (s *Server) siteFor(ctx context.Context, w http.ResponseWriter, u db.User) 
 		return site, false
 	}
 	return site, true
+}
+
+// planName is the plan as the landing names it, for a refusal that has to
+// say which plan it is refusing under. An unknown key names itself rather
+// than being dressed up as a plan we sell.
+func planName(plan string) string {
+	if p, ok := billing.PlanByKey(plan); ok {
+		return p.Name
+	}
+	return plan
 }
 
 // cleanList trims, drops blanks, and rejects a list over either cap. The
@@ -105,10 +117,19 @@ func (s *Server) putQueries(w http.ResponseWriter, r *http.Request, u db.User) {
 	if !decodeUpTo(w, r, &req, listBodyLimit) {
 		return
 	}
-	list, ok := cleanList(req.Queries, db.MaxQueries, maxQueryLen)
+	// The cap is the account's plan's, not a constant: Indie buys 10 buyer
+	// questions, Starter 25 and Company 50 (spec/19 §4.1, amended
+	// 2026-09-20). u is already in hand, so this costs no query.
+	maxQueries, _ := billing.Limits(u.Plan)
+	list, ok := cleanList(req.Queries, maxQueries, maxQueryLen)
 	if !ok {
+		// Built from the limit, not typed beside it: this said "Up to
+		// 100 queries" while db.MaxQueries was 50, so the refusal named a
+		// number twice the one being enforced. It now also names the plan,
+		// because "up to 25" with no reason reads as a bug to someone who
+		// remembers the landing saying 50.
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
-			"error": "Up to 100 queries of 200 characters each.", "field": "queries"})
+			"error": fmt.Sprintf("Up to %d queries of %d characters each on %s.", maxQueries, maxQueryLen, planName(u.Plan)), "field": "queries"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -152,10 +173,11 @@ func (s *Server) putCompetitors(w http.ResponseWriter, r *http.Request, u db.Use
 	if !decodeUpTo(w, r, &req, listBodyLimit) {
 		return
 	}
-	list, ok := cleanList(req.Competitors, db.MaxCompetitors, maxCompetitorLen)
+	_, maxCompetitors := billing.Limits(u.Plan)
+	list, ok := cleanList(req.Competitors, maxCompetitors, maxCompetitorLen)
 	if !ok {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
-			"error": "Up to 5 competitors of 80 characters each.", "field": "competitors"})
+			"error": fmt.Sprintf("Up to %d competitors of %d characters each on %s.", maxCompetitors, maxCompetitorLen, planName(u.Plan)), "field": "competitors"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

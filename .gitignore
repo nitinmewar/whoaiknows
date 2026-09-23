@@ -4,3 +4,6 @@ internal/api/dist/*
 !internal/api/dist/.gitkeep
 frontend/node_modules
 .gstack/
+
+# Agent worktrees live here; they are checkouts of this repo, not content of it.
+.claude/

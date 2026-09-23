@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Box, Button, Skeleton, Stack, Typography } from '@mui/material'
-import { Card, PageLink, Tag, tabular } from './ui'
+import { Card, PageLink, SiteMark, Tag, tabular } from './ui'
 import {
   citedIn, engineShort, externalShareLine, getOpportunities, kindLabel, oppActions, oppStatusLabel,
   requestOutreach, setOpportunityStatus, type Opportunity,
 } from '../api'
 import type { Tone } from '../theme'
+import { busyAction } from './busy'
 
 const kindTone: Record<string, Tone> = {
-  community: 'blue', video: 'violet', review: 'orange', listicle: 'orange', other: 'grey',
+  community: 'neutral', video: 'neutral', review: 'neutral', listicle: 'neutral', other: 'neutral',
 }
 
 function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) => void }) {
@@ -34,8 +35,8 @@ function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) =
     <Card sx={{ display: 'grid', gap: 1, minWidth: 0 }}>
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
         <PageLink url={o.URL} host={o.Host} />
-        <Tag tone={kindTone[o.Kind] ?? 'grey'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
-        {status && <Tag tone={o.Status === 'won' ? 'green' : 'grey'}>{status}</Tag>}
+        <Tag tone={kindTone[o.Kind] ?? 'neutral'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
+        {status && <Tag tone={o.Status === 'won' ? 'good' : 'neutral'}>{status}</Tag>}
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ ...tabular, minWidth: 0 }}>
         {citedIn(o.Answers, o.Queries?.length ?? 0)}
@@ -43,15 +44,13 @@ function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) =
         {o.Engines?.length ? ` · ${o.Engines.map((e) => engineShort[e] ?? e).join(', ')}` : ''}
       </Typography>
       <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
-        <Button size="small" variant="outlined" disabled={busy}
-          onClick={() => run(async () => nav(`/app/drafts/${(await requestOutreach(o.URL)).id}`))}>
-          Draft outreach
-        </Button>
+        <Button size="small" variant="outlined"
+          {...busyAction(busy, 'Drafting', 'Draft outreach')}
+          onClick={() => run(async () => nav(`/app/drafts/${(await requestOutreach(o.URL)).id}`))} />
         {oppActions(o.Status).map((a) => (
-          <Button key={a.to} size="small" variant="text" disabled={busy}
-            onClick={() => run(async () => onList((await setOpportunityStatus(o.URL, a.to)).opportunities))}>
-            {a.label}
-          </Button>
+          <Button key={a.to} size="small" variant="text"
+            {...busyAction(busy, 'Saving', a.label)}
+            onClick={() => run(async () => onList((await setOpportunityStatus(o.URL, a.to)).opportunities))} />
         ))}
       </Stack>
       {err && <Typography variant="body2" sx={{ color: 'error.main' }}>{err}</Typography>}
@@ -97,8 +96,10 @@ export function EarnTeaser({ list, total }: { list: Opportunity[]; total: number
       <Stack sx={{ gap: 1 }}>
         {list.map((o) => (
           <Card key={o.URL} sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
+            {/* Public page, so the host's own mark (see SiteMark). */}
+            <SiteMark domain={o.Host} size={16} own={false} />
             <PageLink url={o.URL} host={o.Host} />
-            <Tag tone={kindTone[o.Kind] ?? 'grey'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
+            <Tag tone={kindTone[o.Kind] ?? 'neutral'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
             <Typography variant="body2" color="text.secondary" sx={{ ...tabular, ml: 'auto' }}>{citedIn(o.Answers)}</Typography>
           </Card>
         ))}

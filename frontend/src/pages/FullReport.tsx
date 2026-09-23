@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
 import {
-  Accordion, AccordionDetails, AccordionSummary, Box, Button, Divider, Link, Paper, Skeleton, Stack, Tab, Tabs,
+  Accordion, AccordionDetails, AccordionSummary, Box, Button, Divider, Link, Paper, Stack, Tab, Tabs,
   Table, TableBody, TableCell, TableHead, TableRow, Typography,
 } from '@mui/material'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
@@ -11,7 +11,9 @@ import {
   ApiError, band, categoryLabel, engineShort, getFullRating, getRunReport, signalRows, sourceTypeLabel,
   type Answer, type Artifact, type Rating, type RatingRow, type Result,
 } from '../api'
-import { EngineStrip, Gain, QueryGrid, ScoreRing, bandTone } from '../components/ResultView'
+import { EngineStrip, Gain, PanelSkeleton, QueryGrid, ScoreRing, TableSkeleton, bandTone } from '../components/ResultView'
+import { Skeleton } from '@/components/ui/skeleton'
+import { usePageTitle } from '../title'
 import { EngineName } from '../components/EngineLogo'
 import { Card, CopyButton, Stat, StatRow, Tag, tabular } from '../components/ui'
 import { mono, useTokens } from '../theme'
@@ -46,7 +48,7 @@ function Signal({ ok, label, note, weight }: { ok: boolean; label: string; note:
       {ok ? <CheckRoundedIcon fontSize="small" color="success" /> : <CloseRoundedIcon fontSize="small" color="error" />}
       <Box sx={{ minWidth: 0 }}>
         <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
-          <Typography sx={{ fontWeight: 600 }}>{label}</Typography>
+          <Typography sx={{ fontWeight: 500 }}>{label}</Typography>
           {!ok && weight > 0 && (
             <Typography variant="caption" color="text.secondary" sx={tabular}>worth {weight}</Typography>
           )}
@@ -84,15 +86,15 @@ function AnswerBlock({ a, res }: { a: Answer; res?: Result }) {
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 1 }}>
         <Box sx={{ mr: 1 }}><EngineName engine={a.engine} size={16} bold /></Box>
         {a.err ? (
-          <Tag tone="grey">no result</Tag>
+          <Tag>no result</Tag>
         ) : res?.Mentioned ? (
           <>
-            <Tag tone="green">named, position {res.Position}</Tag>
-            {res.Sentiment && res.Sentiment !== 'neutral' && <Tag tone="grey">{res.Sentiment}</Tag>}
-            {res.Accuracy && res.Accuracy !== 'ok' && <Tag tone="orange">accuracy: {res.Accuracy}</Tag>}
+            <Tag tone="good">named, position {res.Position}</Tag>
+            {res.Sentiment && res.Sentiment !== 'neutral' && <Tag>{res.Sentiment}</Tag>}
+            {res.Accuracy && res.Accuracy !== 'ok' && <Tag tone="warn">accuracy: {res.Accuracy}</Tag>}
           </>
         ) : (
-          <Tag tone="red">not named</Tag>
+          <Tag tone="bad">not named</Tag>
         )}
       </Stack>
       {a.err ? (
@@ -184,13 +186,13 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
             {r.Diagnoses.map((d) => (
               <Paper key={d.Query} sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
                 <Stack direction="row" spacing={2} sx={{ alignItems: 'baseline', justifyContent: 'space-between' }}>
-                  <Typography sx={{ fontWeight: 600 }}>{d.Query}</Typography>
+                  <Typography sx={{ fontWeight: 500 }}>{d.Query}</Typography>
                   <Typography variant="body2" sx={{ whiteSpace: 'nowrap', color: d.Named ? 'warning.main' : 'error.main', ...tabular }}>{d.Named}/{d.Attempted} named</Typography>
                 </Stack>
                 <Typography variant="body2">{d.Why}</Typography>
                 <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
-                  {(d.Winners ?? []).map((w) => <Tag key={w} tone="violet">{w}</Tag>)}
-                  {(d.Hosts ?? []).map((h) => <Tag key={h} tone="grey">{h}</Tag>)}
+                  {(d.Winners ?? []).map((w) => <Tag key={w}>{w}</Tag>)}
+                  {(d.Hosts ?? []).map((h) => <Tag key={h}>{h}</Tag>)}
                 </Stack>
               </Paper>
             ))}
@@ -218,14 +220,14 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
                   <Box sx={{ minWidth: 0 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
                       <Typography variant="h4" component="h3" sx={{ fontSize: 16 }}>{f.Title}</Typography>
-                      <Tag tone="grey">{categoryLabel[f.Category] ?? f.Category}</Tag>
+                      <Tag>{categoryLabel[f.Category] ?? f.Category}</Tag>
                     </Stack>
                     <Typography sx={{ mt: 1, maxWidth: '75ch' }}>{f.Detail}</Typography>
                     {(f.Queries?.length || f.Sources?.length || f.Displaces) ? (
                       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 1.5 }}>
-                        {f.Displaces && <Tag tone="red">displaces {f.Displaces}</Tag>}
-                        {(f.Sources ?? []).map((s) => <Tag key={s} tone="blue">{s}</Tag>)}
-                        {(f.Queries ?? []).map((q) => <Tag key={q} tone="grey">{q}</Tag>)}
+                        {f.Displaces && <Tag tone="bad">displaces {f.Displaces}</Tag>}
+                        {(f.Sources ?? []).map((s) => <Tag key={s}>{s}</Tag>)}
+                        {(f.Queries ?? []).map((q) => <Tag key={q}>{q}</Tag>)}
                       </Stack>
                     ) : null}
                     {art && (
@@ -324,7 +326,7 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
                   <TableRow key={s.Host}>
                     <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: s.Own ? 600 : 400 }}>{s.Host}{s.Own ? ' (you)' : ''}</TableCell>
                     <TableCell align="right">{s.Count}</TableCell>
-                    <TableCell>{s.Own ? <Tag tone="green">Yours</Tag> : s.Type ? <Tag tone={s.Type === 'competitor' ? 'violet' : s.Type === 'forum' ? 'blue' : 'orange'}>{sourceTypeLabel[s.Type] ?? s.Type}</Tag> : null}</TableCell>
+                    <TableCell>{s.Own ? <Tag tone="you">Yours</Tag> : s.Type ? <Tag>{sourceTypeLabel[s.Type] ?? s.Type}</Tag> : null}</TableCell>
                     <TableCell sx={{ color: 'text.secondary' }}>{s.Own ? 'Already citing you. Keep those pages current.' : s.Action}</TableCell>
                   </TableRow>
                 ))}
@@ -364,6 +366,82 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
   )
 }
 
+// A 402 used to end in `nav('/app/billing', { replace: true })` and a 403 in
+// the same silent bounce: the button vanished, the billing page appeared, and
+// nothing anywhere said why. It read as a broken link. The report says what
+// happened, in place, so the URL still works and the back button still means
+// what it says.
+//
+// This is the signed-in app's wall only. The public slug's 402 goes back to
+// the rating with the plans dialog open (FullReportPage below). The button
+// names no price: three plans are sold, the Billing page lists them, and
+// "Start the plan for $129" offered a reader the dearest one as if it were the
+// only one.
+function LockedReport({ back }: { back: { label: string; to: string } }) {
+  return (
+    <Card sx={{ p: 3, maxWidth: 560 }}>
+      <Typography variant="h3" component="h1">The full report needs a live plan</Typography>
+      <Typography color="text.secondary" sx={{ mt: 1.5 }}>
+        Every answer each engine gave in full, the pages they cited, and the judge's read of each
+        one. Your score, your history and your fix list stay where they are — this is the layer
+        underneath them.
+      </Typography>
+      <Stack direction="row" sx={{ gap: 1, mt: 2.5, flexWrap: 'wrap' }}>
+        <Button component={RouterLink} to="/app/billing" variant="contained">See the plans</Button>
+        <Button component={RouterLink} to={back.to} variant="outlined">{back.label}</Button>
+      </Stack>
+    </Card>
+  )
+}
+
+// The report's own bones, in the report's own order: the section strip, the
+// ring beside the verdict, the four stats, the engine table, then a section of
+// two-up cards. It was one 400px slab.
+function ReportSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col gap-12">
+      <span className="sr-only" role="status">Loading the report</span>
+      <div className="flex min-w-0 gap-2 overflow-hidden border-b border-rule py-2">
+        {[64, 104, 48, 112, 80, 112, 72, 72].map((w, i) => <Skeleton key={i} className="h-7 flex-none" style={{ width: w }} />)}
+      </div>
+      <div className="min-w-0">
+        <Skeleton className="h-4 w-32" />
+        <div className="mt-4 grid min-w-0 items-center gap-6 md:grid-cols-[auto_minmax(0,1fr)] md:gap-10">
+          <Skeleton className="size-40 rounded-full" />
+          <div className="min-w-0">
+            <Skeleton className="h-[22px] w-28" />
+            <Skeleton className="mt-2.5 h-9 w-72 max-w-full" />
+            <Skeleton className="mt-4 h-4 w-full max-w-[62ch]" />
+            <Skeleton className="mt-2 h-4 w-2/3 max-w-[44ch]" />
+          </div>
+        </div>
+        <div className="mt-8 grid min-w-0 grid-cols-2 gap-x-5 gap-y-5 border-t border-rule pt-6 md:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="min-w-0">
+              <Skeleton className="h-4 w-36 max-w-full" />
+              <Skeleton className="mt-1.5 h-7 w-16" />
+            </div>
+          ))}
+        </div>
+        <div className="mt-6"><TableSkeleton rows={5} /></div>
+      </div>
+      <div className="min-w-0">
+        <Skeleton className="h-7 w-48" />
+        <Skeleton className="mt-2.5 h-4 w-full max-w-[70ch]" />
+        <div className="mt-4 grid min-w-0 gap-4 md:grid-cols-2">
+          {[0, 1, 2, 3].map((i) => (
+            <PanelSkeleton key={i} sub={false}>
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="mt-2 h-4 w-4/5" />
+              <Skeleton className="mt-3 h-[22px] w-40" />
+            </PanelSkeleton>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function FullReportPage() {
   const { slug = '' } = useParams()
   const nav = useNavigate()
@@ -376,18 +454,19 @@ export default function FullReportPage() {
       .then(setRow)
       .catch((x) => {
         if (!(x instanceof ApiError)) return setErr('Could not load the report.')
-        // Not signed in: sign in and come back. Signed in, not paying: the
-        // plan page is the answer, not an error.
+        // Not signed in: sign in and come back. Signed in, not paying: back
+        // to the rating with the plans dialog open over it. That is not the
+        // silent bounce LockedReport's comment describes — the dialog IS the
+        // reason — and it replaces a dead-end page whose only ways out were
+        // the $129 plan or Back.
         if (x.status === 401) return nav(`/login?next=${encodeURIComponent(here)}`, { replace: true })
-        if (x.status === 402) return nav('/app/billing', { replace: true })
+        if (x.status === 402) return nav(`/r/${slug}`, { replace: true, state: { paywall: true } })
         if (x.status === 404) return setErr('There is no rating at this address.')
         return setErr(x.message)
       })
   }, [slug, nav])
 
-  useEffect(() => {
-    if (row) document.title = `Full report: ${row.domain}`
-  }, [row])
+  usePageTitle(row ? `Full report: ${row.domain}` : null)
 
   if (err) {
     return (
@@ -397,7 +476,7 @@ export default function FullReportPage() {
       </Stack>
     )
   }
-  if (!row) return <Skeleton variant="rounded" height={400} />
+  if (!row) return <ReportSkeleton />
   if (row.status !== 'done' || !row.rating) {
     return (
       <Stack spacing={2}>
@@ -416,22 +495,25 @@ export function RunReportPage() {
   const nav = useNavigate()
   const [row, setRow] = useState<RatingRow | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [locked, setLocked] = useState(false)
 
   useEffect(() => {
     getRunReport(Number(id))
       .then(setRow)
       .catch((x) => {
         if (!(x instanceof ApiError)) return setErr('Could not load the report.')
-        if (x.status === 403) return nav('/app/billing', { replace: true })
+        // 402 on both walls now: `s.active` and the public slug's full report
+        // ask the same function and answer the same number. 403 here means
+        // the report is another account's, which is not a paywall.
+        if (x.status === 402) return setLocked(true)
         if (x.status === 404) return setErr('There is no report for this run.')
         return setErr(x.message)
       })
   }, [id, nav])
 
-  useEffect(() => {
-    if (row) document.title = `Full report: ${row.domain}`
-  }, [row])
+  usePageTitle(row ? `Full report: ${row.domain}` : null)
 
+  if (locked) return <LockedReport back={{ label: 'Back to runs', to: '/app/runs' }} />
   if (err) {
     return (
       <Stack spacing={2}>
@@ -440,6 +522,6 @@ export function RunReportPage() {
       </Stack>
     )
   }
-  if (!row?.rating) return <Skeleton variant="rounded" height={400} />
+  if (!row?.rating) return <ReportSkeleton />
   return <Report r={row.rating} />
 }

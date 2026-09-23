@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math"
 	"net/url"
 	"sort"
 	"strings"
@@ -20,9 +21,11 @@ import (
 )
 
 type Deps struct {
-	Crawler     *crawl.Client
-	LLM         *llm.Client
-	Engines     []engine.Engine
+	Crawler *crawl.Client
+	LLM     *llm.Client
+	Engines []engine.Engine
+	// Concurrency is the cap per engine, not shared across them: with five
+	// engines, up to five times this many calls run together (spec/27).
 	Concurrency int
 }
 
@@ -39,6 +42,10 @@ type Options struct {
 	// MaxUSD stops the engine calls once the run has spent this much; zero
 	// means no cap. Free ratings run uncapped because their size is fixed.
 	MaxUSD float64
+	// Scouts is how many fresh questions are asked beside the tracked list,
+	// after it and out of what is left of the budget (spec/25 §2). Weekly
+	// runs only: zero, the free rating's value, asks none.
+	Scouts int
 
 	// Market is the country and language the buyer is in. Zero is US English,
 	// which is what the free rating always uses.
@@ -62,9 +69,10 @@ type Options struct {
 }
 
 // BudgetHit reports whether the run stopped asking engines at its cost cap.
+// Scouts are what the cap drops first, so losing them is not a failed run.
 func BudgetHit(r *Rating) bool {
 	for _, a := range r.Answers {
-		if a.Err == engine.BudgetExceeded {
+		if a.Err == engine.BudgetExceeded && !a.Scout {
 			return true
 		}
 	}
@@ -84,6 +92,9 @@ type Result struct {
 	Accuracy      string
 	Brands        []string
 	Claims        []llm.Claim // wrong statements about us, from the judge
+	// Decisions is the decider's per-brand probabilities and its recommends
+	// noul: public — labels and probabilities, no text (spec/28).
+	Decisions llm.Decisions
 	// Citations is how many sources this answer cited and OwnCitations how many
 	// of those are ours: the two halves of Overall.ExternalShare.
 	Citations, OwnCitations int
@@ -145,6 +156,7 @@ type Rating struct {
 	Profile      llm.Profile
 	Queries      []string
 	Answers      []engine.Answer
+	Scouts       []Scout // asked beside the tracked list, never in Results
 	Results      []Result
 	Overall      score.Breakdown
 	PerEngine    []EngineScore
@@ -172,6 +184,9 @@ type Rating struct {
 	BlockedAIBots []string
 	CostUSD       float64
 	Duration      time.Duration
+	// Stages is where the minutes went: one entry per pipeline stage that
+	// ran, in the order it ran, timed (spec/27).
+	Stages []Stage
 }
 
 func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error) {
@@ -182,6 +197,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	if o.Pages == 0 {
 		o.Pages = 11
 	}
+	o.Scouts = max(o.Scouts, 0) // a nonsense env must not shrink the tracked ask
 	r := &Rating{Domain: domain, BotAudit: o.BotAudit}
 	prog := Progress{Stage: "crawl"}
 	report := func() {
@@ -190,11 +206,23 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		}
 	}
 	report()
+	// stageStart marks the beginning of whatever stage is running; finishStage
+	// closes it out, records it on the rating and the live progress, and
+	// starts the clock on the next one.
+	stageStart := start
+	finishStage := func(name string, calls int) {
+		s := Stage{Name: name, Seconds: time.Since(stageStart).Seconds(), Calls: calls}
+		r.Stages = append(r.Stages, s)
+		prog.Stages = append(prog.Stages, s)
+		stageStart = time.Now()
+		report()
+	}
 
 	site, err := crawlSite(ctx, d.Crawler, domain, o)
 	if err != nil {
 		return nil, fmt.Errorf("crawl: %w", err)
 	}
+	finishStage("crawl", 0)
 	r.Signals, r.BlockedAIBots = site.Signals, site.BlockedAIBots
 	prog.Stage, prog.Pages, prog.Signals = "profile", len(site.Pages), &r.Signals
 	report()
@@ -202,6 +230,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	if r.Profile, err = d.LLM.Profile(ctx, site); err != nil {
 		return nil, fmt.Errorf("profile: %w", err)
 	}
+	finishStage("profile", 1)
 	r.CostUSD += r.Profile.CostUSD
 	// The market is recorded on the profile, so it is stored with the rating
 	// and reaches the query writer without another parameter.
@@ -212,15 +241,19 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	r.Detail = site.Detail
 	prog.Stage, prog.Name, prog.What = "queries", r.Profile.Name, r.Profile.What
 	report()
-	if r.Queries, err = queries(ctx, d, r.Profile, o); err != nil {
+	var scoutQs []string
+	var qCalls int
+	if r.Queries, scoutQs, qCalls, err = queries(ctx, d, r.Profile, o); err != nil {
 		return nil, fmt.Errorf("queries: %w", err)
 	}
+	finishStage("queries", qCalls)
 
 	// The live grid is matched with the same matcher as the final result, so
 	// the ticks a buyer watches land are the ticks the score is made of.
 	m := match.New(r.Profile.Name, domain, r.Profile.Aliases)
 	prog.Stage, prog.Queries, prog.Engines = "engines", r.Queries, engineNames(d.Engines)
 	report()
+	engineStart := stageStart // RunBudget dispatches every engine's jobs together
 	var pmu sync.Mutex
 	r.Answers = engine.RunBudget(ctx, d.Engines, r.Queries, d.Concurrency, o.MaxUSD, o.Market, func(a engine.Answer) {
 		pmu.Lock()
@@ -228,6 +261,30 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		prog.Answers = append(prog.Answers, Cell{Engine: a.Engine, Query: a.Query, Missing: a.Err != "", Mentioned: a.Err == "" && m.Mentioned(a.Text, a.CitedURLs)})
 		report()
 	})
+	finishStage("engines", len(r.Answers))
+	// Per engine, the simplest honest measure without threading dispatch
+	// timestamps through RunBudget: dispatch start to that engine's last
+	// answer (RanAt), which is its slowest call's finish.
+	for _, e := range d.Engines {
+		var last time.Time
+		calls := 0
+		for _, a := range r.Answers {
+			if a.Engine != e.Name() {
+				continue
+			}
+			calls++
+			if a.RanAt.After(last) {
+				last = a.RanAt
+			}
+		}
+		if calls == 0 {
+			continue
+		}
+		s := Stage{Name: "engines/" + e.Name(), Seconds: last.Sub(engineStart).Seconds(), Calls: calls}
+		r.Stages = append(r.Stages, s)
+		prog.Stages = append(prog.Stages, s)
+	}
+	report()
 	r.Models = map[string]string{}
 	for _, a := range r.Answers {
 		r.CostUSD += a.CostUSD
@@ -252,6 +309,29 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	prog.Stage = "judge"
 	report()
 
+	var costMu sync.Mutex // guards r.CostUSD: the judge and the scouts spend concurrently
+
+	// Scouts start the moment the tracked answers are in, beside the judge
+	// rather than after it, on what is left of the budget once the tracked
+	// answers are paid for (r.CostUSD right now). Timed on its own start
+	// stamp and joined before scoring, so no scout judgment ever reaches
+	// Results (spec/25 §2, spec/27).
+	scoutBudget := r.CostUSD
+	scoutsStart := time.Now()
+	var scoutsWG sync.WaitGroup
+	var scoutAnswers []engine.Answer
+	if len(scoutQs) > 0 {
+		scoutsWG.Add(1)
+		go func() {
+			defer scoutsWG.Done()
+			scouts, answers, cost := askScouts(ctx, d, r.Profile, scoutQs, o, m, scoutBudget)
+			costMu.Lock()
+			r.CostUSD += cost
+			costMu.Unlock()
+			r.Scouts, scoutAnswers = scouts, answers
+		}()
+	}
+
 	r.Results = make([]Result, len(r.Answers))
 	byEngine := map[string][]int{}
 	for i, a := range r.Answers {
@@ -260,21 +340,33 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 			byEngine[a.Engine] = append(byEngine[a.Engine], i)
 		}
 	}
-	// One judge call per engine covers all its answers.
+	// One judge call per engine covers all its answers; engines run
+	// concurrently, each writing only its own answers' indices, so a
+	// Company run's judge calls fan out instead of queueing behind each
+	// other (spec/27).
+	var judgeWG sync.WaitGroup
 	for _, idx := range byEngine {
-		texts := make([]string, len(idx))
-		for k, i := range idx {
-			texts[k] = r.Answers[i].Text
-		}
-		js, cost, err := d.LLM.Judge(ctx, r.Profile, texts)
-		r.CostUSD += cost
-		if err != nil {
-			continue // matcher still decides mentions; position/accuracy default
-		}
-		for k, i := range idx {
-			r.Results[i].Brands, r.Results[i].Sentiment, r.Results[i].Accuracy, r.Results[i].Claims = js[k].Brands, js[k].Sentiment, js[k].Accuracy, js[k].WrongClaims
-		}
+		judgeWG.Add(1)
+		go func(idx []int) {
+			defer judgeWG.Done()
+			texts := make([]string, len(idx))
+			for k, i := range idx {
+				texts[k] = r.Answers[i].Text
+			}
+			js, cost, err := d.LLM.Judge(ctx, r.Profile, texts)
+			costMu.Lock()
+			r.CostUSD += cost
+			costMu.Unlock()
+			if err != nil {
+				return // matcher still decides mentions; position/accuracy default
+			}
+			for k, i := range idx {
+				r.Results[i].Brands, r.Results[i].Sentiment, r.Results[i].Accuracy, r.Results[i].Claims, r.Results[i].Decisions =
+					js[k].Brands, js[k].Sentiment, js[k].Accuracy, js[k].WrongClaims, js[k].Decisions
+			}
+		}(idx)
 	}
+	judgeWG.Wait()
 	for i, a := range r.Answers {
 		res := &r.Results[i]
 		if res.Missing {
@@ -298,6 +390,19 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 			res.Accuracy, res.Claims = "", nil
 		}
 	}
+	finishStage("judge", len(byEngine))
+
+	// Scouts may still be running past the judge; join before scoring so no
+	// scout judgment can reach Results, and time them on their own stamps so
+	// neither stage's clock borrows from the other.
+	scoutsWG.Wait()
+	if len(scoutQs) > 0 {
+		s := Stage{Name: "scouts", Seconds: time.Since(scoutsStart).Seconds(), Calls: len(scoutAnswers)}
+		r.Stages = append(r.Stages, s)
+		prog.Stages = append(prog.Stages, s)
+		stageStart = time.Now() // the next stage starts its clock after the join, not after the judge
+		report()
+	}
 
 	r.Overall = score.Compute(toScore(r.Results, ""), r.Signals)
 	for _, e := range d.Engines {
@@ -307,7 +412,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		}
 		r.PerEngine = append(r.PerEngine, es)
 	}
-	r.Competitors = pinCompetitors(competitors(r.Results, m), o.Competitors)
+	r.Competitors = capCompetitors(pinCompetitors(competitors(r.Results, m), o.Competitors))
 	r.Sources = sources(r.Answers, m)
 	r.Fixes = fixCandidates(r, m)
 	r.Diagnoses = diagnoses(r, m)
@@ -321,6 +426,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		<-pagesDone
 		r.Pages = pageNotes(r, cands, got, o.KnownPages, m)
 		linkPages(r)
+		finishStage("pages", len(got))
 	}
 	// After the pages, because a read page's title is what tells a ranked list
 	// from an ordinary page when the path says nothing (spec/22 §4.1).
@@ -386,17 +492,40 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	// The pages are written up after the analysis, because the move each
 	// note is written against comes from the host type the analysis assigns.
 	// Only pages read this run and not yet written up are sent.
+	analyzeCalls := 3 // rivals, analyze, artifacts, above
 	if ev := pageEvidence(r); len(ev) > 0 {
 		notes, cost, err := d.LLM.Pages(ctx, r.Profile, ev)
 		r.CostUSD += cost
+		analyzeCalls++
 		if err != nil {
 			log.Printf("rating %s: pages: %v", domain, err)
 		} else {
 			applyPageNotes(r, notes)
 		}
 	}
+	finishStage("analyze", analyzeCalls)
+	// Last, so nothing in the run above can read a scout by walking Answers:
+	// every index into Answers is a Results index until here.
+	r.Answers = append(r.Answers, scoutAnswers...)
 	r.Duration = time.Since(start)
+	log.Print(stageLine(domain, r.Stages, r.Duration))
 	return r, nil
+}
+
+// stageLine is the before-and-after evidence for spec/27: one line naming
+// every stage the run went through and where the minutes went.
+func stageLine(domain string, stages []Stage, total time.Duration) string {
+	parts := make([]string, 0, len(stages)+1)
+	for _, s := range stages {
+		secs := int(math.Round(s.Seconds))
+		if s.Calls != 0 {
+			parts = append(parts, fmt.Sprintf("%s %ds/%d calls", s.Name, secs, s.Calls))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s %ds", s.Name, secs))
+		}
+	}
+	parts = append(parts, fmt.Sprintf("total %ds", int(math.Round(total.Seconds()))))
+	return fmt.Sprintf("rating %s: %s", domain, strings.Join(parts, " · "))
 }
 
 func fallbackHeadline(r *Rating) string {
@@ -414,7 +543,9 @@ func fallbackHeadline(r *Rating) string {
 // shortfall. Generated queries that share an intent with the customer's own,
 // with a retired one, or with each other are dropped; the customer's rows
 // are never dropped.
-func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, error) {
+// Scouts, when asked for, come out of the same generation as the top-up:
+// the survivors past the tracked list are the ones nobody is measuring yet.
+func queries(ctx context.Context, d Deps, p llm.Profile, o Options) (qs, scouts []string, calls int, err error) {
 	seen := map[string]bool{}
 	var out []string
 	add := func(q string) {
@@ -427,24 +558,30 @@ func queries(ctx context.Context, d Deps, p llm.Profile, o Options) ([]string, e
 	for _, q := range o.Fixed {
 		add(q)
 	}
-	need := o.Queries - len(out)
-	if need <= 0 {
-		return out, nil
+	need := max(o.Queries-len(out), 0)
+	if need+o.Scouts == 0 {
+		return out, nil, 0, nil
 	}
-	gen, err := d.LLM.Queries(ctx, p, need, o.Good, o.Avoid)
+	calls = 1
+	gen, err := d.LLM.Queries(ctx, p, need+o.Scouts, o.Good, o.Avoid)
 	if err != nil {
 		// A tracked run still has the customer's own list; only a run with
 		// nothing to ask is a failure.
 		if len(out) > 0 {
 			log.Printf("rating %s: query top-up: %v", p.Domain, err)
-			return out, nil
+			return out, nil, calls, nil
 		}
-		return nil, err
+		return nil, nil, calls, err
 	}
+	// The tracked list is filled first: the ruler before anything beside it.
 	for _, q := range Dedupe(gen, append(append([]string{}, out...), o.Avoid...)) {
-		add(q)
+		if len(out) < o.Queries {
+			add(q)
+		} else if len(scouts) < o.Scouts {
+			scouts = append(scouts, strings.TrimSpace(q))
+		}
 	}
-	return out, nil
+	return out, scouts, calls, nil
 }
 
 // pinCompetitors puts the tracked names first, keeping their measured counts,
@@ -475,6 +612,17 @@ func pinCompetitors(found []Competitor, tracked []string) []Competitor {
 	return out
 }
 
+// maxCompetitors is a board a customer can act on, not every name the
+// decider ever calls a competitor (spec/28).
+const maxCompetitors = 20
+
+func capCompetitors(cs []Competitor) []Competitor {
+	if len(cs) > maxCompetitors {
+		return cs[:maxCompetitors]
+	}
+	return cs
+}
+
 func crawlSite(ctx context.Context, c *crawl.Client, domain string, o Options) (*crawl.Site, error) {
 	if o.BaseURL != "" {
 		return c.Site(ctx, o.BaseURL, o.Pages)
@@ -502,8 +650,20 @@ func toScore(rs []Result, eng string) []score.Result {
 	return out
 }
 
+// competitors counts every brand named beside us, then decides once per run
+// whether each one stays on the board: the mean of its P(alternative) over
+// every answer that named it and carried a decision, kept at 0.5 or above,
+// dropped below it. A brand with no decisions at all (decider off or
+// failed) is kept, the board unchanged from before the decider existed. The
+// verdict is a run-level mean rather than a per-answer read because asking
+// the same brand about the same answer's relationship can read differently
+// answer to answer, and a single noisy read used to be able to drop a real
+// rival from the whole run (spec/28 revision).
 func competitors(rs []Result, m *match.Matcher) []Competitor {
 	counts := map[string]int{}
+	// rawSum/rawN are keyed by the brand string as the judge extracted it,
+	// before name variants are folded together.
+	rawSum, rawN := map[string]float64{}, map[string]int{}
 	for _, r := range rs {
 		seen := map[string]bool{}
 		for _, b := range r.Brands {
@@ -513,11 +673,38 @@ func competitors(rs []Result, m *match.Matcher) []Competitor {
 			}
 			seen[k] = true
 			counts[b]++
+			if probs, ok := r.Decisions.Brands[b]; ok {
+				rawSum[b] += probs["alternative"]
+				rawN[b]++
+			}
 		}
 	}
+	merged := mergeBrands(counts)
+
+	// Fold the per-answer probabilities onto the same canonical name
+	// mergeBrands folded the counts onto, so a name variant's evidence is
+	// never lost.
+	sum, n := map[string]float64{}, map[string]int{}
+	for b, s := range rawSum {
+		cb := canonicalBrand(b, merged)
+		sum[cb] += s
+		n[cb] += rawN[b]
+	}
+
 	var out []Competitor
-	for n, c := range mergeBrands(counts) {
-		out = append(out, Competitor{n, c})
+	var dropped []string
+	for name, c := range merged {
+		if cnt := n[name]; cnt > 0 {
+			if mean := sum[name] / float64(cnt); mean < 0.5 {
+				dropped = append(dropped, fmt.Sprintf("%s(mean=%.2f)", name, mean))
+				continue
+			}
+		}
+		out = append(out, Competitor{name, c})
+	}
+	if len(dropped) > 0 {
+		sort.Strings(dropped)
+		log.Printf("competitors: decider dropped %v", dropped)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Mentions > out[j].Mentions || out[i].Mentions == out[j].Mentions && out[i].Name < out[j].Name

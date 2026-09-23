@@ -285,7 +285,77 @@ scan, which would wreck the margin and the score stability.
 
 ## 4. Pricing for the first 100
 
-### 4.1 Two plans, four times apart
+### 4.1 Two plans, four times apart — amended 2026-09-20 to three
+
+**Amendment, 2026-09-20 (author).** Three paid plans, not two. The $79
+Starter that this section deletes by name — *"The first draft had a $79
+Starter for local services. That segment is out (§1)"* — is back, by the
+author's decision, on terms the author set: **25 buyer questions and 3
+rivals**. That sentence, the count in the heading, and every "two plans" and
+"both plans" below it are superseded. The reasoning they carry is not, and is
+kept as written so a reader can see what was argued on 2026-09-14 and what
+changed on 2026-09-20.
+
+| | **Indie** | **Starter** | **Company** |
+|---|---|---|---|
+| Price | $29/month, per domain | $79/month | $129/month, or $1,290/year |
+| Questions | 10 | 25 | up to 50 |
+| Competitors | 3 | 3 | 5 |
+| Engines | all 6 | all 6 | all 6 |
+| Cadence | weekly, plus targeted confirmation | weekly, plus targeted confirmation | weekly, plus targeted confirmation |
+| Fixes with artifacts, verify and before/after | yes | yes | yes |
+| Winning-page analysis, competitor board, API read token, CSV | no | **open, see below** | yes |
+| Support | self-serve | self-serve | design-partner calls for the first 15 |
+
+The engine count is five, as written below. Grok was on from 2026-09-19 and
+was withdrawn on 2026-09-21, so the original basis of this table stands and
+the caveat further down is moot. Starter is sold per account and monthly only —
+the author's table names "per website" on $29 and an annual price on $129,
+and neither on $79 — and it is the plan the landing highlights (PRODUCT.md,
+2026-09-20). Support is self-serve because the design-partner arrangement
+below is named as a Company one.
+
+**Cadence is settled by this section's own fence,** not by a new decision:
+"the fence is scale and depth, never the loop" means every paid plan gets the
+weekly run and the targeted confirmation. Starter is weekly. PRODUCT.md open
+question 8 closes on that.
+
+**Three things this amendment does not settle. Nobody should invent them.**
+1. **The feature row.** Winning-page analysis, the competitor board, the API
+   read token and CSV are Company-only above, and Starter has no answer.
+   Nothing in code enforces that row — `billing.Plans` carries questions and
+   competitors and no feature flags — while the landing's FAQ states the
+   Company version of it ("the pages assistants cite read for you and every
+   answer exported as a spreadsheet"). So *"does $79 include the
+   spreadsheet?"* has no answer anywhere. It needs one from the author before
+   spec 21 §8's Company-only gating is built.
+2. **Spec 22 §7's limits.** `Limits(plan)` grows `Rewrites`, `Outreach` and
+   `Analytics` there, given as Indie 3 / 5 / false and Company 10 / 25 /
+   true. There is no Starter row and this amendment does not write one.
+3. **Who Starter is for.** §1 rules out the segment the original $79 was
+   priced for, and the author's brief did not name a replacement. The landing
+   answers it as *"a product with more than one kind of buyer, and more of
+   their questions"*, derived from the fence sentence below — "Ten questions
+   is right for one small product with one buyer type and useless for a
+   company". That is the page's reading of this section, not the author's
+   words. If the buyer is someone else, that card's one line is where it
+   changes.
+
+**What the amendment costs, and it is real.** The decision below turns on a
+gap "wide enough that nobody picks the wrong one". On the three cards the
+page now ships, Indie and Starter differ on exactly **one** of the three rows
+a reader sees: 10 questions against 25. Rivals reads "Up to 3, you choose" on
+both, and assistants reads "All six" on all three. Fifty dollars a month for
+fifteen more questions is the entire argument for the middle tier, and it is
+the narrowest gap this section has ever carried — narrower than the
+"found for you" / "you choose" non-difference that took the landing eighteen
+revise rounds to notice. Recorded rather than designed around: closing it
+means moving a number or giving Starter a row of its own, and both are the
+author's to decide.
+
+---
+
+*Below is the 2026-09-14 decision, kept as written.*
 
 The first draft had a $79 Starter for local services. That segment is out
 (§1). The second draft had one plan at $129, which walks away from indie
@@ -373,14 +443,32 @@ The Company ceiling is an estimate until a full one is run:
 | plan and price | margin |
 |---|---|
 | Indie $29 | 71% |
+| **Starter $79 at its ceiling (25 questions)** | **67%** |
 | Company $129 at the ceiling | 67% |
 | Company $129 typical | 80% |
 | (Company at $99, ceiling) | 58%, fails the gate |
 | (Company at $79, ceiling) | 47%, fails |
 
-Both plans clear 60% at their ceiling, with headroom for payment fees
+All three plans clear 60% at their ceiling, with headroom for payment fees
 and infrastructure. **The acceptance gate below replaces the Company
 ceiling estimate with a measurement.**
+
+**Starter's row, added 2026-09-20 with the §4.1 amendment.** Its ceiling is
+25 questions, which is the "Company typical (25) ≈ $26" line above, so
+($79 − $26) / $79 = 67%. Note that the $79 row in the table — "47%, fails" —
+is $79 priced against the *fifty*-question ceiling, which is a different
+plan; it is not a rejection of this one, and it stays as written because it
+is why Company is not $79.
+
+**The caveat that was here is spent.** It read: five engines, and Grok makes
+six, 20% more answers per run — re-derived at six, Indie ≈ $9.80 → 66%,
+Starter ≈ $30 → 62%, Company at the ceiling ≈ $49 → 62%, all three clearing
+the gate with Starter the tightest. Grok was withdrawn on 2026-09-21, so the
+run is five engines again and those are the margins the table already shows.
+Kept because it is the arithmetic for adding any sixth engine. The rows above
+are left on their original basis
+because the gate below replaces the estimate with a real measurement, and a
+silent re-baseline would hide which numbers were measured and which were not.
 
 ### 4.3 What is not in the price
 
@@ -478,7 +566,7 @@ section is the order, not the spec.
 
 - PDF export.
 - Daily full scans.
-- More engines beyond the supported set. Grok can wait.
+- More engines beyond the supported set. Grok was tried and withdrawn (2026-09-21); a sixth costs 20% more per run, and §8 has the arithmetic.
 - Teams, seats, roles, white-label, agency mode.
 - A third plan, or a discount code. Two prices, one design-partner rate.
 - Extra domains, until three paying customers ask (§4.1).

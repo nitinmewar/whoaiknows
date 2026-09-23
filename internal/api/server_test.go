@@ -72,6 +72,12 @@ func newClient(t *testing.T, srv *httptest.Server) *client {
 	if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "connect-src 'self' https://api.openpanel.dev;") {
 		t.Fatalf("connect-src must allow the analytics host: %q", csp)
 	}
+	// Favicons come through /api/icon on this origin, so no third-party image
+	// host belongs here: one reappearing means a browser is asking an icon
+	// service about the hosts on a page again (icon.go).
+	if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self' data:;") {
+		t.Fatalf("img-src must stay first-party: %q", csp)
+	}
 	u, _ := url.Parse(srv.URL)
 	return &client{t: t, url: srv.URL, tok: res.Cookies()[0].Value, http: hc, jar: jar.Cookies(u)}
 }

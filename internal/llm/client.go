@@ -30,6 +30,11 @@ type Client struct {
 	// analysis, the fixes and the artifacts. Five calls a run, and the whole
 	// product is those five. Empty falls back to JudgeModel.
 	WriterModel string
+	// DeciderModel labels typed questions instead of writing prose: Jev,
+	// TypeSafe's System One model, a probability per option in ~300ms for a
+	// few hundredths of a cent (spec/28). Empty means no decider, and every
+	// caller keeps the behaviour it had before this existed.
+	DeciderModel string
 }
 
 // writer is the model for customer-facing text.
@@ -283,6 +288,110 @@ func (c *Client) send(ctx context.Context, req chatReq) ([]byte, int, error) {
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponse))
 	return raw, res.StatusCode, err
+}
+
+// ErrNoDecider means DeciderModel is empty: the caller keeps the behaviour
+// it had before Decide existed.
+var ErrNoDecider = errors.New("llm: no decider model configured")
+
+// decideMaxResponse bounds a systemone reply: a few hundred bytes in
+// practice, generous headroom kept anyway since nothing here parses a
+// response of unbounded size.
+const decideMaxResponse = 64 << 10
+
+// Question is one thing Decide asks about. Criteria is a map[string]string
+// of option to description for "choice", a []string of levels for "score",
+// and nil for "noul".
+type Question struct {
+	Type         string `json:"type"` // choice|noul|score
+	Instructions string `json:"instructions"`
+	Criteria     any    `json:"criteria,omitempty"`
+}
+
+// Answer is what the decider said about one Question: Choice (+
+// Probabilities, Confidence) for "choice", Noul for "noul", Score (+
+// Probabilities, Confidence) for "score".
+type Answer struct {
+	Type          string             `json:"type"`
+	Choice        string             `json:"choice,omitempty"`
+	Probabilities map[string]float64 `json:"probabilities,omitempty"`
+	Confidence    float64            `json:"confidence,omitempty"`
+	Noul          float64            `json:"noul,omitempty"`
+	Score         float64            `json:"score,omitempty"`
+}
+
+type decideReq struct {
+	Model     string              `json:"model"`
+	State     any                 `json:"state"`
+	Questions map[string]Question `json:"questions"`
+}
+
+type decideResp struct {
+	Answers map[string]Answer `json:"answers"`
+	Usage   struct {
+		Cost float64 `json:"cost"`
+	} `json:"usage"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// Decide posts state and typed questions to the decider (Jev) and returns
+// its answers and cost. One retry with backoff on 429/5xx, a 15s timeout per
+// attempt, no SDK (spec/28).
+func (c *Client) Decide(ctx context.Context, state any, questions map[string]Question) (map[string]Answer, float64, error) {
+	if c.DeciderModel == "" {
+		return nil, 0, ErrNoDecider
+	}
+	req := decideReq{Model: c.DeciderModel, State: state, Questions: questions}
+	dr, err := c.decideOnce(ctx, req)
+	if err != nil && retryable(err) {
+		select {
+		case <-ctx.Done():
+			return nil, 0, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+		dr, err = c.decideOnce(ctx, req)
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	return dr.Answers, dr.Usage.Cost, nil
+}
+
+func (c *Client) decideOnce(ctx context.Context, req decideReq) (decideResp, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	body, err := json.Marshal(req)
+	if err != nil {
+		return decideResp{}, err
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/systemone", bytes.NewReader(body))
+	if err != nil {
+		return decideResp{}, err
+	}
+	hr.Header.Set("Authorization", "Bearer "+c.key)
+	hr.Header.Set("Content-Type", "application/json")
+	res, err := c.HTTP.Do(hr)
+	if err != nil {
+		return decideResp{}, fmt.Errorf("openrouter systemone: %w", err)
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, decideMaxResponse))
+	if err != nil {
+		return decideResp{}, err
+	}
+	if res.StatusCode != http.StatusOK {
+		return decideResp{}, fmt.Errorf("openrouter systemone: %w", httpStatusError{res.StatusCode})
+	}
+	var dr decideResp
+	if err := json.Unmarshal(raw, &dr); err != nil {
+		return decideResp{}, fmt.Errorf("openrouter systemone: bad json: %w", err)
+	}
+	if dr.Error != nil {
+		return decideResp{}, fmt.Errorf("openrouter systemone: %s", dr.Error.Message)
+	}
+	return dr, nil
 }
 
 func stripFence(s string) string {

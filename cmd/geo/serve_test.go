@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"geo/internal/billing"
 	"geo/internal/crawl"
 	"geo/internal/db"
 	"geo/internal/llm"
@@ -219,5 +221,133 @@ func TestTheLockWindowOutlivesSeveralHeartbeats(t *testing.T) {
 	}
 	if 3*heartbeat >= db.LockTTL {
 		t.Fatalf("heartbeat %v must beat at least three times inside the %v lock window", heartbeat, db.LockTTL)
+	}
+}
+
+// A tracked run is watched the way a free rating is. `runTracked` passed no
+// OnProgress, so every moving thing spec/07 built was there for the anonymous
+// visitor and absent for the customer who paid — and spec/26 §3's onboarding
+// ends on a page that has nothing to show until this exists.
+//
+// The run here fails in the crawl on purpose: what is being proved is that
+// the pipeline's snapshots reach runs.progress while the run is in flight,
+// and that an attempt with retries left says so on the row the page polls.
+func TestATrackedRunReportsItsProgressWhileItRuns(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, err := d.CreateUser(ctx, "paid@b.co", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	var runID int64
+	var seen []string
+	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			return
+		}
+		// What the page would be showing at this moment in the run.
+		var raw []byte
+		if runID != 0 {
+			if err := d.QueryRow(ctx, "SELECT progress FROM runs WHERE id = $1", runID).Scan(&raw); err != nil {
+				t.Error(err)
+			}
+		}
+		var p rating.Progress
+		if json.Unmarshal(raw, &p) == nil && p.Stage != "" {
+			seen = append(seen, p.Stage)
+		}
+		// Nothing readable comes back, so the crawl fails and the run ends
+		// without asking an engine a thing.
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer pages.Close()
+
+	site, err := d.CreateSite(ctx, u.ID, strings.TrimPrefix(pages.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runID, err = d.CreateRun(ctx, site.ID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	job, err := d.ClaimJob(ctx)
+	if err != nil || job == nil {
+		t.Fatalf("claim: %+v %v", job, err)
+	}
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	runJob(ctx, d, rating.Deps{Crawler: cr, LLM: llm.New("k", "judge")}, job, nil, "", "")
+
+	if len(seen) == 0 {
+		t.Fatal("the page had nothing to show while the run was running: no progress reached runs.progress")
+	}
+	if seen[len(seen)-1] != "crawl" {
+		t.Fatalf("the run says what it is doing as it does it, got %q", seen)
+	}
+	// Attempt one of three: the row says another attempt is coming, in the
+	// same word the free rating's page reads.
+	run, err := d.Run(ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p rating.Progress
+	if json.Unmarshal(run.Progress, &p) != nil || p.Stage != "retry" || p.Attempt != 1 {
+		t.Fatalf("a failed attempt with retries left says so: %q", run.Progress)
+	}
+	if run.Status != "pending" {
+		t.Fatalf("the run is not over yet: %q", run.Status)
+	}
+}
+
+// A downgrade must not delete what the customer wrote.
+//
+// Everyone paying today is on what is now Company, with up to fifty
+// questions and five competitors saved. When one of them moves to Indie the
+// stored list stays exactly as it was — nothing in the plan change touches
+// the rows — and the RUN is what shrinks to what Indie pays for. Deleting
+// the surplus would destroy a list the customer wrote, for a plan change
+// they can reverse next week; leaving the run uncapped would sell fifty
+// questions on five engines for $29.
+func TestADowngradeCapsTheRunAndKeepsTheList(t *testing.T) {
+	saved := make([]string, 50)
+	for i := range saved {
+		saved[i] = fmt.Sprintf("buying question %d", i)
+	}
+	rivals := []string{"One", "Two", "Three", "Four", "Five"}
+
+	indieQ, indieC := billing.Limits("indie")
+	maxQ, q, c := planCap("indie", saved, rivals)
+	if maxQ != indieQ || len(q) != indieQ || len(c) != indieC {
+		t.Fatalf("Indie must run %d/%d, got %d/%d (ceiling %d)", indieQ, indieC, len(q), len(c), maxQ)
+	}
+	// The order the customer set is the order that survives.
+	if q[0] != saved[0] || q[indieQ-1] != saved[indieQ-1] {
+		t.Fatalf("the run must take the first %d in order: %v", indieQ, q[:3])
+	}
+	// The stored list is untouched: planCap must not write through the
+	// slice it was handed, or the caller's list is truncated in place and
+	// whatever it is saved to afterwards loses the rest.
+	if len(saved) != 50 || saved[49] != "buying question 49" {
+		t.Fatalf("the saved list must be left alone, got %d", len(saved))
+	}
+
+	// The same account back on Company runs the lot again, from the same
+	// stored list: the downgrade cost them nothing permanent.
+	companyQ, companyC := billing.Limits("company")
+	if _, q, c = planCap("company", saved, rivals); len(q) != companyQ || len(c) != companyC {
+		t.Fatalf("Company must run %d/%d, got %d/%d", companyQ, companyC, len(q), len(c))
+	}
+
+	// A list already under the cap is passed through untouched.
+	if _, q, c = planCap("company", saved[:3], rivals[:1]); len(q) != 3 || len(c) != 1 {
+		t.Fatalf("a short list is not padded or trimmed: %d %d", len(q), len(c))
+	}
+	// An unrecognised plan gets the smallest plan's ceiling, never the
+	// biggest: the same direction billing.Limits falls.
+	if _, q, _ = planCap("", saved, rivals); len(q) != indieQ {
+		t.Fatalf("an unknown plan must run the smallest allowance, got %d", len(q))
 	}
 }

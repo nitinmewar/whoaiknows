@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"geo/internal/auth"
+	"geo/internal/db"
 	"geo/internal/rating"
 	"geo/internal/score"
 )
@@ -50,6 +51,7 @@ func TestFixesDoneKeepTheirBaselineAndShowTheMove(t *testing.T) {
 	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
 	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
 	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@b.co")
 	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
 
 	before := rating.Rating{
@@ -121,8 +123,11 @@ func TestFixesDoneKeepTheirBaselineAndShowTheMove(t *testing.T) {
 	if st != 200 || len(fixes) != 0 {
 		t.Fatalf("unmark: %d %v", st, out)
 	}
-	// Another account cannot mark or read anything of this site's.
+	// Another account cannot mark or read anything of this site's. The
+	// stranger pays too, so what refuses them is ownership and not money —
+	// otherwise the paywall answers first and this proves nothing.
 	other := signedIn(t, s, srv, "stranger@b.co")
+	activate(t, s, "stranger@b.co")
 	if st, _ := other.post("/api/site/fixes/done", map[string]string{"key": "faq"}, true); st != 404 {
 		t.Fatalf("stranger: %d", st)
 	}
@@ -137,6 +142,7 @@ func TestFixesCarryTheirVerificationBack(t *testing.T) {
 	slug := finishedRating(t, s, "acme.com", "owner@v.co")
 	c := signedIn(t, s, srv, "owner@v.co")
 	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@v.co")
 	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@v.co").ID)
 	runWith(t, s, site.ID, rating.Rating{
 		Overall: score.Breakdown{Score: 30},
@@ -233,10 +239,82 @@ func TestFixesCarryTheirBucketToTheApp(t *testing.T) {
 	s.DB.CreateUser(ctx, "owner@bk.co", auth.HashPassword("rightpassword"))
 	c.post("/api/auth/login", map[string]string{"email": "owner@bk.co", "password": "rightpassword"}, true)
 	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@bk.co")
 	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@bk.co").ID)
 	runWith(t, s, site.ID, rt)
 	_, out = c.get("/api/site/latest")
 	if got := bucketsOf(t, out, "latest run"); !slices.Equal(got, want) {
 		t.Fatalf("latest run buckets %v, want %v", got, want)
+	}
+}
+
+// A checkbox behind `authed` that queues a ten-page crawl is a free job
+// generator: mark, let the job finish, unmark, mark again queued a fresh one
+// every cycle, unbounded, on the worker paying customers share. Marking also
+// has to carry the fix's title forward, because a done fix leaves the run's
+// fix list and there is nowhere else left to read it from.
+func TestMarkingAFixCarriesItsTitleAndCannotQueueCrawlsOnRepeat(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+	ctx := context.Background()
+	site := siteOf(t, s, "owner@b.co")
+	runWith(t, s, site.ID, rating.Rating{
+		Domain:  "acme.com",
+		Overall: score.Breakdown{Score: 26, Attempted: 8},
+		Fixes:   []rating.Fix{{ID: 1, Key: "technical:publish-llms-txt", Title: "Publish an llms.txt at your domain root", Queries: []string{"q1"}}},
+	})
+	key := "technical:publish-llms-txt"
+
+	verifyJobs := func() int {
+		t.Helper()
+		var n int
+		if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = 'verify'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	st, out := c.post("/api/site/fixes/done", map[string]string{"key": key}, true)
+	if st != 200 {
+		t.Fatalf("mark done: %d %v", st, out)
+	}
+	// The title, frozen with the baseline, so the card stops printing
+	// "Technical publish llms txt" at the customer.
+	row := out["fixes"].([]any)[0].(map[string]any)
+	if row["title"] != "Publish an llms.txt at your domain root" {
+		t.Fatalf("the fixes endpoint must return the title it already knew: %v", row["title"])
+	}
+	if verifyJobs() != 1 {
+		t.Fatalf("marking queues one verification: %d", verifyJobs())
+	}
+
+	// The worker finishes it, and the customer starts cycling the checkbox.
+	if _, err := s.DB.Exec(ctx, `UPDATE jobs SET done_at = now() WHERE kind = 'verify'`); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		if st, _ := c.del("/api/site/fixes/done/"+key, true); st != 200 {
+			t.Fatalf("unmark: %d", st)
+		}
+		if st, _ := c.post("/api/site/fixes/done", map[string]string{"key": key}, true); st != 200 {
+			t.Fatalf("re-mark: %d", st)
+		}
+	}
+	if n := verifyJobs(); n != 1 {
+		t.Fatalf("five mark/unmark cycles queued %d crawls; the cooldown bounds it at 1", n)
+	}
+
+	// The cooldown is a bound, not a freeze: once it has passed, a genuine
+	// re-mark is verified again.
+	if _, err := s.DB.Exec(ctx,
+		`UPDATE jobs SET run_after = now() - $1::interval - interval '1 minute' WHERE kind = 'verify'`,
+		db.VerifyCooldown.String()); err != nil {
+		t.Fatal(err)
+	}
+	c.del("/api/site/fixes/done/"+key, true)
+	c.post("/api/site/fixes/done", map[string]string{"key": key}, true)
+	if n := verifyJobs(); n != 2 {
+		t.Fatalf("after the cooldown a re-mark is verified again: %d", n)
 	}
 }

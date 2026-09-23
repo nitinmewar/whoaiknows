@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"net/http"
-	"strings"
 	"testing"
 
 	"geo/internal/auth"
@@ -128,68 +127,61 @@ func TestSessionsWithoutAPasswordAreRejected(t *testing.T) {
 	}
 }
 
-// The API token is a second way to authenticate reads, and only reads: a
-// token that could start runs or edit lists would be a much worse thing to
-// leak than a read of data the customer already owns.
-func TestAPITokenReadsOnlyAndIsShownOnce(t *testing.T) {
+// The read-only API token is withdrawn: the product does not sell an API to
+// businesses or to the public (author's decision, 2026-09-21). This is the
+// removal pinned, because a credential surface is the kind of thing that
+// comes back by accident — a handler restored from a branch, a middleware
+// copied from another service — and an unreachable one is worse than a
+// documented one.
+//
+// What it pins is not "the route 404s" but "the Authorization header is read
+// nowhere": the bug the old bearer path actually shipped was that `s.admin`
+// called `s.user`, which fell through to the token on a GET, so an admin's
+// own export token returned every customer's email, plan and spend. The admin
+// route is in the list below for that reason.
+func TestThereIsNoAPITokenAndBearerOpensNothing(t *testing.T) {
 	s, srv := testServer(t)
+	s.AdminEmails = []string{"boss@whoaiknows.com"}
 	c := newClient(t, srv)
 	ownerWithSite(t, s, c)
 	ctx := context.Background()
 	u := mustUser(t, s, "owner@b.co")
 	s.DB.Exec(ctx, `UPDATE users SET plan_status = 'active' WHERE id = $1`, u.ID)
 
-	if _, out := c.get("/api/me"); out["user"].(map[string]any)["has_api_token"] != false {
-		t.Fatalf("no token yet: %v", out["user"])
+	// Minting is gone: /api/token now answers exactly what any path with no
+	// handler answers. That is 405 and not 404, because the SPA's `GET /`
+	// pattern matches every path and ServeMux reports a method mismatch
+	// before a miss — so the comparison is against a path that certainly
+	// does not exist, rather than against a number.
+	gone, _ := c.post("/api/nosuchthing", nil, true)
+	for _, call := range []struct {
+		what string
+		do   func() (int, map[string]any)
+	}{
+		{"POST /api/token", func() (int, map[string]any) { return c.post("/api/token", nil, true) }},
+		{"DELETE /api/token", func() (int, map[string]any) { return c.del("/api/token", true) }},
+	} {
+		st, out := call.do()
+		if st != gone {
+			t.Fatalf("%s answered %d; a route that does not exist answers %d", call.what, st, gone)
+		}
+		if out["token"] != nil {
+			t.Fatalf("%s returned a token: %v", call.what, out)
+		}
 	}
-	st, out := c.post("/api/token", nil, true)
-	tok, _ := out["token"].(string)
-	if st != 201 || !strings.HasPrefix(tok, "wak_") || len(tok) < 24 {
-		t.Fatalf("mint: %d %v", st, out)
-	}
-	if _, out := c.get("/api/me"); out["user"].(map[string]any)["has_api_token"] != true {
-		t.Fatalf("the account now has a token: %v", out["user"])
+	// And the account view no longer carries the flag the page read.
+	if _, out := c.get("/api/me"); out["user"].(map[string]any)["has_api_token"] != nil {
+		t.Fatalf("has_api_token must not be sent: %v", out["user"])
 	}
 
-	// A bearer GET reads, with no session and no CSRF token.
+	// A bearer header on a cookie-less client is anonymous everywhere — on
+	// the account's own reads, and on the admin view that a token once
+	// opened. Any value: there is no longer a store to check it against, so
+	// the only correct answer is "this header is not a credential".
 	bare := newClient(t, srv)
-	if st, _ := bare.bearer("GET", "/api/site/latest", tok); st != 200 {
-		t.Fatalf("bearer read: %d", st)
-	}
-	// A bearer write is anonymous even with a valid CSRF token in hand: the
-	// token authenticates GET and HEAD only, so this is the rule refusing it
-	// and not the CSRF gate.
-	if st, _ := bare.bearer("POST", "/api/site/runs", tok); st != 401 {
-		t.Fatalf("a token must not start a run: %d", st)
-	}
-	if st, _ := bare.bearer("DELETE", "/api/token", tok); st != 401 {
-		t.Fatalf("a token must not revoke itself or any other: %d", st)
-	}
-	if st, _ := bare.bearer("GET", "/api/site/latest", "wak_wrong"); st != 401 {
-		t.Fatalf("a wrong token is not a session: %d", st)
-	}
-
-	// Minting again rotates: the new one reads, the old one does not.
-	_, out = c.post("/api/token", nil, true)
-	next, _ := out["token"].(string)
-	if next == tok || next == "" {
-		t.Fatalf("a second mint returns a different token: %q", next)
-	}
-	if st, _ := bare.bearer("GET", "/api/site/latest", tok); st != 401 {
-		t.Fatalf("the replaced token must stop reading: %d", st)
-	}
-	if st, _ := bare.bearer("GET", "/api/site/latest", next); st != 200 {
-		t.Fatalf("the new token reads: %d", st)
-	}
-
-	// Revoking ends it, and the account shows no token again.
-	if st, _ := c.del("/api/token", true); st != 204 && st != 200 {
-		t.Fatalf("revoke: %d", st)
-	}
-	if st, _ := bare.bearer("GET", "/api/site/latest", next); st != 401 {
-		t.Fatalf("a revoked token is dead: %d", st)
-	}
-	if _, out := c.get("/api/me"); out["user"].(map[string]any)["has_api_token"] != false {
-		t.Fatalf("token gone: %v", out["user"])
+	for _, path := range []string{"/api/me", "/api/site/latest", "/api/site/history.csv", "/api/admin/overview"} {
+		if st, _ := bare.bearer("GET", path, "wak_anything"); st == 200 {
+			t.Fatalf("GET %s answered 200 to a bearer token", path)
+		}
 	}
 }

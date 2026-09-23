@@ -175,7 +175,10 @@ func TestRewriteDraftIsMadeListedAndBecomesAFix(t *testing.T) {
 	if _, one := c.get(fmt.Sprintf("/api/site/drafts/%d", noFAQ)); one["draft"].(map[string]any)["faq_jsonld"] != nil {
 		t.Fatalf("faq json-ld with no faq: %v", one["draft"])
 	}
-	if st, _ := signedIn(t, s, srv, "stranger@b.co").get(fmt.Sprintf("/api/site/drafts/%d", int64(id))); st != 404 {
+	// A paying stranger, so the 404 is about whose draft it is.
+	stranger := signedIn(t, s, srv, "stranger@b.co")
+	activate(t, s, "stranger@b.co")
+	if st, _ := stranger.get(fmt.Sprintf("/api/site/drafts/%d", int64(id))); st != 404 {
 		t.Fatalf("another account read the draft: %d", st)
 	}
 

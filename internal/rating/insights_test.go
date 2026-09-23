@@ -3,6 +3,7 @@ package rating
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -519,5 +520,33 @@ func TestWriterNeverSeesEffort(t *testing.T) {
 	b, _ := json.Marshal(analysisInput(r, m).FixCandidates)
 	if s := strings.ToLower(string(b)); strings.Contains(s, "effort") || strings.Contains(s, "rank") {
 		t.Fatalf("writer input carries effort or rank: %s", b)
+	}
+}
+
+// A site that never says who it is for gets a card telling it to say so.
+// No score input measures it, so it survives the zero-gain drop the way the
+// audit findings do, and sorts after every fix that can move the score
+// (spec/24 §3).
+func TestTheBuyerFixSurvivesTheZeroGainDrop(t *testing.T) {
+	r, m := fixture()
+	if f := find(fixCandidates(r, m), "who this is for"); f.Key != "" {
+		t.Fatalf("a profile with no verdict on the buyer says nothing: %+v", f)
+	}
+	r.Profile.Buyer, r.Profile.BuyerStated = "engineers running their own hardware", "inferred"
+	fixes := fixCandidates(r, m)
+	i := slices.IndexFunc(fixes, func(f Fix) bool { return f.Key == "buyer" })
+	if i < 0 {
+		t.Fatalf("the buyer card was dropped for having no gain: %+v", fixes)
+	}
+	f := fixes[i]
+	if f.EstGain != 0 || f.Category != "content" || f.Bucket != "refresh" || !strings.Contains(f.Detail, r.Profile.Buyer) {
+		t.Fatalf("%+v", f)
+	}
+	if i != len(fixes)-1 {
+		t.Fatalf("a fix with a measured gain comes first: %+v", fixes)
+	}
+	r.Profile.BuyerStated = "stated"
+	if f := find(fixCandidates(r, m), "who this is for"); f.Key != "" {
+		t.Fatalf("a site that says who it is for is not told to: %+v", f)
 	}
 }

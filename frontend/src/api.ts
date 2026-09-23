@@ -20,11 +20,16 @@ export type Result = {
   Named?: boolean; Cited?: boolean; Searched?: boolean
   Recommended?: boolean // named first; missing before spec 21
   Sentiment: string; Accuracy: string; Brands: string[] | null; Claims?: Claim[] | null
+  OwnURLs?: string[] | null // our host's cited URLs, at most three; missing before spec 23
 }
 export type EngineScore = { Engine: string } & Breakdown
 export type Answer = { engine: string; query: string; text: string; cited_urls: string[] | null; ran_at: string; cost_usd: number; err?: string }
 export type Fix = {
-  ID: number; Key: string; Category: string; Title: string; Detail: string
+  ID: number; Key: string; Category: string; Title: string
+  // Detail is the fix in the model's words and Artifact the artifact that
+  // implements it: both are empty on the public rating, where the move is
+  // shown locked (rating.Public, spec/26 §2.5).
+  Detail: string
   Queries: string[] | null; Sources: string[] | null; Displaces: string; EstGain: number; Artifact: string
   Effort?: 'S' | 'M' | 'L' // missing on ratings stored before spec 21
   Bucket?: Bucket // missing on ratings stored before spec 22
@@ -108,9 +113,26 @@ export type BotAudit = {
   requests: number
 }
 
+// rating.Scout in Go: no json tags, so Go field names. A fresh question the
+// run asked beside the tracked list; nothing here touches the score.
+export type Scout = {
+  Query: string
+  Named: number // engines that named you
+  Brands: string[] | null // rivals named, most engines first
+  Rivals: number // engines whose answer named a rival
+  Engines: number // engines that answered
+  Searched: number
+}
+
 export type Rating = {
   Domain: string
-  Profile: { name: string; what: string; audience?: string; category: string; location: string; competitors: string[] | null } // Go json tags are lowercase here
+  // Go json tags are lowercase here. The buyer fields (spec 24) are absent
+  // on ratings stored before it.
+  Profile: {
+    name: string; what: string; audience?: string; category: string; location: string; competitors: string[] | null
+    offer?: string; buyer?: string; moment?: string; core?: string[] | null; peripheral?: string[] | null
+    buyer_stated?: 'stated' | 'inferred'
+  }
   Queries: string[]
   Results: Result[]
   Overall: Breakdown
@@ -121,12 +143,16 @@ export type Rating = {
   Headline: string
   Diagnoses: Diagnosis[] | null
   Fixes: Fix[] | null
-  Artifacts: Artifact[] | null
+  Artifacts: Artifact[] | null // full report only; stripped from /api/r/{slug}
   Claims: ClaimRow[] | null
   ShareOfVoice: SOVRow[] | null
   Rivals: Rival[] | null
   Pages?: PageNote[] | null // tracked runs made after spec 16
+  Scouts?: Scout[] | null // weekly runs made after spec 25
   BotAudit?: BotAudit | null // claimed sites only; never on a free rating
+  // Engine to the model slug that answered, so the coverage line can name
+  // them. Go field name, no json tags on rating.Rating.
+  Models?: Record<string, string> | null
   Signals: Signals
   Detail: SignalDetail
   BlockedAIBots: string[] | null
@@ -148,8 +174,16 @@ export type Progress = {
   engines?: string[]
   answers?: Cell[]
 }
+// The one question the free result page shows in full (spec/26 §2.4), cut in
+// Go from the answers before they are stripped. Go field names, no json tags
+// on rating.Lost. The excerpt is an engine's own text: untrusted, rendered as
+// text and never as markup.
+export type Lost = { Query: string; Engine: string; Winner: string; Excerpt: string; Page: string }
+
 export type RatingRow = {
   slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress
+  // Absent when the run lost no question, or was stored without its answers.
+  lost?: Lost | null
   // How many pages to earn a mention on the run found; the public page shows
   // the first three of them.
   opportunities_total?: number
@@ -193,28 +227,37 @@ export const createRating = (domain: string, email: string) =>
 
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.
-  site: { id: number; domain: string; slug: string; country: string; language: string } | null
+  // onboarded_at is when the customer approved their questions (spec/21 §5):
+  // null means the four steps are still ahead of them, and it is what sends a
+  // paid account to onboarding instead of to the dashboard.
+  site: { id: number; domain: string; slug: string; country: string; language: string; onboarded_at: string | null } | null
   // A free rating for this address no account has claimed: finished, or still
   // running so the app can show it live.
   claimable: { slug: string; domain: string; status: 'pending' | 'done' } | null
   user: {
     email: string
     plan_status: 'none' | 'active' | 'past_due' | 'canceled'
+    // Which tier, as opposed to what state it is in: a billing.Plans key.
+    // Its price, name and caps come from PLANS in plan.ts.
+    plan: string
     period_end: string | null
     cancel_at_period_end: boolean
+    // The server's own answer to "may this account use the plan", from
+    // db.User.Entitled. plan_status alone no longer decides it — period_end
+    // does too — so this is read, never re-derived.
+    entitled: boolean
     has_password: boolean
-    has_api_token: boolean
     admin: boolean // on GEO_ADMIN_EMAILS; shows the Admin page
   }
 }
 
 export const me = () => call<Me>('/api/me')
 
-// The tracked lists. A PUT sends the whole list and gets the stored list back;
-// the plan caps mirror db.MaxQueries and db.MaxCompetitors.
+// The tracked lists. A PUT sends the whole list and gets the stored list back.
+// The caps are the account's plan's — `limitsFor(me.user.plan)` in plan.ts —
+// and no longer two constants here that "mirrored" two Go constants with
+// nothing checking that they still did.
 export type Query = { id: number; text: string; source: 'auto' | 'user' }
-export const MAX_QUERIES = 50
-export const MAX_COMPETITORS = 5
 const put = <T,>(path: string, body: unknown) => call<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 // A retired query is one the runs stopped asking, with the reason. Sending
 // its text back in the list restores it.
@@ -226,8 +269,10 @@ export const getCompetitors = () => call<{ competitors: string[] }>('/api/site/c
 
 // Every run the site has had, newest first. The free rating it was claimed
 // from is one of them and carries its public slug.
-// free: the public rating. weekly: the Monday scheduler. manual: started from the dashboard.
-export type RunKind = 'free' | 'weekly' | 'manual'
+// free: the public rating. first: the run onboarding starts, or the one the
+// plan turning active starts on an already-onboarded site. weekly: the Monday
+// scheduler. manual: started from the dashboard.
+export type RunKind = 'free' | 'first' | 'weekly' | 'manual'
 
 export type Run = {
   id: number
@@ -238,8 +283,16 @@ export type Run = {
   finished_at: string | null
   score: number | null
   error?: string
+  // What a pending run has learned so far, the same feed a free rating has.
+  // Absent once the run finishes: then the report is what there is to show.
+  progress?: Progress
 }
 export const getRuns = () => call<{ runs: Run[] }>('/api/site/runs')
+// One run, polled by the page "Run it now" lands on while it is running.
+export const getRun = (id: number) => call<{ run: Run; domain: string }>(`/api/site/runs/${id}`)
+// Step 4 of onboarding: the questions are approved and the first run starts
+// on them. A second call starts nothing and hands back the run already going.
+export const finishOnboarding = () => post<{ onboarded: boolean; run: Run | null }>('/api/site/onboarding/done')
 export const startRun = () => post<{ run: Run }>('/api/site/runs')
 
 // Share of voice per brand per run, oldest first, as percentages so runs with
@@ -259,7 +312,11 @@ export const getTrend = () => call<{ runs: TrendPoint[] }>('/api/site/trend')
 
 // Both return a Polar-hosted page to send the browser to. The plan itself
 // only changes when Polar's webhook says so.
-export const billingCheckout = () => post<{ url: string }>('/api/billing/checkout')
+// The tier is required and the server refuses a checkout without one: one
+// product id used to be posted whatever the customer picked, so the landing's
+// "Start at $79" opened a $129 checkout.
+export const billingCheckout = (plan: string) =>
+  post<{ url: string }>('/api/billing/checkout', { plan })
 export const billingPortal = () => post<{ url: string }>('/api/billing/portal')
 export const setCompetitors = (competitors: string[]) => put<{ competitors: string[] }>('/api/site/competitors', { competitors })
 export const createSite = (body: { slug: string } | { domain: string }) =>
@@ -280,6 +337,10 @@ export type Latest = RatingRow & { kind: RunKind; id?: number }
 export type FixState = { queries?: string[]; named: number; score: number; mentioned: number; attempted: number; at: string }
 export type FixDone = {
   key: string; marked_at: string; baseline: FixState; now?: FixState
+  // The fix's own title, frozen when it was marked done. A done fix has left
+  // the run's fix list, so this is the only place left to read it from.
+  // Empty on rows marked before the server started sending it.
+  title?: string
   // Verification by re-crawl (spec 21): the first date the change was seen
   // live, else what is still missing; both absent until the worker has looked.
   verified_at?: string | null; verify_note?: string
@@ -347,16 +408,11 @@ export const fullHref = (row: { kind: RunKind; id?: number; slug?: string }) =>
   row.kind === 'free' ? `/r/${row.slug}/full` : `/app/runs/${row.id}/report`
 
 // CSV downloads are plain links, not fetches: the session cookie authenticates
-// them and the browser saves the file. An API token works on them too.
+// them and the browser saves the file.
 // The market tracked runs ask in. Empty country means US English, which is
 // what the free rating always uses.
 export const setMarket = (country: string, language: string) =>
   call<{ site: Me['site'] }>('/api/site/market', { method: 'PUT', body: JSON.stringify({ country, language }) })
-
-// The raw token comes back once and is never stored; a second create
-// replaces the old one, which is how a leaked token is revoked.
-export const createAPIToken = () => post<{ token: string }>('/api/token')
-export const revokeAPIToken = () => call<unknown>('/api/token', { method: 'DELETE' })
 
 export const resultsCSVHref = (runID: number) => `/api/site/runs/${runID}/results.csv`
 export const historyCSVHref = '/api/site/history.csv'
@@ -364,11 +420,24 @@ export const historyCSVHref = '/api/site/history.csv'
 export const getRating = (slug: string) => call<RatingRow>(`/api/r/${encodeURIComponent(slug)}`)
 export const getFullRating = (slug: string) => call<RatingRow>(`/api/r/${encodeURIComponent(slug)}/full`)
 
+// The engines, and how each one is named to a reader. It mirrors
+// `engine.Names` in Go, which is the authority — the runs are asked from its
+// copy. TestTheEngineListMatchesTheApp in internal/engine reads this file and
+// fails if the two disagree, so an engine the app draws that no run asks, or
+// one asked that the app cannot name, is a red suite. Keep the shape of this
+// literal: that test matches it literally.
 export const engineLabel: Record<string, string> = {
   chatgpt: 'ChatGPT', gemini: 'Gemini', perplexity: 'Perplexity', aio: 'Google AI Overviews', claude: 'Claude',
-  grok: 'Grok',
 }
 export const engineShort: Record<string, string> = { ...engineLabel, aio: 'AI Overviews' }
+
+// "All five", for the pricing ladders on the landing and the Billing page.
+// Both used to type the word, and both typed "six" while five were asked.
+// Counted, not written: scripts/engines.mjs polices the sentences where a
+// computed word would read badly, and this covers the places where it does
+// not. Words rather than digits because the pages are set in prose.
+const COUNT = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+export const allEngines = `All ${COUNT[Object.keys(engineLabel).length] ?? Object.keys(engineLabel).length}`
 
 // The four things a customer can do about a fix, cheapest to own first
 // (spec/22 §2). Go sets Fix.Bucket; the app only groups and names them.
@@ -399,6 +468,14 @@ export const externalShareLine = (share: number | undefined, anyCitations: boole
 // capped at eight. No such page, no line.
 export const earnLine = (pages: number) =>
   pages ? `${pages} ${pages === 1 ? 'page cites' : 'pages cite'} competitors on your questions` : null
+
+// A site that never says who it is for leaves us inferring its buyer, and
+// the report says so (spec/24 3). Ratings stored before it carry no verdict
+// and say nothing.
+export const buyerLine = (p: Rating['Profile'] | undefined) =>
+  p?.buyer_stated === 'inferred' && p.buyer
+    ? `Your site never says who this is for. We read it as ${p.buyer}. Engines are guessing the same way.`
+    : null
 
 // What the customer may do next about a page. "won" offers nothing: Go counts
 // it from the runs and a click can never claim it (spec/22 4.2).
@@ -464,7 +541,7 @@ export function signalRows(r: Rating) {
 
 export function band(score: number): { label: string; color: 'success' | 'warning' | 'error' } {
   if (score >= 70) return { label: 'Recommended', color: 'success' }
-  if (score >= 40) return { label: 'Sometimes mentioned', color: 'warning' }
+  if (score >= 40) return { label: 'Sometimes named', color: 'warning' }
   return { label: 'Mostly invisible', color: 'error' }
 }
 
@@ -484,7 +561,7 @@ export type AdminOverview = {
   users: {
     id: number; email: string; plan: string; period_end: string | null; domain: string; country: string; language: string
     queries: number; competitors: number; runs: number; last_run_at: string | null; last_run_status: string; last_score: number | null
-    spend: number; spend_all: number; has_token: boolean; created_at: string
+    spend: number; spend_all: number; created_at: string
   }[]
   runs: { id: number; domain: string; kind: string; status: string; created_at: string; finished_at: string | null; cost_usd: number; score: number | null; error: string }[]
   free: { count: number; done: number; failed: number; cost_usd: number; claimed: number }
