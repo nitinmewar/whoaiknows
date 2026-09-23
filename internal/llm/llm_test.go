@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"geo/internal/crawl"
 )
@@ -1274,9 +1275,9 @@ func TestQueriesKeepTheShapesAVendorCanWin(t *testing.T) {
 		"adjacent two", "core three", "advice two", "advice three", "unknown fit", "off two",
 	}
 	labels := []QueryLabel{
-		{"vendors", "core"}, {"advice", "core"}, {"vendors", "adjacent"}, {"vendors", "core"},
-		{"vendors", "off"}, {"sideways", "core"}, {"vendors", "adjacent"}, {"vendors", "core"},
-		{"advice", "adjacent"}, {"advice", "off"}, {"vendors", "elsewhere"}, {"advice", "core"},
+		{Shape: "vendors", Fit: "core"}, {Shape: "advice", Fit: "core"}, {Shape: "vendors", Fit: "adjacent"}, {Shape: "vendors", Fit: "core"},
+		{Shape: "vendors", Fit: "off"}, {Shape: "sideways", Fit: "core"}, {Shape: "vendors", Fit: "adjacent"}, {Shape: "vendors", Fit: "core"},
+		{Shape: "advice", Fit: "adjacent"}, {Shape: "advice", Fit: "off"}, {Shape: "vendors", Fit: "elsewhere"}, {Shape: "advice", Fit: "core"},
 	}
 	var calls []map[string]any
 	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
@@ -1380,5 +1381,38 @@ func TestTheTopUpAvoidsLastWeeksScouts(t *testing.T) {
 		if !strings.Contains(user, a) {
 			t.Fatalf("last week's scout %q must be in the avoid block:\n%s", a, user)
 		}
+	}
+}
+
+// The weekly re-check keeps the labeller's reason for an "off" label so the
+// retirement can say it (spec/29). It is copy, capped like every model string,
+// and a label without one is simply empty.
+func TestLabelQueriesKeepsACappedWhy(t *testing.T) {
+	// An odd byte offset puts the 120-byte cut inside a two-byte rune; the
+	// note lands in a Postgres text column, which refuses invalid UTF-8.
+	long := "x" + strings.Repeat("é", 150)
+	var calls []map[string]any
+	srv := fakeRouter(t, &calls, func(body map[string]any, _ int) string {
+		if strings.Contains(msgs(body), "label the questions") {
+			return `{"labels":[{"shape":"vendors","fit":"off","why":"` + long + `"},{"shape":"advice","fit":"core"}]}`
+		}
+		t.Errorf("unexpected call: %s", msgs(body))
+		return `{}`
+	})
+	defer srv.Close()
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	labels, err := c.LabelQueries(context.Background(), Profile{Name: "Acme"}, []string{"a", "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := labels[0].Why; len(w) > 120 || len(w) < 118 || !utf8.ValidString(w) || labels[0].Fit != "off" {
+		t.Fatalf("why is kept and capped at 120: %d %+v", len(labels[0].Why), labels[0])
+	}
+	if labels[1].Why != "" || labels[1].Shape != "advice" {
+		t.Fatalf("a missing why is empty: %+v", labels[1])
+	}
+	if sys := msgs(calls[len(calls)-1]); !strings.Contains(sys, `\"why\":\"...\"`) || !strings.Contains(sys, `why: when fit is \"off\"`) {
+		t.Fatalf("the prompt must ask for why:\n%s", sys)
 	}
 }

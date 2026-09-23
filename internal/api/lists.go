@@ -74,7 +74,11 @@ func cleanList(items []string, max, maxLen int) ([]string, bool) {
 func queryViews(qs []db.Query) []map[string]any {
 	out := make([]map[string]any, 0, len(qs))
 	for _, q := range qs {
-		out = append(out, map[string]any{"id": q.ID, "text": q.Text, "source": q.Source})
+		v := map[string]any{"id": q.ID, "text": q.Text, "source": q.Source}
+		if q.Note != "" {
+			v["note"] = q.Note
+		}
+		out = append(out, v)
 	}
 	return out
 }

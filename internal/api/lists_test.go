@@ -8,6 +8,7 @@ import (
 
 	"geo/internal/auth"
 	"geo/internal/billing"
+	"geo/internal/db"
 )
 
 // ownerWithSite signs in the rating's owner, claims it, and puts the account
@@ -171,7 +172,7 @@ func TestRetiredQueriesAreShownAndRestoredByReAdding(t *testing.T) {
 	activate(t, s, "owner@b.co")
 	site, _ := s.DB.SiteByUser(context.Background(), mustUser(t, s, "owner@b.co").ID)
 	for i := 0; i < 2; i++ {
-		if _, err := s.DB.RecordQueryResults(context.Background(), site.ID, []string{"widgets for teams"}); err != nil {
+		if _, err := s.DB.RecordQueryResults(context.Background(), site.ID, []string{"widgets for teams"}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -190,6 +191,48 @@ func TestRetiredQueriesAreShownAndRestoredByReAdding(t *testing.T) {
 	retired, _ = out["retired"].([]any)
 	if st != 200 || len(active) != 2 || len(retired) != 0 {
 		t.Fatalf("re-adding restores: %d %v", st, out)
+	}
+}
+
+// A customer's own row the labeller reads as off their market twice keeps
+// running and carries a note the page shows; other rows carry no note key.
+func TestAnOffMarketCustomerQueryCarriesANote(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	slug := finishedRating(t, s, "acme.com", "owner@b.co")
+	s.DB.CreateUser(context.Background(), "owner@b.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@b.co")
+	// The claim seeds generated rows; the customer adds their own.
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": []string{"best widgets", "payroll for widget shops"}}, true); st != 200 {
+		t.Fatalf("put: %d %v", st, out)
+	}
+	site, _ := s.DB.SiteByUser(context.Background(), mustUser(t, s, "owner@b.co").ID)
+	labels := []db.QueryLabel{{Text: "best widgets"}, {Text: "payroll for widget shops", Off: true, Why: "asks about payroll; the site sells widgets"}}
+	for i := 0; i < 2; i++ {
+		if _, err := s.DB.RecordQueryResults(context.Background(), site.ID, nil, labels); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, out := c.get("/api/site/queries")
+	active, _ := out["queries"].([]any)
+	if len(active) != 2 {
+		t.Fatalf("both rows stay active: %v", out)
+	}
+	for _, a := range active {
+		row := a.(map[string]any)
+		note, has := row["note"]
+		switch row["text"] {
+		case "payroll for widget shops":
+			if note != "looks off your market: asks about payroll; the site sells widgets" {
+				t.Fatalf("flagged row: %v", row)
+			}
+		default:
+			if has {
+				t.Fatalf("an unflagged row has no note key: %v", row)
+			}
+		}
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const maxResponse = 2 << 20
@@ -404,10 +405,15 @@ func stripFence(s string) string {
 }
 
 func capStr(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
+	if len(s) <= n {
+		return s
 	}
-	return s
+	// Back off to a rune boundary: a split rune is invalid UTF-8, which
+	// Postgres refuses in a text column.
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func capList(ss []string, n, each int) []string {
