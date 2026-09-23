@@ -305,19 +305,25 @@ export function InsetStats({ children, pad = 2, cols = 3, bleed = true }: {
   )
 }
 
-// The one favicon in the product, and only for the site the account tracks —
-// its own. `BrandMark` below stays a monogram for every OTHER brand, because a
-// competitors table would mean announcing the customer's whole tracked set to
-// an icon service on page load. Here there is exactly one domain, and the
-// customer typed it in themselves. The lettermark is what renders if the
-// request is blocked or the host has no icon, so the header is never an empty
-// square. Needs `icons.duckduckgo.com` in the CSP's img-src (internal/api).
-export function SiteMark({ domain, size = 22 }: { domain: string; size?: number }) {
+// A real favicon, in two places and no others. In the app it is the ONE site
+// the account tracks — its own, typed in by the customer. On the public
+// rating it is every host and brand the page already prints, because that page
+// is public: anyone with the link reads the same names, so the icon request
+// announces nothing the URL did not. `BrandMark` below stays a monogram for
+// every other brand INSIDE the app, where a competitors table would mean
+// announcing a customer's private tracked set to an icon service on page
+// load. The icon comes through /api/icon on our own origin (internal/api
+// icon.go), which answers a bodiless 404 for a host with no icon. That status
+// is the point: the icon service itself answers a miss with a grey placeholder
+// PNG, which an <img> draws happily, so asked directly `onError` never fired
+// and the lettermark never drew. Now a row is never an empty square and never
+// a stranger's placeholder.
+export function SiteMark({ domain, size = 22, own = true }: { domain: string; size?: number; own?: boolean }) {
   const [failed, setFailed] = useState(false)
-  if (failed) return <BrandMark name={domain} own size={size} />
+  if (failed) return <BrandMark name={domain} own={own} size={size} />
   return (
     <img
-      src={`https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`}
+      src={`/api/icon/${encodeURIComponent(domain.toLowerCase())}`}
       alt=""
       onError={() => setFailed(true)}
       className="flex-none rounded-sm object-contain"
@@ -358,12 +364,15 @@ function initials(name: string): string {
 // identifier. Truncating the brand name in the brand table is the table
 // failing at its only job, so the board passes `wrap` and the name breaks
 // over two lines instead of becoming "Sellwo…".
-export function BrandRow({ name, own, bold, size, suffix, wrap }: {
-  name: string; own?: boolean; bold?: boolean; size?: number; suffix?: ReactNode; wrap?: boolean
+//
+// `mark` replaces the monogram with a real one where the page is allowed to
+// show it (the public rating; see SiteMark).
+export function BrandRow({ name, own, bold, size, suffix, wrap, mark }: {
+  name: string; own?: boolean; bold?: boolean; size?: number; suffix?: ReactNode; wrap?: boolean; mark?: ReactNode
 }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <BrandMark name={name} own={own} size={size} />
+      {mark ?? <BrandMark name={name} own={own} size={size} />}
       <span className={`min-w-0 text-[length:inherit] ${bold ? 'font-medium' : ''} ${wrap ? 'whitespace-normal' : 'truncate'}`}>
         {name}
       </span>

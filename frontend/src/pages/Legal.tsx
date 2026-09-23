@@ -19,7 +19,6 @@ import { mono, useTokens } from '../theme'
 
 const UPDATED = '21 September 2026'
 const CONTACT = 'hello@whoaiknows.com'
-const OWNER = 'Nitin Mewar'
 const BASED_IN = 'India'
 
 // The reading measure for a document. The product's own prose sits at 40ch
@@ -90,6 +89,15 @@ function Mail() {
   return <Link href={`mailto:${CONTACT}`}>{CONTACT}</Link>
 }
 
+function Owners() {
+  return (
+    <>
+      <Link href="https://github.com/nitinmewar">Nitin Mewar</Link> and{' '}
+      <Link href="https://github.com/sidpan2011">Sidhanth Pandey</Link>
+    </>
+  )
+}
+
 // ---------------------------------------------------------------------------
 
 export function PrivacyPage() {
@@ -99,8 +107,8 @@ export function PrivacyPage() {
 
       <Section n={1} title="Who this is about">
         <P>
-          Who AI Knows is an independent product, built and run by {OWNER} in {BASED_IN}. There
-          is no company behind it; &ldquo;we&rdquo; on this page means him. We decide what happens
+          Who AI Knows is an independent product, built and run by <Owners /> in {BASED_IN}. There
+          is no company behind it; &ldquo;we&rdquo; on this page means the two of us. We decide what happens
           to the personal data described here, which makes us its controller. Write to us
           at <Mail /> about anything on this page.
         </P>
@@ -228,9 +236,11 @@ export function PrivacyPage() {
             <Term>OpenPanel</Term> — page-view analytics, and only after you have said yes.
           </Row>
           <Row>
-            <Term>DuckDuckGo</Term> — one image. The dashboard draws the favicon of the domain you
-            track, which means asking their icon service for it. Every other logo in the product is
-            drawn as a monogram, so your competitors are never named to anyone.
+            <Term>DuckDuckGo</Term> — site icons. Our server asks their icon service for the favicon
+            of the domain you track, and of the sites a public rating already names, then serves it
+            from our own domain. Your browser never contacts them, and they are told a hostname and
+            nothing about you. Inside the dashboard your competitors are drawn as monograms, so the
+            set you track is never named to anyone.
           </Row>
           <Row>
             <Term>Our own crawler</Term> — not a third party, but worth saying plainly: producing a
@@ -326,7 +336,7 @@ export function TermsPage() {
 
       <Section n={1} title="Who you are agreeing with">
         <P>
-          These terms are between you and {OWNER}, who builds and runs Who AI Knows as an
+          These terms are between you and <Owners />, who build and run Who AI Knows as an
           independent product from {BASED_IN}. Using Who AI Knows means accepting them. If you
           are agreeing on behalf of a company, you are saying you may.
         </P>

@@ -81,13 +81,17 @@ export function Panel({ title, sub, action, children, className, bodyClassName, 
 // than a child element, so it sits BEHIND the label instead of beside it, and
 // your own row takes the you-wash so it reads first without a second hue.
 // A ranked list is an ordered list, so that is the element.
+//
+// The 4px between rows is what makes them rows. Flush, two neighbouring fills
+// of similar length fused into one grey slab and the chart read as a single
+// block with a ragged right edge, not as five bars.
 export function BarRows({ rows, label, className }: {
   rows: { key: string; pct: number; own?: boolean; label: ReactNode; value: ReactNode }[]
   label: string
   className?: string
 }) {
   return (
-    <ol aria-label={label} className={cn('min-w-0', className)}>
+    <ol aria-label={label} className={cn('flex min-w-0 flex-col gap-1', className)}>
       {rows.map((r) => {
         const pct = Math.max(0, Math.min(100, Math.round(r.pct)))
         return (

@@ -276,6 +276,10 @@ func paywallRoutes() []gated {
 		{pattern: "GET /robots.txt"},
 		{pattern: "GET /sitemap.xml"},
 		{pattern: "GET /llms.txt"},
+		// A favicon, drawn on the public rating for a visitor with no session.
+		// Its limits are its own: host shape, a cache, and a per-IP count of
+		// outbound fetches (icon.go).
+		{pattern: "GET /api/icon/{host}"},
 		{pattern: "GET /"},
 
 		// Signed in, and open in every state. This is the list that keeps the
