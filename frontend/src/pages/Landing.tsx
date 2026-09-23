@@ -76,7 +76,10 @@ const [INDIE, STARTER, COMPANY] = PLANS
 
 const SITE = /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#].*)?$/i
 const MAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+// Prerendered in Node at build time (scripts/prerender.mjs), where there is
+// no window: a media query nobody can answer is answered "no".
+const mq = (q: string) => typeof matchMedia !== 'undefined' && matchMedia(q).matches
+const reduced = () => mq('(prefers-reduced-motion: reduce)')
 
 type Err = { msg: string; field?: string }
 
@@ -294,7 +297,7 @@ const STEPS: { id: string; t: string; d: ReactNode; pane: (on: boolean) => React
 ]
 
 function HowItWorks() {
-  const [driving, setDriving] = useState(() => reduced() || matchMedia('(max-width: 900px)').matches)
+  const [driving, setDriving] = useState(() => reduced() || mq('(max-width: 900px)'))
   const [isAuto, setIsAuto] = useState(false)
   const [on, setOn] = useState(0)
   const ref = useRef<HTMLOListElement>(null)

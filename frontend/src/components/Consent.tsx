@@ -26,7 +26,7 @@ import { consent, setConsent, subscribeConsent } from '../analytics'
 // One fact, two places. `useSyncExternalStore` over the store in analytics.ts
 // so that answering on the banner updates the switch on /privacy while it is
 // on screen, rather than leaving two components each holding a stale copy.
-export const useConsent = () => useSyncExternalStore(subscribeConsent, consent)
+export const useConsent = () => useSyncExternalStore(subscribeConsent, consent, () => 'off')
 
 export function ConsentBanner() {
   const t = useTokens()
