@@ -56,7 +56,7 @@ func serve() error {
 		BehindCloudflare: os.Getenv("GEO_BEHIND_CLOUDFLARE") == "1",
 		Secure:           os.Getenv("GEO_SECURE") == "1",
 	}
-	go worker(ctx, d, dp, s.Mail, s.BaseURL)
+	go worker(ctx, d, dp, s.Mail, s.BaseURL, salt)
 
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
 	go func() {
@@ -74,7 +74,7 @@ func serve() error {
 
 // worker runs queued free ratings one at a time in this process.
 // ponytail: single in-process worker; split into its own Cloud Run service if runs queue up.
-func worker(ctx context.Context, d *db.DB, deps rating.Deps, mailer *mail.Mailer, baseURL string) {
+func worker(ctx context.Context, d *db.DB, deps rating.Deps, mailer *mail.Mailer, baseURL, salt string) {
 	for ctx.Err() == nil {
 		job, err := d.ClaimJob(ctx)
 		if err != nil {
@@ -87,7 +87,7 @@ func worker(ctx context.Context, d *db.DB, deps rating.Deps, mailer *mail.Mailer
 			}
 			continue
 		}
-		runJob(ctx, d, deps, job, mailer, baseURL)
+		runJob(ctx, d, deps, job, mailer, baseURL, salt)
 	}
 }
 
@@ -118,7 +118,7 @@ func keepLocked(ctx context.Context, d *db.DB, id int64) (stop func()) {
 	return cancel
 }
 
-func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer *mail.Mailer, baseURL string) {
+func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer *mail.Mailer, baseURL, salt string) {
 	defer keepLocked(ctx, d, job.ID)()
 	// The job kind is a value already stored in the jobs table; runs became
 	// daily without a migration to rename it.
@@ -136,6 +136,10 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	}
 	if job.Kind == "audit" {
 		d.FinishJob(ctx, job.ID, auditJob(ctx, d, deps, job.Payload.SiteID))
+		return
+	}
+	if job.Kind == "lead_mail" {
+		d.FinishJob(ctx, job.ID, leadMail(ctx, d, mailer, baseURL, salt, job))
 		return
 	}
 	jctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
@@ -160,6 +164,11 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 		return
 	}
 	log.Printf("job %d %s: score %d in %s, $%.3f", job.ID, job.Payload.Domain, r.Overall.Score, r.Duration.Round(time.Second), r.CostUSD)
+	// The address is a lead from here (spec/20 §4); a failure to queue is a
+	// log line, never a failed rating.
+	if err := d.ScheduleLeadMail(ctx, job.Payload.RatingID); err != nil {
+		log.Printf("job %d: lead mail: %v", job.ID, err)
+	}
 	d.FinishJob(ctx, job.ID, nil)
 }
 

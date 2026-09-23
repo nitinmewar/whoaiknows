@@ -168,6 +168,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/r/{slug}", s.result)
 	mux.HandleFunc("GET /api/r/{slug}/full", s.full)
 	mux.HandleFunc("GET /api/icon/{host}", s.icon)
+	mux.HandleFunc("GET /unsubscribe", s.unsubscribe)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	// Ahead of the catch-all, and exact patterns so Go's mux prefers them:
 	// both used to fall through spa() and answer index.html as text/html.

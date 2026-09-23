@@ -280,6 +280,9 @@ func paywallRoutes() []gated {
 		// Its limits are its own: host shape, a cache, and a per-IP count of
 		// outbound fetches (icon.go).
 		{pattern: "GET /api/icon/{host}"},
+		// The way out of the lead mails: a signed link a lead clicks from
+		// their inbox, with no account and no session (spec/20 §4).
+		{pattern: "GET /unsubscribe"},
 		{pattern: "GET /"},
 
 		// Signed in, and open in every state. This is the list that keeps the

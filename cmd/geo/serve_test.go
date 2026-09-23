@@ -31,7 +31,7 @@ func testDB(t *testing.T) *db.DB {
 		t.Skipf("postgres not available: %v", err)
 	}
 	// free_ratings is referenced by sites, so a plain TRUNCATE fails.
-	if _, err := d.Exec(ctx, "TRUNCATE free_ratings, jobs, users, magic_links, billing_events, sites CASCADE"); err != nil {
+	if _, err := d.Exec(ctx, "TRUNCATE free_ratings, jobs, users, magic_links, billing_events, sites, mail_optouts CASCADE"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
@@ -93,7 +93,7 @@ func TestAFailedDraftIsFinishedOnceAndNeverRetried(t *testing.T) {
 	if err != nil || job == nil || job.Kind != "rewrite" {
 		t.Fatalf("claim: %v %+v", err, job)
 	}
-	runJob(ctx, d, deps, job, nil, "")
+	runJob(ctx, d, deps, job, nil, "", "")
 
 	draft, err := d.DraftByID(ctx, site.ID, draftID)
 	if err != nil {
@@ -129,7 +129,7 @@ func TestAFailedDraftIsFinishedOnceAndNeverRetried(t *testing.T) {
 	if err != nil || job == nil {
 		t.Fatalf("claim: %v %+v", err, job)
 	}
-	runJob(ctx, d, deps, job, nil, "")
+	runJob(ctx, d, deps, job, nil, "", "")
 	shell, err := d.DraftByID(ctx, site.ID, shellID)
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func TestALongJobKeepsItsLockFresh(t *testing.T) {
 	if err := d.QueryRow(ctx, "SELECT locked_at FROM jobs WHERE id = $1", jobID).Scan(&atClaim); err != nil {
 		t.Fatal(err)
 	}
-	runJob(ctx, d, deps, job, nil, "")
+	runJob(ctx, d, deps, job, nil, "", "")
 
 	if during == nil || !during.After(atClaim) {
 		t.Fatalf("the lock went unrefreshed for the whole job: claimed %v, mid-job %v", atClaim, during)
@@ -279,7 +279,7 @@ func TestATrackedRunReportsItsProgressWhileItRuns(t *testing.T) {
 	}
 	cr := crawl.NewClient()
 	cr.AllowPrivate = true
-	runJob(ctx, d, rating.Deps{Crawler: cr, LLM: llm.New("k", "judge")}, job, nil, "")
+	runJob(ctx, d, rating.Deps{Crawler: cr, LLM: llm.New("k", "judge")}, job, nil, "", "")
 
 	if len(seen) == 0 {
 		t.Fatal("the page had nothing to show while the run was running: no progress reached runs.progress")

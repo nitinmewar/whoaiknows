@@ -643,3 +643,53 @@ func TestMondayBriefUsesNoneOfTheBannedWords(t *testing.T) {
 }
 
 func mustBody(_ string, body string) string { return body }
+
+// The three lead mails each carry the domain, what was measured, the one
+// link that step is for, and the way out; nothing is invented and nothing
+// is markup.
+func TestLeadMailsCarryTheScoreTheLinkAndTheWayOut(t *testing.T) {
+	r := sample(41, nil)
+	r.Headline = "Named in 3 of 40 answers."
+	r.Diagnoses = []rating.Diagnosis{
+		{Query: "best widget tool for small teams", Winners: []string{"Widgetron", "Gizmo"}},
+		{Query: "is a widget subscription worth it", Winners: []string{"Gizmo"}},
+		{Query: "widgets with an api", Named: 2},
+	}
+	l := LeadLinks{Result: "https://w/r/acme-com-1", Plan: "https://w/#pricing", Rate: "https://w/", Unsubscribe: "https://w/unsubscribe?e=a&t=b"}
+
+	subject, body := Lead(0, r, l)
+	if subject != "acme.com scores 41: who AI recommends instead" {
+		t.Fatalf("finish subject: %q", subject)
+	}
+	for _, want := range []string{"41 out of 100", "Named in 3 of 40 answers.", "Widgetron (20 answers)", "Gizmo (5 answers)", l.Result, l.Unsubscribe} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("finish body missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, l.Plan) {
+		t.Fatalf("the finish mail shows the rating, it does not sell:\n%s", body)
+	}
+
+	subject, body = Lead(1, r, l)
+	if subject != "The 2 questions acme.com is losing" {
+		t.Fatalf("follow-up subject: %q", subject)
+	}
+	for _, want := range []string{"best widget tool for small teams", "Widgetron, Gizmo", "is a widget subscription worth it", "Get listed on G2 (+9 points)", l.Plan, l.Unsubscribe} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("follow-up body missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "widgets with an api") {
+		t.Fatalf("a question that was won is not a loss:\n%s", body)
+	}
+
+	subject, body = Lead(2, r, l)
+	if subject != "Rate acme.com again" || !strings.Contains(body, l.Rate) || !strings.Contains(body, l.Unsubscribe) {
+		t.Fatalf("rate-again mail: %q\n%s", subject, body)
+	}
+	for _, step := range []int{0, 1, 2} {
+		if _, b := Lead(step, r, l); strings.Contains(b, "<") {
+			t.Fatalf("plain text only at step %d:\n%s", step, b)
+		}
+	}
+}
