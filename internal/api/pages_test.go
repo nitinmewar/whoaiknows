@@ -108,6 +108,40 @@ func TestARatingPageIsReadableWithoutJavaScript(t *testing.T) {
 	}
 }
 
+// A slug nobody was given is a missing page, not the homepage: it answered 200
+// with the landing's title and "index, follow", a soft 404 on every guess.
+func TestAnUnknownRatingIsA404(t *testing.T) {
+	_, srv := testServer(t)
+	res, err := http.Get(srv.URL + "/r/nobody-was-given-this")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("status %d, want 404", res.StatusCode)
+	}
+	if !strings.Contains(string(body), `<div id="root">`) {
+		t.Error("the 404 must still be the app, so the reader sees the not-found screen")
+	}
+}
+
+// The bare shell has no words in it, so it is never a page to index: every
+// page meant for an index is prerendered or rendered in Go. /signup and
+// /login were indexable copies of the homepage's head.
+func TestTheBareShellIsNeverIndexed(t *testing.T) {
+	for _, path := range []string{"/login", "/signup", "/auth/magic", "/app", "/r/acme-com-1a2b/full", "/nope"} {
+		if body := get(t, path).Body.String(); !strings.Contains(body, `<meta name="robots" content="noindex" />`) {
+			t.Errorf("%s is the shell without noindex", path)
+		}
+	}
+	for _, path := range []string{"/", "/privacy", "/terms"} {
+		if body := get(t, path).Body.String(); strings.Contains(body, "noindex") {
+			t.Errorf("%s is a marketing page and must stay indexable", path)
+		}
+	}
+}
+
 func TestLlmsTxtIsAFile(t *testing.T) {
 	w := get(t, "/llms.txt")
 	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
