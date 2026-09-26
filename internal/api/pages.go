@@ -74,6 +74,7 @@ func (s *Server) spa() http.Handler {
 		}
 		if body, ok := pre[r.URL.Path]; ok {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "public, max-age=300")
 			w.Write(body)
 			return
 		}

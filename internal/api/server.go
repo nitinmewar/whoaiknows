@@ -239,7 +239,13 @@ func (s *Server) csrf(next http.Handler) http.Handler {
 		if c, err := r.Cookie("csrf"); err == nil && len(c.Value) == 32 {
 			token = c.Value
 		}
-		if token == "" {
+		// Publicly cached responses carry no cookie: a shared cache refuses a
+		// response that sets one. They post nothing on load, and the SPA gets the
+		// cookie from its first /api/ call before any form can be sent.
+		_, marketing := prerendered[r.URL.Path]
+		cached := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+			(marketing || strings.HasPrefix(r.URL.Path, "/assets/"))
+		if token == "" && !cached {
 			token = randHex(16)
 			http.SetCookie(w, &http.Cookie{Name: "csrf", Value: token, Path: "/", Secure: s.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 86400})
 		}

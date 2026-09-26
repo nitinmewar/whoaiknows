@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"regexp"
 	"strings"
@@ -139,6 +140,65 @@ func TestTheBareShellIsNeverIndexed(t *testing.T) {
 		if body := get(t, path).Body.String(); strings.Contains(body, "noindex") {
 			t.Errorf("%s is a marketing page and must stay indexable", path)
 		}
+	}
+}
+
+// Cloudflare will not cache a response that sets a cookie, so the csrf cookie
+// on every page kept the marketing HTML DYNAMIC forever. These pages post
+// nothing on load, so they go out cookie-less and public. The SPA gets the
+// cookie from its first /api/ call, which is GET /api/me on every mount.
+func TestMarketingPagesAreCacheableAndSetNoCookie(t *testing.T) {
+	for _, path := range []string{"/", "/privacy", "/terms"} {
+		w := get(t, path)
+		if c := w.Header().Values("Set-Cookie"); len(c) != 0 {
+			t.Errorf("%s sets a cookie, so no shared cache will keep it: %v", path, c)
+		}
+		if cc := w.Header().Get("Cache-Control"); cc != "public, max-age=300" {
+			t.Errorf("%s Cache-Control = %q", path, cc)
+		}
+	}
+	// A first visit fetches the bundle before GET /api/me returns, so the
+	// immutable assets would pick the cookie up in its place.
+	js, _ := fs.Glob(dist, "dist/assets/*.js")
+	if len(js) == 0 {
+		t.Fatal("no built assets; run make frontend")
+	}
+	if c := get(t, strings.TrimPrefix(js[0], "dist")).Header().Values("Set-Cookie"); len(c) != 0 {
+		t.Errorf("%s sets a cookie: %v", js[0], c)
+	}
+}
+
+// Every response that is not a cached marketing page still hands out the
+// cookie. /auth/magic matters most: its POST fires from a child effect, which
+// React runs before the shell's GET /api/me, often in a browser that has never
+// seen the site. The cookie has to arrive with the HTML or the link is a 403.
+func TestTheCSRFCookieStillReachesEveryoneWhoPosts(t *testing.T) {
+	for _, path := range []string{"/api/me", "/auth/magic", "/login", "/app"} {
+		ok := false
+		for _, c := range get(t, path).Result().Cookies() {
+			ok = ok || (c.Name == "csrf" && len(c.Value) == 32)
+		}
+		if !ok {
+			t.Errorf("%s did not set the csrf cookie", path)
+		}
+	}
+}
+
+// A rating page is rendered from live state (a run finishing, a claim), so a
+// shared cache holding it would serve a stale score to everyone.
+func TestARatingPageIsNeverPubliclyCached(t *testing.T) {
+	s, srv := testServer(t)
+	slug, _, err := s.DB.CreateRating(context.Background(), "acme.com", "a@b.co", "ip", s.Limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.Get(srv.URL + "/r/" + slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if cc := res.Header.Get("Cache-Control"); strings.Contains(cc, "public") {
+		t.Errorf("/r/%s Cache-Control = %q", slug, cc)
 	}
 }
 
