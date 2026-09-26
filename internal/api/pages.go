@@ -57,6 +57,21 @@ func (s *Server) spa() http.Handler {
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// One page, one spelling: /privacy/ served the same 200 body as
+		// /privacy, two URLs for an index to split a page's signals across.
+		// The mux has already collapsed repeated slashes, so the trimmed
+		// path keeps its single leading one and cannot start a //host URL.
+		if p := r.URL.Path; len(p) > 1 && strings.HasSuffix(p, "/") {
+			target := strings.TrimRight(p, "/")
+			if target == "" {
+				target = "/"
+			}
+			if r.URL.RawQuery != "" {
+				target += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, target, http.StatusMovedPermanently)
+			return
+		}
 		if body, ok := pre[r.URL.Path]; ok {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Write(body)
