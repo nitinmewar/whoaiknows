@@ -758,7 +758,7 @@ export default function Landing() {
           <div className="faq-q"><dt>What does “described like your site” mean?</dt><dd>Whether what an assistant says about you matches your own site. A description that gets everything right counts in full, one with a wrong fact counts half, and a wrong one counts nothing. You see the claim beside your site’s own line.</dd></div>
           <div className="faq-q"><dt>What does {amount(COMPANY.price)} buy, and what does it not?</dt><dd>One website, up to {COMPANY.queries} buyer questions and {COMPANY.rivals} rivals, asked on all five assistants every Monday, with the pages assistants cite read for you and every answer exported as a spreadsheet. It does not cover a second website, extra seats, or runs every day.</dd></div>
           <div className="faq-q"><dt>Can I cancel a plan?</dt><dd>Yes, on your billing page, which our payment provider runs. It also shows when your paid period ends.</dd></div>
-          <div className="faq-q"><dt>Who’s behind this?</dt><dd>Two people, Nitin Mewar and Sidhanth Pandey, building it as an independent product. Who we are and how a rating is made are on the <a href="/about">about page</a>.</dd></div>
+          <div className="faq-q"><dt>Who’s behind this?</dt><dd>An independent product, built by a small team. Who runs it and how a rating is made are on the <a href="/about">about page</a>.</dd></div>
         </dl>
       </section>
 
