@@ -7,25 +7,35 @@ import { SessionCtx } from './session'
 import { useRouteTitle } from './title'
 import { SiteFooter, SiteHeader } from './components/PublicChrome'
 import Landing from './pages/Landing'
-import ResultPage from './pages/Result'
-import FullReportPage, { RunReportPage } from './pages/FullReport'
 import AuthPage from './pages/Auth'
 import MagicVerifyPage from './pages/MagicVerify'
-import AppLayout from './AppLayout'
-import Overview from './pages/Overview'
-import { QueriesPage } from './pages/Lists'
-import CompetitorsPage from './pages/Competitors'
-import { FixesPage, SourcesPage } from './pages/RatingPages'
-import RunsPage, { RunLivePage } from './pages/Runs'
-import { DraftPage, DraftsPage } from './pages/Drafts'
-import BillingPage from './pages/Billing'
-import OnboardingPage from './pages/Onboarding'
-import AdminPage from './pages/Admin'
-import PerceptionPage from './pages/Perception'
-import { ProfilePage, SettingsPage } from './pages/Account'
 import { AppNotFound, PublicNotFound } from './pages/NotFound'
 import { PrivacyPage, TermsPage } from './pages/Legal'
 import { ConsentBanner } from './components/Consent'
+
+// The signed-in app and the rating reports are two thirds of the bundle and
+// none of the landing, so they load on first visit to their route. The
+// prerendered pages (src/prerender.tsx) never reach one of these: a lazy route
+// renders its null fallback under renderToString and would ship an empty page.
+const ResultPage = lazy(() => import('./pages/Result'))
+const FullReportPage = lazy(() => import('./pages/FullReport'))
+const RunReportPage = lazy(() => import('./pages/FullReport').then((m) => ({ default: m.RunReportPage })))
+const AppLayout = lazy(() => import('./AppLayout'))
+const Overview = lazy(() => import('./pages/Overview'))
+const QueriesPage = lazy(() => import('./pages/Lists').then((m) => ({ default: m.QueriesPage })))
+const CompetitorsPage = lazy(() => import('./pages/Competitors'))
+const FixesPage = lazy(() => import('./pages/RatingPages').then((m) => ({ default: m.FixesPage })))
+const SourcesPage = lazy(() => import('./pages/RatingPages').then((m) => ({ default: m.SourcesPage })))
+const RunsPage = lazy(() => import('./pages/Runs'))
+const RunLivePage = lazy(() => import('./pages/Runs').then((m) => ({ default: m.RunLivePage })))
+const DraftPage = lazy(() => import('./pages/Drafts').then((m) => ({ default: m.DraftPage })))
+const DraftsPage = lazy(() => import('./pages/Drafts').then((m) => ({ default: m.DraftsPage })))
+const BillingPage = lazy(() => import('./pages/Billing'))
+const OnboardingPage = lazy(() => import('./pages/Onboarding'))
+const AdminPage = lazy(() => import('./pages/Admin'))
+const PerceptionPage = lazy(() => import('./pages/Perception'))
+const ProfilePage = lazy(() => import('./pages/Account').then((m) => ({ default: m.ProfilePage })))
+const SettingsPage = lazy(() => import('./pages/Account').then((m) => ({ default: m.SettingsPage })))
 // Dev only, and LAZY on purpose. A static import did not shake out: the module
 // installs a fetch stub at load, so the bundler kept it and the fixture's own
 // data ("Bike Gallery") shipped to customers in the production bundle. Behind a
@@ -119,8 +129,8 @@ export default function App() {
         <Routes>
           <Route element={<PublicShell />}>
             <Route path="/" element={<Landing />} />
-            <Route path="/r/:slug" element={<ResultPage />} />
-            <Route path="/r/:slug/full" element={<FullReportPage />} />
+            <Route path="/r/:slug" element={<Suspense fallback={null}><ResultPage /></Suspense>} />
+            <Route path="/r/:slug/full" element={<Suspense fallback={null}><FullReportPage /></Suspense>} />
             <Route path="/login" element={<AuthPage mode="login" />} />
             <Route path="/signup" element={<AuthPage mode="signup" />} />
             <Route path="/auth/magic" element={<MagicVerifyPage />} />
@@ -136,7 +146,7 @@ export default function App() {
                 do — without the landing's own files being touched. */}
             <Route path="*" element={<PublicNotFound />} />
           </Route>
-          <Route path="/app" element={<AppLayout />}>
+          <Route path="/app" element={<Suspense fallback={null}><AppLayout /></Suspense>}>
             <Route index element={<Overview />} />
             {FixturePage && (
               <Route path="__fixture" element={<Suspense fallback={null}><FixturePage /></Suspense>} />
