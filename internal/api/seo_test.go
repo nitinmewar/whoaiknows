@@ -109,9 +109,11 @@ func TestAPathThatIsNoScreenSaysSoInTheStatus(t *testing.T) {
 		"/app/runs/12":     http.StatusOK,
 		"/nope":            http.StatusNotFound,
 		"/privacy-policy":  http.StatusNotFound,
-		"/r/":              http.StatusNotFound,
-		"/r/a/b/c":         http.StatusNotFound,
-		"/api/nope":        http.StatusNotFound,
+		// One page, one spelling: a trailing slash is redirected, and the
+		// target then answers its own status (/r is no screen, so 404).
+		"/r/":       http.StatusMovedPermanently,
+		"/r/a/b/c":  http.StatusNotFound,
+		"/api/nope": http.StatusNotFound,
 	} {
 		if got := get(t, path).Code; got != want {
 			t.Errorf("%s answered %d, want %d", path, got, want)
@@ -121,6 +123,27 @@ func TestAPathThatIsNoScreenSaysSoInTheStatus(t *testing.T) {
 	// and 401 from the API behind it.
 	if got := get(t, "/r/acme-com-1a2b/full").Code; got != http.StatusOK {
 		t.Errorf("/r/{slug}/full answered %d, want 200", got)
+	}
+}
+
+// /privacy/ and /privacy were two URLs for one page: the slash spelling served
+// the same 200 body, so an index could keep both and split the page's signals.
+// Every path but the root loses its trailing slash with one permanent redirect,
+// query intact, and the trimmed spelling then tells its own truth.
+func TestATrailingSlashRedirectsToTheOneSpelling(t *testing.T) {
+	for path, want := range map[string]string{
+		"/privacy/":     "/privacy",
+		"/terms/":       "/terms",
+		"/app/":         "/app",
+		"/privacy/?x=1": "/privacy?x=1",
+	} {
+		w := get(t, path)
+		if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != want {
+			t.Errorf("%s answered %d %q, want 301 %q", path, w.Code, w.Header().Get("Location"), want)
+		}
+	}
+	if got := get(t, "/").Code; got != http.StatusOK {
+		t.Errorf("/ answered %d, want 200", got)
 	}
 }
 
