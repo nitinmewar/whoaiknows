@@ -10,8 +10,8 @@ func TestThePlanTableIsSpec19Section41(t *testing.T) {
 		// Indie is per domain and monthly only; Company has the annual price;
 		// Starter is neither, which is the author's table of 2026-09-20.
 		"indie":   {Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3, PerDomain: true},
-		"starter": {Key: "starter", Name: "Starter", Price: "$79 a month", Queries: 25, Competitors: 3},
-		"company": {Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, YearPrice: "$1,290 a year"},
+		"starter": {Key: "starter", Name: "Starter", Price: "$79 a month", Queries: 25, Competitors: 3, PerDomain: true},
+		"company": {Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, PerDomain: true, YearPrice: "$1,290 a year"},
 	}
 	if len(Plans) != len(want) {
 		t.Fatalf("three plans, got %d", len(Plans))

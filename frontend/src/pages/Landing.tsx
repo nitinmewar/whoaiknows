@@ -718,7 +718,7 @@ export default function Landing() {
           <div className={`price${STARTER.key === PICK ? ' is-pick' : ''}`}>
             <h3 className="price-lbl"><span className="lbl">{STARTER.name}</span></h3>
             <p className="amount">{amount(STARTER.price)} <span className="amount-per">{period(STARTER)}</span></p>
-            <p className="price-sum">For a product with more than one kind of buyer, and more of their questions.</p>
+            <p className="price-sum">For a product with more than one kind of buyer, and more of their questions. Asked again every Monday.</p>
             <ul className="includes">
               <li><span className="inc-k">Buyer questions</span><span className="inc-v">{STARTER.queries}</span></li>
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {STARTER.rivals}, you choose</span></li>
@@ -733,7 +733,7 @@ export default function Landing() {
                 page names it: Polar sells a year as a product of its own and
                 that product does not exist yet, so a second button here would
                 be a 503 with a price on it. */}
-            <p className="price-sum">For a company, and the rivals taking its answers.{COMPANY.yearPrice ? ` Or ${COMPANY.yearPrice}, by email.` : ''}</p>
+            <p className="price-sum">For a company, and the rivals taking its answers. Asked again every Monday.{COMPANY.yearPrice ? <> Or {COMPANY.yearPrice}, two months free — write to <a href="mailto:hello@whoaiknows.com">hello@whoaiknows.com</a>.</> : ''}</p>
             <ul className="includes">
               <li><span className="inc-k">Buyer questions</span><span className="inc-v">Up to {COMPANY.queries}</span></li>
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {COMPANY.rivals}, you choose</span></li>
@@ -756,7 +756,7 @@ export default function Landing() {
           <div className="faq-q"><dt>Are the points guaranteed?</dt><dd>No, they are a forecast from your answers and site. Assistants word their answers a little differently each time they are asked, so two ratings of one site on the same day can differ by about 4&nbsp;points.</dd></div>
           <div className="faq-q"><dt>What is the difference between recommended, named and cited?</dt><dd>Recommended means an assistant names you before anyone else. Named means it writes your business into its answer. Cited means it links your site as a source. The score counts named or cited.</dd></div>
           <div className="faq-q"><dt>What does “described like your site” mean?</dt><dd>Whether what an assistant says about you matches your own site. A description that gets everything right counts in full, one with a wrong fact counts half, and a wrong one counts nothing. You see the claim beside your site’s own line.</dd></div>
-          <div className="faq-q"><dt>What does {amount(COMPANY.price)} buy, and what does it not?</dt><dd>One website, up to {COMPANY.queries} buyer questions and {COMPANY.rivals} rivals, asked on all five assistants every Monday, with the pages assistants cite read for you and every answer exported as a spreadsheet. It does not cover a second website, extra seats, or runs every day.</dd></div>
+          <div className="faq-q"><dt>What does {amount(COMPANY.price)} buy, and what does it not?</dt><dd>One website, up to {COMPANY.queries} buyer questions and {COMPANY.rivals} rivals, asked on all five assistants every Monday, with the pages assistants cite read for you and every answer exported as a spreadsheet. A second website is its own plan, at any tier. It does not cover extra seats or runs every day.</dd></div>
           <div className="faq-q"><dt>Can I cancel a plan?</dt><dd>Yes, on your billing page, which our payment provider runs. It also shows when your paid period ends.</dd></div>
           <div className="faq-q"><dt>Who’s behind this?</dt><dd>An independent product, built by a small team. Who runs it and how a rating is made are on the <a href="/about">about page</a>.</dd></div>
         </dl>

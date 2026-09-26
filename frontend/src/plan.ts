@@ -14,13 +14,14 @@ type User = Me['user']
 // matches them literally.
 export const PLANS = [
   { key: 'indie', name: 'Indie', price: '$29 a month', queries: 10, rivals: 3, perDomain: true, yearPrice: '' },
-  { key: 'starter', name: 'Starter', price: '$79 a month', queries: 25, rivals: 3, perDomain: false, yearPrice: '' },
-  { key: 'company', name: 'Company', price: '$129 a month', queries: 50, rivals: 5, perDomain: false, yearPrice: '$1,290 a year' },
+  { key: 'starter', name: 'Starter', price: '$79 a month', queries: 25, rivals: 3, perDomain: true, yearPrice: '' },
+  { key: 'company', name: 'Company', price: '$129 a month', queries: 50, rivals: 5, perDomain: true, yearPrice: '$1,290 a year' },
 ] as const
 
-// perDomain: the price is per tracked domain, not per account (spec/19
-// §4.1). One site per account is still all that is built — the unique
-// constraint and the 409 stand — so this is what the second one would cost.
+// perDomain: every plan is priced per tracked website (2026-09-26); a
+// second website is a second subscription at any tier, never an add-on.
+// One site per account is still all that is built — the unique constraint
+// and the 409 stand — so this is what the second one would cost.
 //
 // yearPrice: empty when the plan is sold monthly only. Polar's product
 // carries its own recurring interval, so the annual Company is a second

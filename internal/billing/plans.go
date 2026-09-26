@@ -48,10 +48,14 @@ const yearly = "/year"
 
 // Plans is ordered cheapest first. Limits reads that order when it has to
 // fall back, so the fallback is the least the product owes anyone.
+// Every plan is priced per tracked website (decision 2026-09-26): the tiers
+// differ by depth, and a second website is a second subscription at any
+// tier, not an add-on SKU. Multi-domain accounts stay a non-goal until
+// paying customers ask; sites.user_id is still UNIQUE.
 var Plans = []Plan{
 	{Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3, PerDomain: true},
-	{Key: "starter", Name: "Starter", Price: "$79 a month", Queries: 25, Competitors: 3},
-	{Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, YearPrice: "$1,290 a year"},
+	{Key: "starter", Name: "Starter", Price: "$79 a month", Queries: 25, Competitors: 3, PerDomain: true},
+	{Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, PerDomain: true, YearPrice: "$1,290 a year"},
 }
 
 // Default is what users.plan holds before a webhook has said otherwise, and
