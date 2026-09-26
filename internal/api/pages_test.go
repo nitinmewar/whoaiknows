@@ -43,6 +43,36 @@ func TestMarketingPagesCarryTheirText(t *testing.T) {
 	}
 }
 
+// Every prerendered page used to carry the homepage's description, og:title
+// and og:url, so a shared /privacy unfurled as the homepage and Google was
+// told the legal pages were duplicates of /. Each page's head is its own.
+func TestEachMarketingPageOwnsItsHead(t *testing.T) {
+	descRe := regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
+	home := descRe.FindStringSubmatch(get(t, "/").Body.String())
+	if home == nil {
+		t.Fatal("/ has no description")
+	}
+	for path, name := range map[string]string{"/privacy": "Privacy", "/terms": "Terms"} {
+		body := get(t, path).Body.String()
+		if !regexp.MustCompile(`property="og:url" content="https://[^"/]+` + path + `"`).MatchString(body) {
+			t.Errorf("%s does not carry its own og:url", path)
+		}
+		if !strings.Contains(body, `property="og:title" content="`+name) {
+			t.Errorf("%s og:title does not name the page", path)
+		}
+		desc := descRe.FindStringSubmatch(body)
+		if desc == nil || desc[1] == home[1] {
+			t.Errorf("%s reuses the homepage description", path)
+		}
+	}
+	// The og:image is 1200x630; the small-card declaration wasted it.
+	for _, path := range []string{"/", "/privacy", "/terms"} {
+		if !strings.Contains(get(t, path).Body.String(), `name="twitter:card" content="summary_large_image"`) {
+			t.Errorf("%s twitter:card is not summary_large_image", path)
+		}
+	}
+}
+
 // A rating page is the one page on the site with a fact nobody else has, so
 // Go renders it (spec/28 §2). Everything in it is already in the public JSON;
 // nothing rating.Public strips may appear.
