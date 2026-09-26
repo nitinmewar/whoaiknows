@@ -44,6 +44,7 @@ const PUBLIC: Record<string, string> = {
   '/auth/magic': 'Signing you in',
   '/privacy': 'Privacy',
   '/terms': 'Terms',
+  '/about': 'About',
 }
 
 // The landing is the brand itself: it keeps index.html's full title, which is

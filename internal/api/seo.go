@@ -45,7 +45,7 @@ var disallowed = []string{
 //
 // /login and /signup are left out as utility pages with no search intent.
 // /auth/magic is left out because it is a credential.
-var sitemapPaths = []string{"/", "/privacy", "/terms"}
+var sitemapPaths = []string{"/", "/about", "/privacy", "/terms"}
 
 func (s *Server) robots(w http.ResponseWriter, r *http.Request) {
 	var b strings.Builder

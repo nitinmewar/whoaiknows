@@ -25,6 +25,7 @@ import PerceptionPage from './pages/Perception'
 import { ProfilePage, SettingsPage } from './pages/Account'
 import { AppNotFound, PublicNotFound } from './pages/NotFound'
 import { PrivacyPage, TermsPage } from './pages/Legal'
+import AboutPage from './pages/About'
 import { ConsentBanner } from './components/Consent'
 // Dev only, and LAZY on purpose. A static import did not shake out: the module
 // installs a fetch stub at load, so the bundler kept it and the fixture's own
@@ -131,6 +132,7 @@ export default function App() {
                 landing's header and footer like the auth pages do. */}
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms" element={<TermsPage />} />
+            <Route path="/about" element={<AboutPage />} />
             {/* Every public path that matches nothing. Inside PublicShell, so
                 it wears the landing's header and footer like the auth pages
                 do — without the landing's own files being touched. */}
