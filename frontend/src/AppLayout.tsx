@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link as RouterLink, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   ActivityIcon, BoltIcon, CheckIcon, ChevronsUpDownIcon, CreditCardIcon, GlobeIcon, HistoryIcon,
@@ -545,9 +545,11 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
                 its own banner the same two ways, with the same reason in a
                 comment: don't stack the banner on the prompt. */}
             {!locked(me, path) && path !== '/app/billing' && <PlanBanner me={me} />}
+            {/* Each screen is its own chunk (App.tsx). The boundary sits here,
+                not above the layout, so the rail stays put while one loads. */}
             {locked(me, path)
               ? <ScreenEmpty screen={locked(me, path)!} hasSite={!!me.site} />
-              : children ?? <Outlet />}
+              : children ?? <Suspense fallback={null}><Outlet /></Suspense>}
           </main>
         </div>
       </div>
