@@ -44,6 +44,7 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `GEO_RUN_MAX_USD`, `GEO_TRACKED_DAILY_USD` | 15, 25 | cost cap per tracked run, and across all tracked runs per UTC day |
 | `GEO_OWNER_EMAIL` | | mailed when a tracked run fails for good or the daily cap refuses one |
 | `GEO_ADMIN_EMAILS` | | comma-separated accounts that may open `/app/admin`; everyone else gets 404 |
+| `GEO_FEATURED_RATINGS` | | comma-separated rating slugs, opted in by their owners, listed in sitemap.xml and llms.txt |
 | `GEO_ENGINES` | `chatgpt,gemini,perplexity,aio,claude` | overrides `engine.Names`; a name with no model is skipped with a warning |
 | `GEO_CONCURRENCY` | 4 | engine call concurrency, per engine: five engines run up to twenty calls together |
 | `DATABASE_URL` | | Postgres DSN for `serve` |

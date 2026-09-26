@@ -226,4 +226,7 @@ func (s *Server) llms(w http.ResponseWriter, r *http.Request) {
 - [Privacy](%[1]s/privacy)
 - [Terms](%[1]s/terms)
 `, s.BaseURL)
+	for _, slug := range s.featured() {
+		fmt.Fprintf(w, "- [Sample rating](%s/r/%s): a real, published rating\n", s.BaseURL, slug)
+	}
 }
