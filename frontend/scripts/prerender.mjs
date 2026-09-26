@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url'
 const DIST = resolve('../internal/api/dist')
 // Inside node_modules so the bundle's bare imports resolve; gitignored.
 const OUT = resolve('node_modules/.prerender')
-const PAGES = { '/': 'index', '/privacy': 'privacy', '/terms': 'terms' }
+const PAGES = { '/': 'index', '/about': 'about', '/privacy': 'privacy', '/terms': 'terms' }
 // Profiles the Organization is the same entity as. Empty until they exist;
 // fill in, never invent.
 const SAME_AS = []
@@ -23,6 +23,7 @@ const SAME_AS = []
 // every page shipped the homepage's description and og tags, so a shared
 // /privacy unfurled as the homepage and Google was told they were duplicates.
 const DESC = {
+  '/about': 'Who runs Who AI Knows and how a rating is made: five AI assistants, your buyers’ questions, every answer read the same three ways.',
   '/privacy': 'The privacy policy for Who AI Knows: what we store when you rate a site or open an account, who we share it with, and how to have it deleted.',
   '/terms': 'The terms of service for Who AI Knows: what a free rating and a paid plan include, how billing works, and how to cancel.',
 }

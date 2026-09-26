@@ -46,7 +46,7 @@ var disallowed = []string{
 //
 // /login and /signup are left out as utility pages with no search intent.
 // /auth/magic is left out because it is a credential.
-var sitemapPaths = []string{"/", "/privacy", "/terms"}
+var sitemapPaths = []string{"/", "/about", "/privacy", "/terms"}
 
 // slugRe is the shape db.CreateRating produces (domain with dots swapped for
 // dashes, plus a hex suffix). Featured comes from an env var, so anything

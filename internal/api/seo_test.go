@@ -135,6 +135,7 @@ func TestAPathThatIsNoScreenSaysSoInTheStatus(t *testing.T) {
 		"/signup":          http.StatusOK,
 		"/privacy":         http.StatusOK,
 		"/terms":           http.StatusOK,
+		"/about":           http.StatusOK,
 		"/auth/magic":      http.StatusOK,
 		"/r/acme-com-1a2b": http.StatusOK,
 		"/app":             http.StatusOK,

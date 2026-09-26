@@ -25,11 +25,11 @@ const BASED_IN = 'India'
 // because it is captions and notes; this is a page someone reads end to end.
 const measure = { fontSize: 17, lineHeight: 1.62, maxWidth: '68ch' } as const
 
-function P({ children }: { children: ReactNode }) {
+export function P({ children }: { children: ReactNode }) {
   return <Typography sx={{ ...measure, mt: 2 }}>{children}</Typography>
 }
 
-function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+export function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   const t = useTokens()
   return (
     <Box component="section" sx={{ mt: { xs: 5, md: 6 } }}>
@@ -85,11 +85,11 @@ function Updated() {
   )
 }
 
-function Mail() {
+export function Mail() {
   return <Link href={`mailto:${CONTACT}`}>{CONTACT}</Link>
 }
 
-function Owners() {
+export function Owners() {
   return (
     <>
       <Link href="https://github.com/nitinmewar">Nitin Mewar</Link> and{' '}

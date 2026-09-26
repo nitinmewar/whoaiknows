@@ -37,7 +37,7 @@ var engineLabel = map[string]string{
 }
 
 // prerendered maps a marketing path to the file the build wrote for it.
-var prerendered = map[string]string{"/": "pre/index.html", "/privacy": "pre/privacy.html", "/terms": "pre/terms.html"}
+var prerendered = map[string]string{"/": "pre/index.html", "/privacy": "pre/privacy.html", "/terms": "pre/terms.html", "/about": "pre/about.html"}
 
 // spa serves the built frontend; a path with no file behind it falls back to
 // index.html so client-side routes like /r/{slug} load. A path that is no
@@ -239,6 +239,7 @@ func (s *Server) llms(w http.ResponseWriter, r *http.Request) {
 
 ## Pages
 - [Home](%[1]s/): what a rating measures, how the score is built, pricing
+- [About](%[1]s/about): who runs this and how a rating is made
 - [Privacy](%[1]s/privacy)
 - [Terms](%[1]s/terms)
 `, s.BaseURL)

@@ -11,6 +11,7 @@ import AuthPage from './pages/Auth'
 import MagicVerifyPage from './pages/MagicVerify'
 import { AppNotFound, PublicNotFound } from './pages/NotFound'
 import { PrivacyPage, TermsPage } from './pages/Legal'
+import AboutPage from './pages/About'
 import { ConsentBanner } from './components/Consent'
 
 // The signed-in app and the rating reports are two thirds of the bundle and
@@ -141,6 +142,7 @@ export default function App() {
                 landing's header and footer like the auth pages do. */}
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms" element={<TermsPage />} />
+            <Route path="/about" element={<AboutPage />} />
             {/* Every public path that matches nothing. Inside PublicShell, so
                 it wears the landing's header and footer like the auth pages
                 do — without the landing's own files being touched. */}
