@@ -7,3 +7,5 @@ frontend/node_modules
 
 # Agent worktrees live here; they are checkouts of this repo, not content of it.
 .claude/
+*.pdf
+brag-output/

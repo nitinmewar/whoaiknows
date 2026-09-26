@@ -266,6 +266,8 @@
 .wk-landing .site nav ul{display:flex;gap:var(--ds-spacing-8)}
 .wk-landing .site nav a{font-size:var(--t-detail);line-height:1;color:var(--meaning);text-decoration:none;transition:color 150ms ease}
 .wk-landing .site nav a:hover{color:var(--ink)}
+.wk-landing .site-login{font-size:var(--t-detail);line-height:1;color:var(--meaning);text-decoration:none;transition:color 150ms ease}
+.wk-landing .site-login:hover{color:var(--ink)}
 
 /* the rate form (fold and closing) */
 .wk-landing .rate{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;grid-template-rows:auto auto auto;column-gap:var(--ds-spacing-3);max-width:640px}
