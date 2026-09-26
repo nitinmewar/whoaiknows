@@ -19,6 +19,13 @@ const PAGES = { '/': 'index', '/privacy': 'privacy', '/terms': 'terms' }
 // Profiles the Organization is the same entity as. Empty until they exist;
 // fill in, never invent.
 const SAME_AS = []
+// One description per page; the homepage keeps index.html's. Without these,
+// every page shipped the homepage's description and og tags, so a shared
+// /privacy unfurled as the homepage and Google was told they were duplicates.
+const DESC = {
+  '/privacy': 'The privacy policy for Who AI Knows: what we store when you rate a site or open an account, who we share it with, and how to have it deleted.',
+  '/terms': 'The terms of service for Who AI Knows: what a free rating and a paid plan include, how billing works, and how to cancel.',
+}
 
 execFileSync('npx', ['vite', 'build', '--ssr', 'src/prerender.tsx', '--outDir', OUT, '--logLevel', 'warn'], { stdio: 'inherit' })
 const { render, titleFor, PLANS, amount } = await import(pathToFileURL(join(OUT, 'prerender.js')))
@@ -59,7 +66,20 @@ for (const [path, name] of Object.entries(PAGES)) {
   let page = shell
     .replace(`<link rel="canonical" href="${origin}/" />`, `<link rel="canonical" href="${origin}${path === '/' ? '/' : path}" />`)
     .replace('<div id="root"></div>', `<div id="root">${body}</div>`)
-  if (path !== '/') page = page.replace(/<title>[^<]*<\/title>/, `<title>${esc(titleFor(path))}</title>`)
+  if (path !== '/') {
+    if (!DESC[path]) throw new Error(`prerender: ${path} has no description`)
+    const title = esc(titleFor(path))
+    const desc = esc(DESC[path])
+    // Replacement via function so a $ in the text can never be a backreference.
+    page = page
+      .replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`)
+      .replace(/(<meta name="description" content=")[^"]*/, (_, p1) => p1 + desc)
+      .replace(/(<meta property="og:title" content=")[^"]*/, (_, p1) => p1 + title)
+      .replace(/(<meta property="og:description" content=")[^"]*/, (_, p1) => p1 + desc)
+      .replace(/(<meta name="twitter:title" content=")[^"]*/, (_, p1) => p1 + title)
+      .replace(/(<meta name="twitter:description" content=")[^"]*/, (_, p1) => p1 + desc)
+      .replace(`<meta property="og:url" content="${origin}/" />`, `<meta property="og:url" content="${origin}${path}" />`)
+  }
   if (SAME_AS.length) page = page.replace('"url": "https://whoaiknows.com",', `"url": "https://whoaiknows.com",\n      "sameAs": ${JSON.stringify(SAME_AS)},`)
   if (path === '/') page = page.replace('</head>', landingSchema(body) + '\n  </head>')
   writeFileSync(join(DIST, 'pre', name + '.html'), page)
