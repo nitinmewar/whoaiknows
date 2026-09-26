@@ -10,8 +10,8 @@ separate.
 GEO Engine tells a business whether AI assistants (ChatGPT, Gemini,
 Perplexity, Claude, Google AI Overviews) recommend it when a buyer asks the
 questions that lead to a purchase, why it loses the questions it loses, and
-what to change. A free public rating is the hook; one paid plan at
-$129/month tracks the questions weekly and hands over the fixes. Target: 100
+what to change. A free public rating is the hook; paid plans from $29 to
+$129 a month track the questions weekly and hand over the fixes. Target: 100
 paying customers, run by one operator.
 
 The score is the headline. The product is the loop: see where you stand,
@@ -257,10 +257,18 @@ and per answer. Recent runs and billing events.
 
 ## 8. The plan
 
-One plan, $129/month: 1 domain, 50 tracked queries, 5 competitors, every
-supported engine, a weekly run every Monday plus up to three runs per site
-in any seven days, one market, CSV export, one read-only API token, the full
-report for every run, the winning pages read.
+Three plans, each priced per tracked website (decided 2026-09-26): Indie
+$29/month (10 tracked queries, 3 competitors), Starter $79/month (25
+queries, 3 competitors), Company $129/month (50 queries, 5 competitors; or
+$1,290 a year, two months free, sold by email until checkout carries it).
+The tiers differ by depth only. Every plan covers 1 domain, every supported
+engine, a weekly run every Monday plus up to three runs per site in any
+seven days, one market, CSV export, the full report for every run, and the
+winning pages read. A second website is a second subscription at any tier,
+never an add-on SKU; multi-domain accounts stay a non-goal until paying
+customers ask (at 50 queries a domain costs ~$32/month in engine spend, so
+a 3-domain $129 plan would run a 26% margin). The API token is gone
+(2026-09-21): the product sells reports, not a data feed.
 
 The app is the plan. An account that has never paid sees a billing prompt in
 place of every app screen and nothing behind it; the free rating and its
