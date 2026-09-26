@@ -470,7 +470,7 @@ export default function Landing() {
 
       <section id="top" className="fold box" aria-labelledby="fold-h">
         <h1 id="fold-h"><span>When a buyer asks AI who to choose,</span> <span className="meaning">is your business in the answer?</span></h1>
-        <p className="lede">For founders, indie hackers and small marketing teams. We ask five AI assistants your buyers’ questions and show every answer.</p>
+        <p className="lede">A free GEO audit for founders, indie hackers and small marketing teams. We ask ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews your buyers’ questions and show every answer.</p>
         <div className="fold-form">
           <RateForm formId="rate" ids={['site', 'email']} terms="Free, no card, about a minute." onRate={rate} />
         </div>
