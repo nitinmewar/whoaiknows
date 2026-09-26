@@ -36,6 +36,10 @@ type Server struct {
 	Limits   db.Limits
 	HashSalt string
 	BaseURL  string // absolute, for links in email
+	// Featured is the rating slugs whose owners opted in to being listed in
+	// the sitemap and llms.txt. Env text, so every entry is checked by shape
+	// before it is served anywhere (see featured in seo.go).
+	Featured []string
 	// TrustedProxies is how many proxies sit between the client and this
 	// process, which is what decides which X-Forwarded-For entry is the real
 	// client. 0 ignores the header entirely and uses RemoteAddr.

@@ -84,15 +84,47 @@ func TestSitemapIsXMLAndListsOnlyTheMarketingPages(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	// The decision, pinned so it cannot be reversed by accident. Publishing a
-	// directory of every rated domain is the author's call and is not made
-	// here; anyone can ask us to rate a domain they have nothing to do with.
+	// The decision, pinned so it cannot be reversed by accident: rating pages
+	// reach the sitemap only through GEO_FEATURED_RATINGS, an explicit opt-in
+	// per slug (see TestFeaturedRatingsAreListedByOptInOnly). Anyone can ask
+	// us to rate a domain they have nothing to do with, so a directory of
+	// every rated domain is never published by default.
 	if strings.Contains(body, "/r/") {
-		t.Error("the sitemap lists rating pages — that is a deliberate decision and it is the author's")
+		t.Error("the sitemap lists rating pages without an opt-in")
 	}
 	// A single-use sign-in token is not a page.
 	if strings.Contains(body, "/auth/") {
 		t.Error("the sitemap lists an auth route")
+	}
+}
+
+// A rating page enters the sitemap and llms.txt one slug at a time, by the
+// owner's explicit opt-in (GEO_FEATURED_RATINGS). The env value is text, so
+// it is validated by shape before it is written into an XML document: a slug
+// that is not a slug is dropped, never escaped into place.
+func TestFeaturedRatingsAreListedByOptInOnly(t *testing.T) {
+	s := seoServer()
+	s.Featured = []string{"acme-com-1a2b", "", "not a slug!", "<evil>"}
+	serve := func(path string) string {
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w.Body.String()
+	}
+	sm := serve("/sitemap.xml")
+	if want := "<loc>https://example.test/r/acme-com-1a2b</loc>"; !strings.Contains(sm, want) {
+		t.Errorf("sitemap missing %q", want)
+	}
+	for _, bad := range []string{"not a slug", "evil", "<loc>https://example.test/r/</loc>"} {
+		if strings.Contains(sm, bad) {
+			t.Errorf("sitemap contains %q, which no one opted in by shape", bad)
+		}
+	}
+	llms := serve("/llms.txt")
+	if want := "https://example.test/r/acme-com-1a2b"; !strings.Contains(llms, want) {
+		t.Errorf("llms.txt missing %q", want)
+	}
+	if strings.Contains(llms, "evil") {
+		t.Error("llms.txt carries an unvalidated value")
 	}
 }
 

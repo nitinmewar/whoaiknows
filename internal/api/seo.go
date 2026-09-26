@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"geo/internal/crawl"
@@ -46,6 +47,23 @@ var disallowed = []string{
 // /login and /signup are left out as utility pages with no search intent.
 // /auth/magic is left out because it is a credential.
 var sitemapPaths = []string{"/", "/privacy", "/terms"}
+
+// slugRe is the shape db.CreateRating produces (domain with dots swapped for
+// dashes, plus a hex suffix). Featured comes from an env var, so anything
+// that is not slug-shaped is dropped before it reaches an XML document.
+var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,300}$`)
+
+// featured is the opt-in allowlist: rating pages the site owner agreed to
+// publish. One filter, used by both the sitemap and llms.txt.
+func (s *Server) featured() []string {
+	var out []string
+	for _, slug := range s.Featured {
+		if slugRe.MatchString(slug) {
+			out = append(out, slug)
+		}
+	}
+	return out
+}
 
 func (s *Server) robots(w http.ResponseWriter, r *http.Request) {
 	var b strings.Builder
@@ -94,6 +112,9 @@ func (s *Server) sitemap(w http.ResponseWriter, r *http.Request) {
 		// s.BaseURL has its trailing slash trimmed at startup and every path
 		// here begins with one, so "/" alone yields the bare origin plus "/".
 		fmt.Fprintf(&b, "  <url><loc>%s%s</loc></url>\n", s.BaseURL, p)
+	}
+	for _, slug := range s.featured() {
+		fmt.Fprintf(&b, "  <url><loc>%s/r/%s</loc></url>\n", s.BaseURL, slug)
 	}
 	b.WriteString("</urlset>\n")
 

@@ -55,6 +55,7 @@ func serve() error {
 		TrustedProxies:   trustedProxies(),
 		BehindCloudflare: os.Getenv("GEO_BEHIND_CLOUDFLARE") == "1",
 		Secure:           os.Getenv("GEO_SECURE") == "1",
+		Featured:         strings.Split(os.Getenv("GEO_FEATURED_RATINGS"), ","),
 	}
 	go worker(ctx, d, dp, s.Mail, s.BaseURL, salt)
 
