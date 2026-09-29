@@ -56,6 +56,26 @@ const rating: Rating = {
     { Brand: 'Sellwood Cycle Repair', Own: false, ByEngine: {}, Total: 4 },
     { Brand: 'Bike Gallery', Own: false, ByEngine: {}, Total: 2 },
   ],
+  Rivals: [
+    {
+      Name: 'River City Bicycles', Tracked: true, Mentions: 11, ByEngine: { chatgpt: 3, gemini: 3, perplexity: 2, aio: 3 },
+      ByPrompt: { [q[0]]: 1, [q[1]]: 3, [q[3]]: 4 }, AvgRank: 1.4, Prompts: 3, Takes: [q[3]], Both: [q[0]], HeadWins: 1,
+      Sources: [{ Host: 'yelp.com', URL: 'https://yelp.com/biz/river-city', Count: 6 }],
+      Credited: 'Same-day fittings and a published price list.',
+      Edge: 'Named ahead of you where an engine lists you both.',
+      Move: 'Publish a fitting page that states the price and the session length.',
+    },
+    {
+      Name: 'Western Bikeworks', Tracked: true, Mentions: 7, ByEngine: { chatgpt: 2, gemini: 3, aio: 2 },
+      ByPrompt: { [q[0]]: 1, [q[1]]: 2, [q[2]]: 1, [q[3]]: 3 }, AvgRank: 2.1, Prompts: 4, Takes: [q[3]], Both: [q[0], q[2]], HeadWins: 0,
+      Sources: null, Credited: 'The largest gravel range in Portland.', Edge: '', Move: '',
+    },
+    {
+      Name: 'Sellwood Cycle Repair', Tracked: false, Mentions: 4, ByEngine: { perplexity: 2, aio: 2 },
+      ByPrompt: { [q[1]]: 2 }, AvgRank: 2.5, Prompts: 1, Takes: null, Both: null, HeadWins: 0,
+      Sources: null, Credited: '', Edge: '', Move: '',
+    },
+  ],
   Diagnoses: [
     {
       Query: q[1], Named: 0, Attempted: 4,

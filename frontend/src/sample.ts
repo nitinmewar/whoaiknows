@@ -40,9 +40,9 @@ export const sample: Rating = {
   Overall: breakdown(results),
   PerEngine: engines.map((e) => ({ Engine: e, ...breakdown(results.filter((r) => r.Engine === e)) })),
   Competitors: [
-    { Name: 'River City Bicycles', Mentions: 11 },
-    { Name: 'Western Bikeworks', Mentions: 7 },
-    { Name: 'Sellwood Cycle Repair', Mentions: 4 },
+    { Name: 'River City Bicycles', Mentions: 11, Wins: [queries[3], queries[1], queries[0]], Absent: [queries[2]], Engines: engines },
+    { Name: 'Western Bikeworks', Mentions: 7, Wins: [queries[3], queries[1]], Absent: [], Engines: ['chatgpt', 'gemini', 'aio'] },
+    { Name: 'Sellwood Cycle Repair', Mentions: 4, Wins: [queries[1]], Absent: [queries[0], queries[2], queries[3]], Engines: ['perplexity', 'aio'] },
   ],
   Sources: [
     { Host: 'yelp.com', Count: 9, Own: false, Rival: false, Type: 'review_site', URLs: ['https://yelp.com/search?find_desc=bike+shop&find_loc=Portland'], Action: 'Claim and complete the Yelp listing.' },

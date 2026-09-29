@@ -108,6 +108,9 @@ type EngineScore struct {
 type Competitor struct {
 	Name     string
 	Mentions int
+	Wins     []string // queries it is named on in an answer that leaves us out, most engines first
+	Absent   []string // queries no engine named it on
+	Engines  []string // engines that named it at least once, in run order
 }
 
 type Source struct {
@@ -413,7 +416,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		}
 		r.PerEngine = append(r.PerEngine, es)
 	}
-	r.Competitors = capCompetitors(pinCompetitors(competitors(r.Results, m), o.Competitors))
+	r.Competitors = capCompetitors(pinCompetitors(competitors(r.Results, m), o.Competitors, r.Queries))
 	r.Sources = sources(r.Answers, m)
 	r.Fixes = fixCandidates(r, m)
 	r.Diagnoses = diagnoses(r, m)
@@ -589,7 +592,7 @@ func queries(ctx context.Context, d Deps, p llm.Profile, o Options) (qs, scouts 
 
 // pinCompetitors puts the tracked names first, keeping their measured counts,
 // and adds any that were not named at all this week.
-func pinCompetitors(found []Competitor, tracked []string) []Competitor {
+func pinCompetitors(found []Competitor, tracked, queries []string) []Competitor {
 	if len(tracked) == 0 {
 		return found
 	}
@@ -601,11 +604,13 @@ func pinCompetitors(found []Competitor, tracked []string) []Competitor {
 	used := map[int]bool{}
 	for _, name := range tracked {
 		if i, ok := byKey[brandKey(name)]; ok {
-			out = append(out, Competitor{Name: name, Mentions: found[i].Mentions})
+			c := found[i]
+			c.Name = name
+			out = append(out, c)
 			used[i] = true
 			continue
 		}
-		out = append(out, Competitor{Name: name})
+		out = append(out, Competitor{Name: name, Absent: capList(queries, maxWinsShown)})
 	}
 	for i, c := range found {
 		if !used[i] {
@@ -703,8 +708,9 @@ func competitors(rs []Result, m *match.Matcher) []Competitor {
 				continue
 			}
 		}
-		out = append(out, Competitor{name, c})
+		out = append(out, Competitor{Name: name, Mentions: c})
 	}
+	countWins(out, rs, m, merged)
 	if len(dropped) > 0 {
 		sort.Strings(dropped)
 		log.Printf("competitors: decider dropped %v", dropped)
@@ -713,6 +719,68 @@ func competitors(rs []Result, m *match.Matcher) []Competitor {
 		return out[i].Mentions > out[j].Mentions || out[i].Mentions == out[j].Mentions && out[i].Name < out[j].Name
 	})
 	return out
+}
+
+// maxWinsShown caps Wins and Absent: a card line, not the tracked list.
+const maxWinsShown = 5
+
+// countWins fills Wins, Absent and Engines on the canonical names, so a name
+// variant's answer counts for the brand it was folded into.
+func countWins(cs []Competitor, rs []Result, m *match.Matcher, merged map[string]int) {
+	var queries, engines []string
+	seenQ, seenE := map[string]bool{}, map[string]bool{}
+	named := map[string]map[string]bool{}    // rival -> query -> named there
+	without := map[string]map[string]int{}   // rival -> query -> answers naming it and not us
+	byEngine := map[string]map[string]bool{} // rival -> engine -> named it
+	for _, r := range rs {
+		if !seenQ[r.Query] {
+			seenQ[r.Query] = true
+			queries = append(queries, r.Query)
+		}
+		if !seenE[r.Engine] {
+			seenE[r.Engine] = true
+			engines = append(engines, r.Engine)
+		}
+		if r.Missing {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, b := range r.Brands {
+			if brandKey(b) == "" || m.Mentioned(b, nil) {
+				continue
+			}
+			name := canonicalBrand(b, merged)
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			if named[name] == nil {
+				named[name], without[name], byEngine[name] = map[string]bool{}, map[string]int{}, map[string]bool{}
+			}
+			named[name][r.Query] = true
+			byEngine[name][r.Engine] = true
+			if !r.Mentioned {
+				without[name][r.Query]++
+			}
+		}
+	}
+	for i := range cs {
+		c := &cs[i]
+		for _, q := range queries {
+			if without[c.Name][q] > 0 {
+				c.Wins = append(c.Wins, q)
+			} else if !named[c.Name][q] {
+				c.Absent = append(c.Absent, q)
+			}
+		}
+		sort.SliceStable(c.Wins, func(a, b int) bool { return without[c.Name][c.Wins[a]] > without[c.Name][c.Wins[b]] })
+		c.Wins, c.Absent = capList(c.Wins, maxWinsShown), capList(c.Absent, maxWinsShown)
+		for _, e := range engines {
+			if byEngine[c.Name][e] {
+				c.Engines = append(c.Engines, e)
+			}
+		}
+	}
 }
 
 func brandKey(b string) string {

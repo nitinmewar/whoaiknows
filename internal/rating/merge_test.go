@@ -114,3 +114,58 @@ func TestSOVMergesVariants(t *testing.T) {
 		}
 	}
 }
+
+func competitorNamed(cs []Competitor, name string) Competitor {
+	for _, c := range cs {
+		if c.Name == name {
+			return c
+		}
+	}
+	return Competitor{}
+}
+
+// Where each rival wins and falls short is counted from the answers (spec/32).
+func TestCompetitorsCountWhereEachRivalWinsAndFallsShort(t *testing.T) {
+	r, m := fixture()
+	j := func(ss []string) string { return strings.Join(ss, "|") }
+
+	// Widgetron is named on the first two queries; only gemini's answers
+	// there leave us out, one engine each, so query order breaks the tie.
+	w := competitorNamed(r.Competitors, "Widgetron")
+	if j(w.Wins) != "best widgets for teams|acme widgets vs widgetron" {
+		t.Fatalf("widgetron wins: %q", w.Wins)
+	}
+	if j(w.Absent) != "cheap widgets" {
+		t.Fatalf("widgetron absent: %q", w.Absent)
+	}
+	if j(w.Engines) != "chatgpt|gemini" {
+		t.Fatalf("widgetron engines: %q", w.Engines)
+	}
+
+	// Two engines name Gizmo without us on "cheap widgets", one on "best
+	// widgets for teams": more engines first.
+	g := competitorNamed(r.Competitors, "Gizmo")
+	if j(g.Wins) != "cheap widgets|best widgets for teams" || j(g.Absent) != "acme widgets vs widgetron" {
+		t.Fatalf("gizmo: %+v", g)
+	}
+
+	// Named on every question: nothing to fall short on. The added answer
+	// names us, so it is not a win.
+	c, _ := citedFixture()
+	if w := competitorNamed(c.Competitors, "Widgetron"); len(w.Absent) != 0 || len(w.Wins) != 2 {
+		t.Fatalf("widgetron named everywhere: %+v", w)
+	}
+
+	// A name variant's win lands on the canonical name.
+	r.Results[5].Brands = []string{"Gizmo", "Widgetron Analytics"}
+	w = competitorNamed(competitors(r.Results, m), "Widgetron")
+	if j(w.Wins) != "best widgets for teams|acme widgets vs widgetron|cheap widgets" || len(w.Absent) != 0 {
+		t.Fatalf("variant win lost: %+v", w)
+	}
+
+	// Pinning keeps the counts; a tracked rival nobody named falls short everywhere.
+	p := pinCompetitors(competitors(r.Results, m), []string{"widgetron", "Nobody"}, r.Queries)
+	if len(p[0].Wins) != 3 || j(p[1].Absent) != j(r.Queries) || p[1].Wins != nil {
+		t.Fatalf("pinned: %+v", p[:2])
+	}
+}

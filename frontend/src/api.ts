@@ -65,6 +65,12 @@ export type Rival = {
   Credited: string; Edge: string; Move: string
 }
 
+// Wins, Absent and Engines arrived with spec/32; stored ratings lack them.
+export type Competitor = {
+  Name: string; Mentions: number
+  Wins?: string[] | null; Absent?: string[] | null; Engines?: string[] | null
+}
+
 // Rival: a rival's own site (spec/31 §1). Missing on ratings stored before it.
 export type Source = { Host: string; Count: number; Own: boolean; Type: string; URLs: string[] | null; Action: string; Rival?: boolean }
 
@@ -139,7 +145,7 @@ export type Rating = {
   Results: Result[]
   Overall: Breakdown
   PerEngine: EngineScore[]
-  Competitors: { Name: string; Mentions: number }[] | null
+  Competitors: Competitor[] | null
   Sources: Source[] | null
   Opportunities?: Opportunity[] | null // runs made after spec 22
   Headline: string

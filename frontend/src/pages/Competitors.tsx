@@ -9,7 +9,7 @@ import { CompetitorList, NoSite } from './Lists'
 import { PageHead, RatingGate } from './RatingPages'
 import {
   ApiError, engineShort, getCompetitors, getShareTrend, pagePath, safeURL, setCompetitors,
-  type Rating, type Rival, type SharePoint,
+  type Competitor, type Rating, type Rival, type SharePoint,
 } from '../api'
 import { useTokens } from '../theme'
 import { fullReportLink, limitsFor } from '../plan'
@@ -248,9 +248,49 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
   )
 }
 
-// Why one rival wins: the numbers as a sentence, then what the model read out
-// of the answers themselves, then the pages those answers cited.
-function Why({ v, tracked }: { v: Rival; tracked: boolean }) {
+// Where one rival wins, falls short, and who names it, counted from the run.
+// Stored ratings from before spec/32 have no Wins and keep the sentence line.
+function Strip({ c }: { c: Competitor }) {
+  const lines = (qs: string[]) => qs.map((q) => <Typography key={q} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{q}</Typography>)
+  return (
+    <Box sx={{
+      display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(3, minmax(0, 1fr))' },
+      gap: { xs: 1.5, sm: 3 }, pb: 1.5, borderBottom: 1, borderColor: 'divider',
+    }}>
+      <Box sx={{ minWidth: 0 }}>
+        <Eyebrow>Wins</Eyebrow>
+        <Stack sx={{ gap: 0.5, mt: 0.5 }}>
+          {c.Wins?.length ? lines(c.Wins) : <Typography variant="body2" color="text.disabled">No question without you</Typography>}
+        </Stack>
+      </Box>
+      <Box sx={{ minWidth: 0 }}>
+        <Eyebrow>Falls short</Eyebrow>
+        <Stack sx={{ gap: 0.5, mt: 0.5 }}>
+          {c.Absent?.length ? lines(c.Absent) : <Typography variant="body2" color="text.disabled">Named on every question</Typography>}
+        </Stack>
+      </Box>
+      <Box sx={{ minWidth: 0 }}>
+        <Eyebrow>Named by</Eyebrow>
+        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, mt: 0.75 }}>
+          {c.Engines?.length ? c.Engines.map((e) => (
+            <Box key={e} component="span" title={engineShort[e] ?? e} sx={{ display: 'inline-flex' }}>
+              <EngineLogo engine={e} size={18} />
+              <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' }}>
+                {engineShort[e] ?? e}
+              </Box>
+            </Box>
+          )) : <Typography variant="body2" color="text.disabled">No engine</Typography>}
+        </Stack>
+      </Box>
+    </Box>
+  )
+}
+
+// Why one rival wins: the counted strip (or, on older ratings, the numbers as
+// a sentence), then what the model read out of the answers themselves, then
+// the pages those answers cited.
+function Why({ v, c, tracked }: { v: Rival; c?: Competitor; tracked: boolean }) {
+  const strip = c?.Wins !== undefined
   const both = v.Both?.length ?? 0
   const sentences = [
     `Named in ${v.Mentions} ${v.Mentions === 1 ? 'answer' : 'answers'}${v.AvgRank ? `, on average ${v.AvgRank.toFixed(1)} in the list` : ''}.`,
@@ -259,8 +299,9 @@ function Why({ v, tracked }: { v: Rival; tracked: boolean }) {
   ].filter(Boolean)
   return (
     <Card>
-      <CardHead title={<BrandRow name={v.Name} bold size={22} suffix={tracked ? <Tag>tracked</Tag> : undefined} />} sub={sentences.join(' ')} />
+      <CardHead title={<BrandRow name={v.Name} bold size={22} suffix={tracked ? <Tag>tracked</Tag> : undefined} />} sub={strip ? undefined : sentences.join(' ')} />
       <Stack sx={{ gap: 1.5 }}>
+        {strip && <Strip c={c} />}
         {v.Credited && (
           <Box>
             <Eyebrow>What engines credit them with</Eyebrow>
@@ -279,7 +320,7 @@ function Why({ v, tracked }: { v: Rival; tracked: boolean }) {
             <Typography sx={{ mt: 0.25 }}>{v.Move}</Typography>
           </Box>
         )}
-        {v.Takes?.length ? (
+        {!strip && v.Takes?.length ? (
           <Box>
             <Eyebrow>Prompts they take from you</Eyebrow>
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 0.75 }}>
@@ -452,6 +493,7 @@ export default function CompetitorsPage() {
                     <Why
                       key={v.Name}
                       v={v}
+                      c={r.Competitors?.find((x) => x.Name.toLowerCase() === v.Name.toLowerCase())}
                       tracked={tracked === null ? v.Tracked : tracked.some((x) => x.toLowerCase() === v.Name.toLowerCase())}
                     />
                   )) : (
