@@ -3,7 +3,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { ApiError, createRating } from '../api'
 import { op } from '../analytics'
 import { PLANS, PICK, amount, period } from '../plan'
-import { allEngines } from '../api'
+import { allEngines, engineLabel } from '../api'
 import { useSession } from '../session'
 import { SiteFooter, SiteHeader } from '../components/PublicChrome'
 import '@fontsource/ibm-plex-mono/latin-400.css'
@@ -73,6 +73,8 @@ const SEGS = [0, 100.9, 201.8, 302.7, 403.6, 504.4, 605.3, 706.2, 807.1, 908]
 // this time it is a row in the table, so the link and the till agree.
 // Only the sentences below are the page's.
 const [INDIE, STARTER, COMPANY] = PLANS
+// Answers a plan reads each Monday: every question, asked on every engine.
+const weekly = (queries: number) => queries * Object.keys(engineLabel).length
 
 const SITE = /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#].*)?$/i
 const MAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -273,7 +275,7 @@ const STEPS: { id: string; t: string; d: ReactNode; pane: (on: boolean) => React
     ),
   },
   {
-    id: 'hw-4', t: 'Asks five AI assistants each one', d: 'Each question goes to all five assistants.',
+    id: 'hw-4', t: 'Asks five AI assistants each one', d: <><span data-placeholder="free-rating-questions">Ten</span> questions to five assistants make <span data-placeholder="free-rating-questions">fifty</span> answers.</>,
     pane: (on) => (
       <figure className={'hw-pane' + (on ? ' is-on' : '')} id="hw-4" aria-label="Step 4: answers that name Heronboard, per assistant" data-drawn="§7.5 per assistant, answers that named Heronboard out of 10 questions: ChatGPT 4, Gemini 3, Perplexity 4, Claude 1, Google AI Overviews 2; each bar a row-scale thin measure, fill k/10 of the track">
         <figcaption className="cap"><span className="lbl">Answers that name <span className="you">Heronboard</span></span><span className="lbl">Out of <span data-placeholder="free-rating-questions">10</span> each</span></figcaption>
@@ -470,7 +472,7 @@ export default function Landing() {
 
       <section id="top" className="fold box" aria-labelledby="fold-h">
         <h1 id="fold-h"><span>When a buyer asks AI who to choose,</span> <span className="meaning">is your business in the answer?</span></h1>
-        <p className="lede">A free GEO audit for founders, indie hackers and small marketing teams. We ask ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews your buyers’ questions and show every answer.</p>
+        <p className="lede">Buyers now ask AI who to choose, and the answer names someone. We ask ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews <span data-placeholder="free-rating-questions">ten</span> of your buyers’ questions and show you all <span data-placeholder="free-rating-questions">fifty</span> answers, with their sources.</p>
         <div className="fold-form">
           <RateForm formId="rate" ids={['site', 'email']} terms="Free, no card, about a minute." onRate={rate} />
         </div>
@@ -486,13 +488,13 @@ export default function Landing() {
           <li><svg className="bm" aria-hidden="true"><use href="#b-claude" /></svg><span className="band-n">Claude</span></li>
           <li><svg className="bm" aria-hidden="true"><use href="#b-google" /></svg><span className="band-n">Google AI Overviews</span></li>
         </ul>
-        <p className="band-cap"><span className="t" id="band-t">Engines we ask</span>. The same five, every question, every week.</p>
+        <p className="band-cap"><span className="t" id="band-t">Engines we ask</span>. <span data-placeholder="free-rating-questions">Ten</span> questions to each of the five make <span data-placeholder="free-rating-questions">fifty</span> answers. A plan asks them all again every Monday.</p>
       </section>
 
       <section id="how" className="sec box" aria-labelledby="how-h">
         <div className="frame">
           <p className="label">How a rating works</p>
-          <h2 id="how-h"><span>Give us your website.</span> <span className="meaning">In about a minute, you see every answer.</span></h2>
+          <h2 id="how-h"><span>Give us your website.</span> <span className="meaning">In about a minute, you see all fifty answers.</span></h2>
         </div>
         <HowItWorks />
       </section>
@@ -500,7 +502,7 @@ export default function Landing() {
       <section id="answers" className="sec box" aria-labelledby="answers-h">
         <div className="frame">
           <p className="label">What we look for</p>
-          <h2 id="answers-h"><span>Every answer, checked three ways:</span> <span className="meaning">are you in it, how high, and its sources.</span></h2>
+          <h2 id="answers-h"><span>All fifty answers, checked three ways:</span> <span className="meaning">are you in it, how high, and its sources.</span></h2>
         </div>
         <div className="gpt-row">
           <figure className="gpt" aria-labelledby="gpt-cap" data-drawn="§7.11 ChatGPT's example answer to question 1, drawn as ChatGPT's own window: the buyer's question as the user's message; Ridgevote 1st, Heronboard 2nd, Ferrylog 3rd; links used g2.com and ridgevote.com">
@@ -600,8 +602,8 @@ export default function Landing() {
 
       <section id="rivals" className="sec box" aria-labelledby="rivals-h">
         <div className="frame">
-          <p className="label">Named instead</p>
-          <h2 id="rivals-h"><span>Ridgevote gets named in 28 answers.</span> <span className="meaning">You, in 17.</span></h2>
+          <p className="label">Named instead of you</p>
+          <h2 id="rivals-h"><span>Ridgevote is named in 28 of 50 answers.</span> <span className="meaning">You, in 17.</span></h2>
         </div>
         <div className="rv">
           <div className="rv-left">
@@ -650,14 +652,14 @@ export default function Landing() {
       <section id="plan" className="sec box" aria-labelledby="plan-h">
         <div className="frame">
           <p className="label">What the plan adds</p>
-          <h2 id="plan-h"><span>We ask again every Monday</span> <span className="meaning">and show what changed after each fix.</span></h2>
+          <h2 id="plan-h"><span>No one checks fifty answers a week by hand.</span> <span className="meaning">We do, every Monday, with their sources.</span></h2>
         </div>
         <div className="mo">
           <div className="cap wk-cap"><span className="lbl">Example · <span className="you">heronboard.com</span></span><span className="lbl">What moved, not why</span></div>
           <ol className="mo-week">
             <li className="mo-step">
               <h3 className="mo-st"><span className="mo-day ui-lbl">Mon</span>Every Monday, we ask again</h3>
-              <p className="mo-sd">All five AI assistants get your buyer questions again.</p>
+              <p className="mo-sd">All five AI assistants get your buyer questions again. <span data-placeholder="free-rating-questions">Ten</span> questions make <span data-placeholder="free-rating-questions">fifty</span> answers, and we note who wins each one and which sites it used.</p>
               <ul className="mo-vis wk-ask" aria-label="All five AI assistants"><li className="brand"><svg className="bm" aria-hidden="true"><use href="#b-chatgpt" /></svg><span className="ui-mono">ChatGPT</span><svg className="tick" aria-hidden="true"><use href="#g-tick" /></svg></li><li className="brand"><svg className="bm" aria-hidden="true"><use href="#b-gemini" /></svg><span className="ui-mono">Gemini</span><svg className="tick" aria-hidden="true"><use href="#g-tick" /></svg></li><li className="brand"><svg className="bm" aria-hidden="true"><use href="#b-perplexity" /></svg><span className="ui-mono">Perplexity</span><svg className="tick" aria-hidden="true"><use href="#g-tick" /></svg></li><li className="brand"><svg className="bm" aria-hidden="true"><use href="#b-claude" /></svg><span className="ui-mono">Claude</span><svg className="tick" aria-hidden="true"><use href="#g-tick" /></svg></li><li className="brand"><svg className="bm" aria-hidden="true"><use href="#b-google" /></svg><span className="ui-mono">Google AI Overviews</span><svg className="tick" aria-hidden="true"><use href="#g-tick" /></svg></li></ul>
             </li>
             <li className="mo-step">
@@ -704,6 +706,7 @@ export default function Landing() {
               <li><span className="inc-k">Buyer questions</span><span className="inc-v">{INDIE.queries}</span></li>
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {INDIE.rivals}, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">{allEngines}</span></li>
+              <li><span className="inc-k">Answers a week</span><span className="inc-v">{weekly(INDIE.queries)}, with sources</span></li>
             </ul>
             <RouterLink className={`btn btn-${INDIE.key === PICK ? 'ink' : 'line'}`} to={`/signup?plan=${INDIE.key}`}>Start at {amount(INDIE.price)}</RouterLink>
           </div>
@@ -723,6 +726,7 @@ export default function Landing() {
               <li><span className="inc-k">Buyer questions</span><span className="inc-v">{STARTER.queries}</span></li>
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {STARTER.rivals}, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">{allEngines}</span></li>
+              <li><span className="inc-k">Answers a week</span><span className="inc-v">{weekly(STARTER.queries)}, with sources</span></li>
             </ul>
             <RouterLink className={`btn btn-${STARTER.key === PICK ? 'ink' : 'line'}`} to={`/signup?plan=${STARTER.key}`}>Start at {amount(STARTER.price)}</RouterLink>
           </div>
@@ -738,6 +742,7 @@ export default function Landing() {
               <li><span className="inc-k">Buyer questions</span><span className="inc-v">Up to {COMPANY.queries}</span></li>
               <li><span className="inc-k">Rivals</span><span className="inc-v">Up to {COMPANY.rivals}, you choose</span></li>
               <li><span className="inc-k">AI assistants</span><span className="inc-v">{allEngines}</span></li>
+              <li><span className="inc-k">Answers a week</span><span className="inc-v">Up to {weekly(COMPANY.queries)}, with sources</span></li>
             </ul>
             <RouterLink className={`btn btn-${COMPANY.key === PICK ? 'ink' : 'line'}`} to={`/signup?plan=${COMPANY.key}`}>Start at {amount(COMPANY.price)}</RouterLink>
           </div>
@@ -752,7 +757,7 @@ export default function Landing() {
         </div>
         <dl className="faq">
           <div className="faq-q"><dt>What do I need to start?</dt><dd>Your website and an email address, no card. You get one rating per website every 30&nbsp;days, and it takes about a minute.</dd></div>
-          <div className="faq-q"><dt>Why not type the question into ChatGPT myself?</dt><dd>You would get one answer, from one assistant, at one moment; ask again tomorrow and the wording changes. We ask all five assistants your <span data-placeholder="free-rating-questions">ten</span> buyer questions and show you all <span data-placeholder="free-rating-questions">fifty</span> answers, so you see a measurement rather than one reading.</dd></div>
+          <div className="faq-q"><dt>Why not type the question into ChatGPT myself?</dt><dd>You would get one answer, from one assistant, at one moment; ask again tomorrow and the wording changes. We ask all five assistants your <span data-placeholder="free-rating-questions">ten</span> buyer questions and show you all <span data-placeholder="free-rating-questions">fifty</span> answers, so you see a measurement rather than one reading. A plan does it again every Monday; by hand, that is <span data-placeholder="free-rating-questions">fifty</span> prompts and <span data-placeholder="free-rating-questions">fifty</span> answers to read and log each week.</dd></div>
           <div className="faq-q"><dt>Are the points guaranteed?</dt><dd>No, they are a forecast from your answers and site. Assistants word their answers a little differently each time they are asked, so two ratings of one site on the same day can differ by about 4&nbsp;points.</dd></div>
           <div className="faq-q"><dt>What is the difference between recommended, named and cited?</dt><dd>Recommended means an assistant names you before anyone else. Named means it writes your business into its answer. Cited means it links your site as a source. The score counts named or cited.</dd></div>
           <div className="faq-q"><dt>What does “described like your site” mean?</dt><dd>Whether what an assistant says about you matches your own site. A description that gets everything right counts in full, one with a wrong fact counts half, and a wrong one counts nothing. You see the claim beside your site’s own line.</dd></div>
