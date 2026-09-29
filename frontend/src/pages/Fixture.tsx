@@ -8,7 +8,9 @@ import { QueriesPage } from './Lists'
 import { ProfilePage, SettingsPage } from './Account'
 import OnboardingPage from './Onboarding'
 import { sample } from '../sample'
-import type { Fixes, Me, Rating, TrendPoint } from '../api'
+import { DraftPage } from './Drafts'
+import { Route, Routes } from 'react-router-dom'
+import type { Draft, Fixes, Me, Rating, TrendPoint } from '../api'
 import { usePageTitle } from '../title'
 
 // A fixture Overview, mounted at /app/__fixture in dev only (App.tsx guards
@@ -22,12 +24,17 @@ import { usePageTitle } from '../title'
 //   (none)     losses, no fix marked done  → 4.4 absent, 4.3 carries the line
 //   done       one fix marked done         → 4.4 present
 //   no-losses  every question named        → 4.2's named-everywhere sentence
-//   uncited    no answer read the site     → spec/31 §3, open pages and a rival's
+//   uncited    no answer read the site     → spec/31 §3, open pages and a rival's;
+//              domain six days old (spec/33): the chip and the age clause
 //   rivals     only rivals' sites were read → spec/31 §3, the third-party way in
 //   memory     no answer searched the web  → spec/31 §3, answered from memory
 //   read       site read, never named      → spec/31 §3, the fixes change the text
 
 const q = sample.Queries
+// The run every fixture state was made on; the uncited site registered its
+// domain six days before it (spec/33 §3).
+const ranAt = '2026-09-19T09:00:00Z'
+const sixDaysBefore = new Date(Date.parse(ranAt) - 6 * 86400000).toISOString().slice(0, 10)
 
 const rating: Rating = {
   ...sample,
@@ -48,6 +55,26 @@ const rating: Rating = {
     { Brand: 'Western Bikeworks', Own: false, ByEngine: {}, Total: 7 },
     { Brand: 'Sellwood Cycle Repair', Own: false, ByEngine: {}, Total: 4 },
     { Brand: 'Bike Gallery', Own: false, ByEngine: {}, Total: 2 },
+  ],
+  Rivals: [
+    {
+      Name: 'River City Bicycles', Tracked: true, Mentions: 11, ByEngine: { chatgpt: 3, gemini: 3, perplexity: 2, aio: 3 },
+      ByPrompt: { [q[0]]: 1, [q[1]]: 3, [q[3]]: 4 }, AvgRank: 1.4, Prompts: 3, Takes: [q[3]], Both: [q[0]], HeadWins: 1,
+      Sources: [{ Host: 'yelp.com', URL: 'https://yelp.com/biz/river-city', Count: 6 }],
+      Credited: 'Same-day fittings and a published price list.',
+      Edge: 'Named ahead of you where an engine lists you both.',
+      Move: 'Publish a fitting page that states the price and the session length.',
+    },
+    {
+      Name: 'Western Bikeworks', Tracked: true, Mentions: 7, ByEngine: { chatgpt: 2, gemini: 3, aio: 2 },
+      ByPrompt: { [q[0]]: 1, [q[1]]: 2, [q[2]]: 1, [q[3]]: 3 }, AvgRank: 2.1, Prompts: 4, Takes: [q[3]], Both: [q[0], q[2]], HeadWins: 0,
+      Sources: null, Credited: 'The largest gravel range in Portland.', Edge: '', Move: '',
+    },
+    {
+      Name: 'Sellwood Cycle Repair', Tracked: false, Mentions: 4, ByEngine: { perplexity: 2, aio: 2 },
+      ByPrompt: { [q[1]]: 2 }, AvgRank: 2.5, Prompts: 1, Takes: null, Both: null, HeadWins: 0,
+      Sources: null, Credited: '', Edge: '', Move: '',
+    },
   ],
   Diagnoses: [
     {
@@ -78,6 +105,7 @@ const rating: Rating = {
 const uncited: Rating = {
   ...rating,
   Overall: { ...rating.Overall, Cited: 0 },
+  Detail: { ...rating.Detail, Registered: sixDaysBefore },
   Results: rating.Results.map((x) => ({ ...x, Cited: false, OwnURLs: null })),
   Fixes: rating.Fixes!.map((f) => (f.Key.startsWith('presence:') ? f : { ...f, Converts: 0 })),
   Sources: [
@@ -88,6 +116,7 @@ const uncited: Rating = {
 
 const rivalsOnly: Rating = {
   ...uncited,
+  Detail: rating.Detail, // no registration date: the generic clause and no chip
   Sources: [
     { Host: 'rivercitybicycles.com', Count: 8, Own: false, Rival: true, Type: 'competitor', URLs: ['https://rivercitybicycles.com/fitting'], Action: '' },
     { Host: 'westernbikeworks.com', Count: 5, Own: false, Rival: true, Type: 'other', URLs: ['https://westernbikeworks.com/'], Action: '' },
@@ -96,6 +125,7 @@ const rivalsOnly: Rating = {
 
 const memory: Rating = {
   ...uncited,
+  Detail: rating.Detail,
   Overall: { ...uncited.Overall, Searched: 0 },
   Results: uncited.Results.map((x) => ({ ...x, Searched: false })),
   Sources: [],
@@ -190,7 +220,7 @@ export function fixtureAnswer(url: string): Response | null {
     if (state === 'bare') return Response.json({ error: 'no run yet' }, { status: 404 })
     return Response.json({
       slug: 'fixture', domain: rating.Domain, status: 'done', kind: 'weekly', id: 2,
-      created_at: '2026-09-19T09:00:00Z', rating: byState(state),
+      created_at: ranAt, rating: byState(state),
     })
   }
   if (url.includes('/api/site/fixes')) {
@@ -221,6 +251,7 @@ export function fixtureAnswer(url: string): Response | null {
       Answers: 6, Queries: [q[1], q[3]], Competitors: ['River City Bicycles'], Engines: ['chatgpt', 'perplexity'],
     }] })
   }
+  if (url.includes('/api/site/drafts/')) return Response.json({ draft: outreachDraft })
   if (url.includes('/api/')) {
     return Response.json({ error: 'not in the fixture' }, { status: 404 })
   }
@@ -245,6 +276,22 @@ const pages: Record<string, () => React.JSX.Element> = {
   billing: BillingPage,
   profile: ProfilePage,
   settings: SettingsPage,
+  // DraftPage reads its id from the route, so it gets one of its own.
+  draft: () => <Routes location="/app/__fixture/1"><Route path=":id" element={<DraftPage />} /></Routes>,
+}
+
+const outreachDraft: Draft = {
+  id: 1, kind: 'outreach', target: 'https://www.bikeradar.com/advice/best-bike-fitting-portland', fix_key: '',
+  created_at: '2026-09-19T09:00:00Z', cost_usd: 0.02, error: null,
+  body: {
+    body: 'Hi, I read your roundup of bike fitting in Portland. It answers where to get a professional fit, and Halden Bikes does exactly that with a two-hour session on a motion-capture rig. The list has no shop that fits riders on their own bike today. Would you consider adding us?',
+    notes: ['removed: a number the facts do not state'],
+    row: {
+      best_for: 'Riders in Portland who want a professional fit on their own bike.',
+      wins: 'Where to get a bike fitting in Portland: a two-hour session on a motion-capture rig.',
+      falls_short: 'No weekend appointments and no mobile fitting service.',
+    },
+  },
 }
 
 export default function FixturePage() {
@@ -261,7 +308,7 @@ export default function FixturePage() {
       r={byState(state)}
       full="/r/fixture/full"
       weekly={state !== 'first'}
-      ranAt="2026-09-19T09:00:00Z"
+      ranAt={ranAt}
     />
   )
 }

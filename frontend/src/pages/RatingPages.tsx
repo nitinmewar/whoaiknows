@@ -23,7 +23,7 @@ import { fullReportLink } from '../plan'
 
 // Every detail page renders the site's rating, so the states before there is
 // one to render live here once: no site, a bare site, loading, failed.
-export function RatingGate({ children }: { children: (r: Rating, full: string) => ReactNode }) {
+export function RatingGate({ children }: { children: (r: Rating, full: string, ranAt?: string) => ReactNode }) {
   const { me } = useApp()
   const { row, full, missing, err } = useSiteRating()
   if (!me.site) return <NoSite />
@@ -41,7 +41,7 @@ export function RatingGate({ children }: { children: (r: Rating, full: string) =
   if (row.status !== 'done' || !row.rating) {
     return <Alert severity="info">The rating for {row.domain} is still running. It usually takes about two minutes.</Alert>
   }
-  return <>{children(row.rating, full)}</>
+  return <>{children(row.rating, full, row.created_at)}</>
 }
 
 export { PageHead }
@@ -195,8 +195,8 @@ function ReadPage({ page: pg, you }: { page: PageNote; you: string }) {
 
 // The sentence about what the engines read (spec/31 §3), with the one place
 // that shows it. Shared with the Overview.
-export function UnreadNote({ r }: { r: Rating }) {
-  const line = unreadLine(r)
+export function UnreadNote({ r, at }: { r: Rating; at?: string }) {
+  const line = unreadLine(r, at)
   if (!line) return null
   return (
     <div className="min-w-0">
@@ -221,7 +221,7 @@ export function FixesPage() {
   }, [])
   return (
     <RatingGate>
-      {(r, full) => {
+      {(r, full, ranAt) => {
         // The drafts' own fixes sit beside the run's: copy that is written
         // and waiting to be published (spec/22 §3).
         const fixes = rankFixes([...(r.Fixes ?? []), ...(saved.candidates ?? [])])
@@ -243,12 +243,12 @@ export function FixesPage() {
                 </Button>
               }
             />
-            <UnreadNote r={r} />
+            <UnreadNote r={r} at={ranAt} />
 
             {fixes.length > 0 && (
               <section className="flex min-w-0 flex-col gap-3">
                 <h2 className="text-xl font-normal leading-tight tracking-[-0.018em]">Changes answers</h2>
-                {!answers.length && !unreadLine(r) && (
+                {!answers.length && !unreadLine(r, ranAt) && (
                   <p className="text-sm text-muted-foreground">No fix in this run changes an answer. The pages below are where rivals get named.</p>
                 )}
                 {answers.map((f, i) => <FixCard key={f.Key || f.ID} {...props(f)} lead={i === 0} />)}

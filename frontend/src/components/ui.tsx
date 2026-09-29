@@ -381,14 +381,14 @@ export function BrandRow({ name, own, bold, size, suffix, wrap, mark }: {
   )
 }
 
-export function FilterChip({ icon, children, selected, onClick }: {
-  icon?: ReactNode; children: ReactNode; selected?: boolean; onClick?: () => void
+export function FilterChip({ icon, children, selected, onClick, title }: {
+  icon?: ReactNode; children: ReactNode; selected?: boolean; onClick?: () => void; title?: string
 }) {
   const cls = `inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[13px] font-medium text-ink ${
     selected ? 'border-rule-strong bg-sunken' : 'border-rule bg-card'
   } ${onClick ? 'cursor-pointer hover:border-rule-strong' : ''}`
-  if (!onClick) return <div className={cls}>{icon}{children}</div>
-  return <button type="button" onClick={onClick} className={cls}>{icon}{children}</button>
+  if (!onClick) return <div className={cls} title={title}>{icon}{children}</div>
+  return <button type="button" onClick={onClick} className={cls} title={title}>{icon}{children}</button>
 }
 
 // A segmented control, not MUI Tabs: the selected option is the field colour

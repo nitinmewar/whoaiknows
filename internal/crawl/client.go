@@ -61,10 +61,11 @@ type Client struct {
 	// BotPace overrides the bot audit's one-request-per-second-per-host
 	// pacing. Zero keeps it; tests lower it.
 	BotPace time.Duration
+	rdap    string // RDAP base URL; tests point it at a fake registry
 }
 
 func NewClient() *Client {
-	c := &Client{}
+	c := &Client{rdap: rdapServer}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	tr := &http.Transport{
 		// Resolve here and refuse private ranges, so redirects and DNS tricks

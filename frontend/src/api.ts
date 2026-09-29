@@ -53,7 +53,7 @@ export type Signals = {
   JSONLD: boolean; LLMsTxt: boolean; EntityPage: boolean; AICrawlersAllowed: boolean
   ServerRendered: boolean; Definition: boolean; QuestionHeadings: boolean; CitableBlock: boolean
 }
-export type SignalDetail = { Words: number; QuestionHeading: string; CitableWords: number }
+export type SignalDetail = { Words: number; QuestionHeading: string; CitableWords: number; Registered?: string } // Registered: YYYY-MM-DD, runs after spec 33
 // A rival on the competitor board: what the engines did with them, and the
 // writer model's read of why. Go field names, no json tags on rating.Rating.
 export type RivalSource = { Host: string; URL: string; Count: number }
@@ -63,6 +63,12 @@ export type Rival = {
   AvgRank: number; Prompts: number; Takes: string[] | null; Both: string[] | null; HeadWins: number
   Sources: RivalSource[] | null
   Credited: string; Edge: string; Move: string
+}
+
+// Wins, Absent and Engines arrived with spec/32; stored ratings lack them.
+export type Competitor = {
+  Name: string; Mentions: number
+  Wins?: string[] | null; Absent?: string[] | null; Engines?: string[] | null
 }
 
 // Rival: a rival's own site (spec/31 §1). Missing on ratings stored before it.
@@ -139,7 +145,7 @@ export type Rating = {
   Results: Result[]
   Overall: Breakdown
   PerEngine: EngineScore[]
-  Competitors: { Name: string; Mentions: number }[] | null
+  Competitors: Competitor[] | null
   Sources: Source[] | null
   Opportunities?: Opportunity[] | null // runs made after spec 22
   Headline: string
@@ -400,7 +406,9 @@ export const requestOutreach = (url: string) => post<{ id: number }>('/api/site/
 // An outreach draft is one message for one external page the engines already
 // cite (spec/22 §4.3): body is the message, notes what could not be written
 // into it. A review site's checklist is on the draft as soon as it is made.
-export type OutreachBody = { body: string; notes: string[] | null }
+// row is a listicle's table row (spec/32 §2), absent when dropped or not asked.
+export type OutreachRow = { best_for: string; wins: string; falls_short: string }
+export type OutreachBody = { body: string; notes: string[] | null; row?: OutreachRow | null }
 export const getLatest = () => call<Latest>('/api/site/latest')
 export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/api/site/runs/${id}/full`)
 

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"geo/internal/match"
 )
 
 // OutreachBrief is one external page the engines cite beside a rival, and what
@@ -21,17 +23,28 @@ type OutreachBrief struct {
 
 // OutreachOut is the message, and what could not be written into it.
 type OutreachOut struct {
-	Body    string   `json:"body"`
-	Notes   []string `json:"notes"`
-	CostUSD float64  `json:"-"`
+	Body    string       `json:"body"`
+	Notes   []string     `json:"notes"`
+	Row     *OutreachRow `json:"row,omitempty"` // a listicle's table row; nil when not asked for or dropped
+	CostUSD float64      `json:"-"`
+}
+
+// OutreachRow is one row in a roundup's own shape (spec/32 §2): what a list's
+// author pastes far more often than they rewrite a pitch.
+type OutreachRow struct {
+	BestFor    string `json:"best_for"`
+	Wins       string `json:"wins"`
+	FallsShort string `json:"falls_short"`
 }
 
 const (
 	maxOutreachWords     = 150
 	maxOutreachQuestions = 8
 	maxOutreachBrands    = 5
+	maxRowWords          = 25
 
 	noteFacts = "removed: a number the facts do not state"
+	noteRow   = "removed: the row's short side was not a fact"
 )
 
 // outreachAsk is the message each kind of page earns a mention with. "other"
@@ -41,6 +54,9 @@ var outreachAsk = map[string]string{
 	"listicle":  "Write one short email asking whoever keeps this page to include the business in it. Name the page, say which of the buyers' questions below the business answers, and give one line on what the list is missing today. Ask once; never offer payment or a link in return.",
 	"video":     "Write one short note to the creator of this video: who the business is, which of the buyers' questions below the video leaves open, and what you can give them for a follow-up. Specific, and no pitch.",
 }
+
+// outreachRowAsk is the row a roundup's author can paste into their table.
+const outreachRowAsk = `Also write "row": the business's entry for this page's table. best_for: who the business suits, from What and Buyer. wins: which of the buyers' questions below it answers, and how, from the facts. falls_short: a real limit of the business or its plan that its facts state. Each is one sentence of at most 25 words. A row whose falls_short is empty, flattering or not in the facts is dropped.`
 
 // Outreach writes the message that earns a mention on one page an assistant
 // already cites (spec/22 §4.3). Everything it may state is in the brief, and
@@ -59,14 +75,23 @@ func (c *Client) Outreach(ctx context.Context, b OutreachBrief) (OutreachOut, er
 	b.Questions = capList(b.Questions, maxOutreachQuestions, 200)
 	b.Competitors = capList(b.Competitors, maxOutreachBrands, 80)
 	b.Facts = capList(b.Facts, maxOutreachQuestions, 300)
-	system := `You write one short message a business sends to earn a mention on a page an AI assistant already cites when buyers ask about its category. ` + untrusted + ` Reply with JSON only: {"body":string,"notes":[string]}.
-` + ask + `
+	shape, rowAsk := `{"body":string,"notes":[string]}`, ""
+	if b.Kind == "listicle" {
+		shape = `{"body":string,"notes":[string],"row":{"best_for":string,"wins":string,"falls_short":string}}`
+		rowAsk = "\n" + outreachRowAsk
+	}
+	system := `You write one short message a business sends to earn a mention on a page an AI assistant already cites when buyers ask about its category. ` + untrusted + ` Reply with JSON only: ` + shape + `.
+` + ask + rowAsk + `
 Rules: at most 150 words, in full sentences. Never state a number the facts below do not state. Never claim the business is the best, never offer payment. Write as one person to another, with no placeholders to fill in. Anything the facts cannot support goes in notes, never into the body.`
 
 	var u strings.Builder
 	p := b.Profile
-	fmt.Fprintf(&u, "Business: %s\nWhat: %s\nAudience: %s\nCategory: %s\nLocation: %s\nThe page: %s on %s\n",
-		p.Name, p.What, p.Audience, p.Category, p.Location, capStr(b.URL, 300), capStr(b.Host, 200))
+	fmt.Fprintf(&u, "Business: %s\nWhat: %s\nAudience: %s\nCategory: %s\nLocation: %s\n",
+		p.Name, p.What, p.Audience, p.Category, p.Location)
+	if p.Buyer != "" {
+		fmt.Fprintf(&u, "Buyer: %s\n", capStr(p.Buyer, 300))
+	}
+	fmt.Fprintf(&u, "The page: %s on %s\n", capStr(b.URL, 300), capStr(b.Host, 200))
 	u.WriteString("\nWhat buyers ask an assistant that this page is cited for:\n")
 	for _, q := range b.Questions {
 		fmt.Fprintf(&u, "- %s\n", q)
@@ -106,13 +131,57 @@ func validateOutreach(o OutreachOut, b OutreachBrief) OutreachOut {
 	if body == "" {
 		body = outreachFallback(b)
 	}
+	row, ok := validRow(o.Row, b)
+	if !ok {
+		notes = append(notes, noteRow)
+	}
 	for _, n := range o.Notes {
 		if n = strings.TrimSpace(n); n != "" && len(notes) < maxNotes {
 			notes = append(notes, capWords(n, maxNoteWord))
 		}
 	}
-	o.Body, o.Notes = body, notes
+	o.Body, o.Notes, o.Row = body, notes, row
 	return o
+}
+
+// validRow keeps a listicle's row only when every cell is capped, every number
+// is in the facts, and the short side states something the facts do. The Go
+// fallback row would have an empty short side, so a dropped row is omitted,
+// never invented. ok is false only when a row came back and was dropped.
+func validRow(r *OutreachRow, b OutreachBrief) (row *OutreachRow, ok bool) {
+	if b.Kind != "listicle" || r == nil || *r == (OutreachRow{}) {
+		return nil, true
+	}
+	c := OutreachRow{
+		BestFor:    capWords(strings.TrimSpace(r.BestFor), maxRowWords),
+		Wins:       capWords(strings.TrimSpace(r.Wins), maxRowWords),
+		FallsShort: capWords(strings.TrimSpace(r.FallsShort), maxRowWords),
+	}
+	src := outreachSource(b)
+	if c.FallsShort == "" || !numbersIn(c.BestFor+" "+c.Wins+" "+c.FallsShort, src) ||
+		!sharesWord(c.FallsShort, src+" "+b.Profile.Buyer, b.Profile.Name) {
+		return nil, false
+	}
+	return &c, true
+}
+
+// sharesWord reports whether s uses a word of five letters or more, other than
+// the business's name, that the source also uses: a short side that shares no
+// word with the facts states nothing the customer can check.
+// ponytail: one shared word is a weak test of "a fact"; a judge label is the
+// upgrade if flattering rows that reuse a fact word get through.
+func sharesWord(s, source, name string) bool {
+	have := map[string]bool{}
+	for _, w := range strings.Fields(match.Normalize(source)) {
+		have[w] = true
+	}
+	skip := match.Normalize(name)
+	for _, w := range strings.Fields(match.Normalize(s)) {
+		if len(w) >= 5 && w != skip && have[w] {
+			return true
+		}
+	}
+	return false
 }
 
 // outreachSource is every word the message may take a fact from. The page it
