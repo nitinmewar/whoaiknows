@@ -22,6 +22,7 @@ type SignalDetail struct {
 	Words           int    // homepage words readable without JavaScript
 	QuestionHeading string // first question-shaped heading found
 	CitableWords    int    // length of the first citable paragraph found
+	Registered      string // domain registration date, YYYY-MM-DD, from RDAP; "" when unknown
 }
 
 type Site struct {
@@ -41,6 +42,9 @@ func (c *Client) Site(ctx context.Context, base string, maxPages int) (*Site, er
 		return nil, err
 	}
 	site := &Site{Domain: u.Hostname()}
+	// Beside the page fetches, so its own timeout is the most it can add.
+	registered := make(chan string, 1)
+	go func() { registered <- c.Registered(ctx, site.Domain) }()
 	rb := &robots{groups: map[string][]rule{}}
 	if b, _, err := c.get(ctx, base+"/robots.txt"); err == nil {
 		rb = parseRobots(string(b))
@@ -114,6 +118,7 @@ func (c *Client) Site(ctx context.Context, base string, maxPages int) (*Site, er
 	cs, detail := ContentSignals(site.Pages)
 	site.Signals.ServerRendered, site.Signals.QuestionHeadings, site.Signals.CitableBlock = cs.ServerRendered, cs.QuestionHeadings, cs.CitableBlock
 	site.Detail = detail
+	site.Detail.Registered = <-registered
 	return site, nil
 }
 

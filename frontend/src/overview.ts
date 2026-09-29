@@ -101,9 +101,19 @@ export const rankFixes = (fixes: Fix[]): Fix[] =>
 
 const and = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? ''
 
+// The domain's age in whole days when the run was made (`at`, else now), from
+// the registration date the crawl read (spec/33). Null when unknown.
+export function domainAgeDays(r: Rating, at?: string): number | null {
+  const reg = r.Detail?.Registered
+  if (!reg) return null
+  const days = Math.floor(((at ? Date.parse(at) : Date.now()) - Date.parse(reg)) / 86400000)
+  return Number.isFinite(days) && days >= 0 ? days : null
+}
+
 // The one sentence a human would open with about what the engines read, by
 // case (spec/31 §3). Null in any other case, and on a rating too old to know.
-export function unreadLine(r: Rating): string | null {
+// Under 180 days old, the "why they rank" clause names the site's own age.
+export function unreadLine(r: Rating, at?: string): string | null {
   const { Cited, Named, Searched, Attempted: n } = r.Overall
   if (Cited === undefined) return null
   if (Cited > 0) {
@@ -118,13 +128,15 @@ export function unreadLine(r: Rating): string | null {
   const open = others.filter((s) => !s.Rival).slice(0, 3).map((s) => s.Host)
   const rivals = others.filter((s) => s.Rival).slice(0, 2).map((s) => s.Host)
   const lead = `No assistant read your site in any of the ${n} answers.`
+  const age = domainAgeDays(r, at)
+  const young = age !== null && age < 180 ? `Your domain is ${age} ${age === 1 ? 'day' : 'days'} old; the pages they read have ranked for years` : ''
   if (open.length) {
-    return `${lead} They read the pages that rank for these questions: ${and(open)}. Those domains are established and well linked, which is why they rank.` +
+    return `${lead} They read the pages that rank for these questions: ${and(open)}. ${young || 'Those domains are established and well linked, which is why they rank'}.` +
       (rivals.length ? ` Your rivals' own sites (${and(rivals)}) were read too; nobody gets listed there.` : '') +
       ` A mention on ${open[0]} is the change that reaches these answers.`
   }
   if (rivals.length) {
-    return `${lead} Every page they read was a rival's own site: ${and(rivals)}. Those rank because the domains are established and well linked, and nobody gets listed there. The way in is a third-party page that ranks for these questions, a review site, a roundup or a directory. The Sources page lists what each answer read.`
+    return `${lead} Every page they read was a rival's own site: ${and(rivals)}. ${young || 'Those rank because the domains are established and well linked'}, and nobody gets listed there. The way in is a third-party page that ranks for these questions, a review site, a roundup or a directory. The Sources page lists what each answer read.`
   }
   return null
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link as RouterLink, Navigate } from 'react-router-dom'
 import { Alert, Box, Button as MuiButton, Skeleton, Stack, TextField, Typography } from '@mui/material'
-import { CalendarIcon, ChevronDownIcon, CircleHelpIcon, ExternalLinkIcon, LockIcon } from 'lucide-react'
+import { CalendarIcon, ChevronDownIcon, CircleHelpIcon, ExternalLinkIcon, GlobeIcon, LockIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -17,7 +17,7 @@ import {
   type Diagnosis, type FixDone, type Fixes, type FixState, type Rating, type RatingRow, type TrendPoint,
 } from '../api'
 import { fullReportLink, planMeta } from '../plan'
-import { citedQueries, coverageLine, losses, rankFixes, unreadLine, wins, type Loss } from '../overview'
+import { citedQueries, coverageLine, domainAgeDays, losses, rankFixes, unreadLine, wins, type Loss } from '../overview'
 import { UnreadNote } from './RatingPages'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
@@ -468,7 +468,8 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
   const openFixes = rankFixes(allFixes.filter((f) => !doneBy.has(f.Key)))
   const top = openFixes[0]
   const nextTwo = openFixes.slice(1, 3)
-  const unread = unreadLine(r) !== null
+  const unread = unreadLine(r, ranAt) !== null
+  const age = domainAgeDays(r, ranAt)
   const doneRows = [...saved.fixes].sort((a, c) => +new Date(c.marked_at) - +new Date(a.marked_at))
   // The fix's own title, in order of how much it is worth trusting: what the
   // server froze when it was marked done, then the open fix list if it is
@@ -489,6 +490,15 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
             <FilterChip icon={<CalendarIcon className="size-[15px] text-muted-foreground" />}>
               {weekly ? 'Latest run' : 'First rating'} · {when(ranAt)}
             </FilterChip>
+            {/* An old domain is not news (spec/33 §2). */}
+            {age !== null && age < 730 && (
+              <FilterChip
+                icon={<GlobeIcon className="size-[15px] text-muted-foreground" />}
+                title={age < 365 ? `${age} ${age === 1 ? 'day' : 'days'} old at this run` : undefined}
+              >
+                Domain since {new Date(r.Detail.Registered!).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}
+              </FilterChip>
+            )}
             <FilterChip icon={
               <span className="flex [&>*:not(:last-child)]:-mr-[3px]">
                 {engines.map((e) => <EngineLogo key={e.Engine} engine={e.Engine} size={15} />)}
@@ -600,7 +610,7 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
           </Button>
         }
       >
-        {unread && <UnreadNote r={r} />}
+        {unread && <UnreadNote r={r} at={ranAt} />}
         {/* The read-but-unnamed sentence points at the fixes below it; the
             unread ones stand alone (spec/31 §3). */}
         {unread && !(r.Overall.Cited ?? 0) ? null : top ? (

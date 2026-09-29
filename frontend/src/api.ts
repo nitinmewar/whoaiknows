@@ -53,7 +53,7 @@ export type Signals = {
   JSONLD: boolean; LLMsTxt: boolean; EntityPage: boolean; AICrawlersAllowed: boolean
   ServerRendered: boolean; Definition: boolean; QuestionHeadings: boolean; CitableBlock: boolean
 }
-export type SignalDetail = { Words: number; QuestionHeading: string; CitableWords: number }
+export type SignalDetail = { Words: number; QuestionHeading: string; CitableWords: number; Registered?: string } // Registered: YYYY-MM-DD, runs after spec 33
 // A rival on the competitor board: what the engines did with them, and the
 // writer model's read of why. Go field names, no json tags on rating.Rating.
 export type RivalSource = { Host: string; URL: string; Count: number }

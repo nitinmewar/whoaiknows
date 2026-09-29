@@ -22,12 +22,17 @@ import { usePageTitle } from '../title'
 //   (none)     losses, no fix marked done  → 4.4 absent, 4.3 carries the line
 //   done       one fix marked done         → 4.4 present
 //   no-losses  every question named        → 4.2's named-everywhere sentence
-//   uncited    no answer read the site     → spec/31 §3, open pages and a rival's
+//   uncited    no answer read the site     → spec/31 §3, open pages and a rival's;
+//              domain six days old (spec/33): the chip and the age clause
 //   rivals     only rivals' sites were read → spec/31 §3, the third-party way in
 //   memory     no answer searched the web  → spec/31 §3, answered from memory
 //   read       site read, never named      → spec/31 §3, the fixes change the text
 
 const q = sample.Queries
+// The run every fixture state was made on; the uncited site registered its
+// domain six days before it (spec/33 §3).
+const ranAt = '2026-09-19T09:00:00Z'
+const sixDaysBefore = new Date(Date.parse(ranAt) - 6 * 86400000).toISOString().slice(0, 10)
 
 const rating: Rating = {
   ...sample,
@@ -78,6 +83,7 @@ const rating: Rating = {
 const uncited: Rating = {
   ...rating,
   Overall: { ...rating.Overall, Cited: 0 },
+  Detail: { ...rating.Detail, Registered: sixDaysBefore },
   Results: rating.Results.map((x) => ({ ...x, Cited: false, OwnURLs: null })),
   Fixes: rating.Fixes!.map((f) => (f.Key.startsWith('presence:') ? f : { ...f, Converts: 0 })),
   Sources: [
@@ -88,6 +94,7 @@ const uncited: Rating = {
 
 const rivalsOnly: Rating = {
   ...uncited,
+  Detail: rating.Detail, // no registration date: the generic clause and no chip
   Sources: [
     { Host: 'rivercitybicycles.com', Count: 8, Own: false, Rival: true, Type: 'competitor', URLs: ['https://rivercitybicycles.com/fitting'], Action: '' },
     { Host: 'westernbikeworks.com', Count: 5, Own: false, Rival: true, Type: 'other', URLs: ['https://westernbikeworks.com/'], Action: '' },
@@ -96,6 +103,7 @@ const rivalsOnly: Rating = {
 
 const memory: Rating = {
   ...uncited,
+  Detail: rating.Detail,
   Overall: { ...uncited.Overall, Searched: 0 },
   Results: uncited.Results.map((x) => ({ ...x, Searched: false })),
   Sources: [],
@@ -190,7 +198,7 @@ export function fixtureAnswer(url: string): Response | null {
     if (state === 'bare') return Response.json({ error: 'no run yet' }, { status: 404 })
     return Response.json({
       slug: 'fixture', domain: rating.Domain, status: 'done', kind: 'weekly', id: 2,
-      created_at: '2026-09-19T09:00:00Z', rating: byState(state),
+      created_at: ranAt, rating: byState(state),
     })
   }
   if (url.includes('/api/site/fixes')) {
@@ -261,7 +269,7 @@ export default function FixturePage() {
       r={byState(state)}
       full="/r/fixture/full"
       weekly={state !== 'first'}
-      ranAt="2026-09-19T09:00:00Z"
+      ranAt={ranAt}
     />
   )
 }
