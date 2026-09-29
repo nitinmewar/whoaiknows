@@ -1382,3 +1382,57 @@ func TestTheTopUpAvoidsLastWeeksScouts(t *testing.T) {
 		}
 	}
 }
+
+func comparisonServer(t *testing.T, calls *[]map[string]any, page string) *Client {
+	t.Helper()
+	srv := fakeRouter(t, calls, func(body map[string]any, _ int) string {
+		if strings.Contains(msgs(body), "FAQ page") {
+			return `{"faq":[],"gaps":[]}`
+		}
+		b, _ := json.Marshal(map[string]string{"llms_txt": "# Acme", "entity_page_md": "Acme is x.", "comparison_page_md": page})
+		return string(b)
+	})
+	t.Cleanup(srv.Close)
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	return c
+}
+
+// The prose may name any brand; only the table is checked.
+const comparisonProse = "# Acme vs Widgetron\n\nAcme suits one person; some readers also use Monday.com for projects.\n\n"
+
+// The comparison table names us and the run's rivals and nobody else
+// (spec/32 §3): a brand the model brought from memory drops the table.
+func TestComparisonTableNamesOnlyRunBrands(t *testing.T) {
+	kept := comparisonProse + "| Brand | Best for | Where it wins | Where it falls short |\n|---|---|---|---|\n| Acme | Hobbyists | One person | No mobile app |\n| widgetron | Teams | Shared boards | Costs more |\n"
+	var calls []map[string]any
+	c := comparisonServer(t, &calls, kept)
+	a, err := c.WriteArtifacts(context.Background(), Profile{Name: "Acme"}, nil, []string{"q"}, []string{"Widgetron", "Gizmo Co"}, "facts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ComparisonPage != strings.TrimSpace(kept) {
+		t.Fatalf("a table naming only run brands is kept, prose and all:\n%s", a.ComparisonPage)
+	}
+	var docs string
+	for _, c := range calls {
+		if m := msgs(c); !strings.Contains(m, "FAQ page") {
+			docs = m
+		}
+	}
+	for _, want := range []string{"Best for", "Where it wins", "Where it falls short"} {
+		if !strings.Contains(docs, want) {
+			t.Fatalf("the prompt asks for the %q column:\n%s", want, docs)
+		}
+	}
+
+	calls = nil
+	c = comparisonServer(t, &calls, comparisonProse+"| Brand | Best for | Where it wins | Where it falls short |\n|---|---|---|---|\n| Acme | Hobbyists | One person | No mobile app |\n| Trello | Teams | Boards | Busy |\n")
+	a, err = c.WriteArtifacts(context.Background(), Profile{Name: "Acme"}, nil, []string{"q"}, []string{"Widgetron"}, "facts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ComparisonPage != strings.TrimSpace(comparisonProse) {
+		t.Fatalf("a table naming a brand outside the run is dropped and the rest of the page stays:\n%s", a.ComparisonPage)
+	}
+}

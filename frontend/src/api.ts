@@ -400,7 +400,9 @@ export const requestOutreach = (url: string) => post<{ id: number }>('/api/site/
 // An outreach draft is one message for one external page the engines already
 // cite (spec/22 §4.3): body is the message, notes what could not be written
 // into it. A review site's checklist is on the draft as soon as it is made.
-export type OutreachBody = { body: string; notes: string[] | null }
+// row is a listicle's table row (spec/32 §2), absent when dropped or not asked.
+export type OutreachRow = { best_for: string; wins: string; falls_short: string }
+export type OutreachBody = { body: string; notes: string[] | null; row?: OutreachRow | null }
 export const getLatest = () => call<Latest>('/api/site/latest')
 export const getRunReport = (id: number) => call<RatingRow & { id: number }>(`/api/site/runs/${id}/full`)
 

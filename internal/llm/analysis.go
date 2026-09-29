@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"geo/internal/match"
 )
 
 // Claim is a statement an engine made about the brand that contradicts the facts.
@@ -351,11 +353,12 @@ You get what buyers ask assistants and the business's own facts. Write an entry 
 }
 
 func (c *Client) WriteArtifacts(ctx context.Context, p Profile, pages []PageRef, queries []string, competitors []string, facts string) (Artifacts, error) {
+	competitors = capList(competitors, maxOutreachBrands, 80)
 	system := `You write website content for a business so that AI assistants describe and recommend it accurately. ` + untrusted + ` Use only the facts given and leave out what they do not cover: never write a bracketed placeholder, never mention the facts themselves or what is undocumented. Reply with JSON only:
 {"llms_txt": string, "entity_page_md": string, "comparison_page_md": string}
 llms_txt: the llms.txt format: "# Brand" line, "> one-line summary", a short paragraph, then "## Key pages" with "- [title](url): purpose" lines for the given pages. Max 250 words.
 entity_page_md: a "Who is Brand" page in third-person declarative sentences. The opening paragraph is the one engines quote: one block of 100 to 160 words that starts with a sentence of the exact form "Brand is ..." defining the business in plain words, then covers what it does, who it is for and where it is based. Specifics, not adjectives, and no filler to reach the length: when the facts run out, the paragraph ends. Follow it with short paragraphs on what makes it different and how to reach it. Max 450 words.
-comparison_page_md: the publishable "Brand vs Competitor" page for the first competitor, written out in full, not an outline. Open with 100 to 160 words saying plainly which of the two suits which buyer, then H2 sections comparing them on the dimensions this category is chosen on, each in real sentences. Say where the competitor is the better choice; a page that only flatters the brand is not quoted by assistants. Only claims the facts support. Max 500 words.`
+comparison_page_md: the publishable "Brand vs Competitor" page for the first competitor, written out in full, not an outline. Open with 100 to 160 words saying plainly which of the two suits which buyer, then H2 sections comparing them on the dimensions this category is chosen on, each in real sentences. Say where the competitor is the better choice; a page that only flatters the brand is not quoted by assistants. Include one Markdown table with the columns Brand, Best for, Where it wins, Where it falls short: one row per brand, the Brand first, then the Competitors listed, and no other brand anywhere in the table. The Brand's own "Where it falls short" is a real limit the facts state. Only claims the facts support. Max 500 words.`
 	var b strings.Builder
 	fmt.Fprintf(&b, "Brand: %s\nDomain: https://%s/\nWhat: %s\nCategory: %s\nLocation: %s\nCompetitors: %s\n\nPages:\n", p.Name, p.Domain, p.What, p.Category, p.Location, strings.Join(competitors, ", "))
 	for _, pg := range pages {
@@ -391,6 +394,47 @@ comparison_page_md: the publishable "Brand vs Competitor" page for the first com
 	}
 	a.LLMsTxt = capStr(strings.TrimSpace(a.LLMsTxt), 4000)
 	a.EntityPage = capStr(strings.TrimSpace(a.EntityPage), 6000)
-	a.ComparisonPage = capStr(strings.TrimSpace(a.ComparisonPage), 5000)
+	a.ComparisonPage = runBrandsOnly(capStr(strings.TrimSpace(a.ComparisonPage), 5000), append(append([]string{p.Name}, p.Aliases...), competitors...))
 	return a, nil
+}
+
+var blankRun = regexp.MustCompile(`\n{3,}`)
+
+// runBrandsOnly drops the comparison page's table when a row names a brand
+// that is neither us nor a rival the run counted (spec/32 §3): a brand from
+// the model's memory is not ours to rank. The prose stays as written.
+func runBrandsOnly(page string, allowed []string) string {
+	lines := strings.Split(page, "\n")
+	var kept []string
+	bad, header := false, true
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if !strings.HasPrefix(t, "|") {
+			kept, header = append(kept, l), true
+			continue
+		}
+		cells := strings.Split(strings.Trim(t, "|"), "|")
+		// A table's first line is its header and a line of dashes its rule;
+		// every other line is a row whose first cell is the brand.
+		if !header && strings.Trim(t, "|-: ") != "" && !namesOneOf(cells[0], allowed) {
+			bad = true
+		}
+		header = false
+	}
+	if !bad {
+		return page
+	}
+	return strings.TrimSpace(blankRun.ReplaceAllString(strings.Join(kept, "\n"), "\n\n"))
+}
+
+// namesOneOf matches whole words, case-insensitively: "Acme" is in "Acme (us)"
+// and not in "Acmeworks".
+func namesOneOf(cell string, brands []string) bool {
+	c := " " + match.Normalize(cell) + " "
+	for _, b := range brands {
+		if n := match.Normalize(b); n != "" && strings.Contains(c, " "+n+" ") {
+			return true
+		}
+	}
+	return false
 }

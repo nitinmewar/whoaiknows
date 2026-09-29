@@ -7,7 +7,7 @@ import { useApp } from '../AppLayout'
 import { Card, CopyButton, Eyebrow, PageLink, Tag, tabular } from '../components/ui'
 import { PageHead } from './RatingPages'
 import { NoSite } from './Lists'
-import { getDraft, getDrafts, pageHost, pagePath, safeURL, type Draft, type OutreachBody, type RewriteBody } from '../api'
+import { getDraft, getDrafts, pageHost, pagePath, safeURL, type Draft, type OutreachBody, type OutreachRow, type RewriteBody } from '../api'
 import { comparisonMd, faqMd, passageMd, toMarkdown } from '../drafts'
 import { useTokens } from '../theme'
 
@@ -171,13 +171,33 @@ function Notes({ notes, sub }: { notes: string[]; sub: string }) {
   )
 }
 
+// A pipe inside a cell would split it into two columns in their table.
+const rowMd = (r: OutreachRow) => `| ${[r.best_for, r.wins, r.falls_short].map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`
+
 // One message for one page we do not own: what to paste, what was kept out of
 // it, and the line that never changes.
 function Outreach({ body }: { body?: OutreachBody }) {
   const t = useTokens()
   if (!body) return <Alert severity="info">We are writing the message. This takes about a minute.</Alert>
+  const row = body.row
   return (
     <Stack sx={{ gap: 2, maxWidth: 720, minWidth: 0 }}>
+      {row && (
+        <Block title="A row for their table" copy={rowMd(row)} label="Copy row">
+          <Box sx={{ overflowX: 'auto' }}>
+            <Table size="small">
+              <TableHead>
+                <TableRow><TableCell>Best for</TableCell><TableCell>Where it wins</TableCell><TableCell>Where it falls short</TableCell></TableRow>
+              </TableHead>
+              <TableBody>
+                <TableRow>
+                  {[row.best_for, row.wins, row.falls_short].map((c, i) => <TableCell key={i} sx={{ whiteSpace: 'normal', verticalAlign: 'top' }}>{c}</TableCell>)}
+                </TableRow>
+              </TableBody>
+            </Table>
+          </Box>
+        </Block>
+      )}
       <Block title="The message" copy={body.body} label="Copy message">
         <Box sx={{
           mt: 1, p: 1.5, bgcolor: t.sunken, whiteSpace: 'pre-wrap', wordBreak: 'break-word',

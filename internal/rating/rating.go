@@ -463,7 +463,7 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		}
 		var comps []string
 		for i, c := range r.Competitors {
-			if i == 3 {
+			if i == 5 { // the comparison table's rival rows (spec/32 §3)
 				break
 			}
 			comps = append(comps, c.Name)

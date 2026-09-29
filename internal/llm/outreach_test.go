@@ -174,3 +174,122 @@ func TestOutreachReviewSiteAsksNoModel(t *testing.T) {
 		t.Fatalf("the checklist is capped like every other draft: %d words", n)
 	}
 }
+
+func rowServer(t *testing.T, calls *[]map[string]any, row map[string]string) *Client {
+	t.Helper()
+	srv := fakeRouter(t, calls, func(map[string]any, int) string {
+		b, err := json.Marshal(map[string]any{"body": "Your list of widget tools leaves out Acme, which answers this for one person.", "notes": []string{}, "row": row})
+		if err != nil {
+			t.Error(err)
+		}
+		return string(b)
+	})
+	t.Cleanup(srv.Close)
+	c := New("test-key", "judge-model")
+	c.BaseURL = srv.URL
+	return c
+}
+
+func listicleBrief() OutreachBrief {
+	b := testOutreachBrief()
+	b.Kind, b.Host, b.URL = "listicle", "widgetreview.com", "https://widgetreview.com/best-widget-tools"
+	b.Profile.Buyer = "a hobbyist building widgets alone at home"
+	b.Profile.Facts += " Acme has no mobile app and no team accounts."
+	return b
+}
+
+// A roundup's author pastes a row far more often than they rewrite a pitch
+// (spec/32 §2): a listicle target is asked for one, in their table's shape.
+func TestOutreachListicleKeepsAGoodRowCappedPerCell(t *testing.T) {
+	var calls []map[string]any
+	long := strings.TrimSpace(strings.Repeat("hobbyists building widgets alone ", 10))
+	c := rowServer(t, &calls, map[string]string{
+		"best_for":    long,
+		"wins":        "Answers what is the best widget tool for one person, at $12 a month.",
+		"falls_short": "Acme has no mobile app and no team accounts.",
+	})
+	out, err := c.Outreach(context.Background(), listicleBrief())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Row == nil {
+		t.Fatalf("a good row is kept: %+v", out)
+	}
+	for _, cell := range []string{out.Row.BestFor, out.Row.Wins, out.Row.FallsShort} {
+		if n := len(strings.Fields(cell)); n == 0 || n > 25 {
+			t.Fatalf("each cell is at most 25 words: %d in %q", n, cell)
+		}
+	}
+	if out.Row.FallsShort != "Acme has no mobile app and no team accounts." {
+		t.Fatalf("the short side is kept as written: %q", out.Row.FallsShort)
+	}
+	m := msgs(calls[0])
+	for _, want := range []string{"falls_short", "a hobbyist building widgets alone at home"} {
+		if !strings.Contains(m, want) {
+			t.Fatalf("a listicle prompt asks for the row and carries the buyer, missing %q:\n%s", want, m)
+		}
+	}
+}
+
+func TestOutreachRowWithoutAShortSideIsDropped(t *testing.T) {
+	for name, fs := range map[string]string{
+		"empty":       "",
+		"uncheckable": "Honestly it is almost too delightful and powerful.",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls []map[string]any
+			c := rowServer(t, &calls, map[string]string{"best_for": "Hobbyists.", "wins": "One person tools.", "falls_short": fs})
+			out, err := c.Outreach(context.Background(), listicleBrief())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Row != nil {
+				t.Fatalf("a row with no honest short side is dropped, not kept: %+v", out.Row)
+			}
+			if !strings.Contains(strings.Join(out.Notes, "|"), noteRow) {
+				t.Fatalf("the customer is told the row went: %v", out.Notes)
+			}
+			if out.Body == "" {
+				t.Fatal("the message survives a dropped row")
+			}
+		})
+	}
+}
+
+func TestOutreachRowWithAnInventedNumberIsDropped(t *testing.T) {
+	var calls []map[string]any
+	c := rowServer(t, &calls, map[string]string{
+		"best_for":    "Hobbyists.",
+		"wins":        "Trusted by 9,000 hobbyists.",
+		"falls_short": "Acme has no mobile app.",
+	})
+	out, err := c.Outreach(context.Background(), listicleBrief())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Row != nil {
+		t.Fatalf("a row with a number the facts do not state is dropped: %+v", out.Row)
+	}
+	if !strings.Contains(strings.Join(out.Notes, "|"), noteRow) {
+		t.Fatalf("the customer is told the row went: %v", out.Notes)
+	}
+}
+
+// Only a roundup has a table to paste into: a thread reply is never asked for
+// a row, and one that comes back anyway is ignored.
+func TestOutreachCommunityGetsNoRow(t *testing.T) {
+	var calls []map[string]any
+	c := rowServer(t, &calls, map[string]string{"best_for": "Hobbyists.", "wins": "One person tools.", "falls_short": "Acme has no mobile app."})
+	b := listicleBrief()
+	b.Kind = "community"
+	out, err := c.Outreach(context.Background(), b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Row != nil {
+		t.Fatalf("a community reply carries no row: %+v", out.Row)
+	}
+	if m := msgs(calls[0]); strings.Contains(m, "falls_short") || strings.Contains(m, "best_for") {
+		t.Fatalf("a community prompt must not ask for a row:\n%s", m)
+	}
+}

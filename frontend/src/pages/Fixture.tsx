@@ -8,7 +8,9 @@ import { QueriesPage } from './Lists'
 import { ProfilePage, SettingsPage } from './Account'
 import OnboardingPage from './Onboarding'
 import { sample } from '../sample'
-import type { Fixes, Me, Rating, TrendPoint } from '../api'
+import { DraftPage } from './Drafts'
+import { Route, Routes } from 'react-router-dom'
+import type { Draft, Fixes, Me, Rating, TrendPoint } from '../api'
 import { usePageTitle } from '../title'
 
 // A fixture Overview, mounted at /app/__fixture in dev only (App.tsx guards
@@ -229,6 +231,7 @@ export function fixtureAnswer(url: string): Response | null {
       Answers: 6, Queries: [q[1], q[3]], Competitors: ['River City Bicycles'], Engines: ['chatgpt', 'perplexity'],
     }] })
   }
+  if (url.includes('/api/site/drafts/')) return Response.json({ draft: outreachDraft })
   if (url.includes('/api/')) {
     return Response.json({ error: 'not in the fixture' }, { status: 404 })
   }
@@ -253,6 +256,22 @@ const pages: Record<string, () => React.JSX.Element> = {
   billing: BillingPage,
   profile: ProfilePage,
   settings: SettingsPage,
+  // DraftPage reads its id from the route, so it gets one of its own.
+  draft: () => <Routes location="/app/__fixture/1"><Route path=":id" element={<DraftPage />} /></Routes>,
+}
+
+const outreachDraft: Draft = {
+  id: 1, kind: 'outreach', target: 'https://www.bikeradar.com/advice/best-bike-fitting-portland', fix_key: '',
+  created_at: '2026-09-19T09:00:00Z', cost_usd: 0.02, error: null,
+  body: {
+    body: 'Hi, I read your roundup of bike fitting in Portland. It answers where to get a professional fit, and Halden Bikes does exactly that with a two-hour session on a motion-capture rig. The list has no shop that fits riders on their own bike today. Would you consider adding us?',
+    notes: ['removed: a number the facts do not state'],
+    row: {
+      best_for: 'Riders in Portland who want a professional fit on their own bike.',
+      wins: 'Where to get a bike fitting in Portland: a two-hour session on a motion-capture rig.',
+      falls_short: 'No weekend appointments and no mobile fitting service.',
+    },
+  },
 }
 
 export default function FixturePage() {
