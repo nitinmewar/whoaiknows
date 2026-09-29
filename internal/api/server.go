@@ -285,7 +285,7 @@ func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	slug, existing, err := s.DB.CreateRating(ctx, domain, email, s.hashIP(r), s.Limits)
+	slug, existing, shared, err := s.DB.CreateRating(ctx, domain, email, s.hashIP(r), s.Limits)
 	var lim *db.ErrLimited
 	switch {
 	case errors.As(err, &lim):
@@ -301,7 +301,7 @@ func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"slug": slug, "existing": existing})
+	writeJSON(w, http.StatusCreated, map[string]any{"slug": slug, "existing": existing, "shared": shared})
 }
 
 // result returns the rating row; the stored rating JSON is passed through as-is.

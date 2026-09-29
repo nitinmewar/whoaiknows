@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,19 +144,20 @@ func (s *Server) ratingPage(ctx context.Context, slug string, shell []byte) (pag
 		return nil, true
 	}
 	rt.Public()
-	v := ratingView{Rating: &rt, Slug: row.Slug, Date: row.CreatedAt.Format("2 January 2006")}
+	v := ratingView{Rating: &rt, Slug: row.Slug, Date: row.CreatedAt.Format("2 January 2006"), Rated: ratedAgo(row.CreatedAt, time.Now())}
 	var b bytes.Buffer
 	if err := ratingTmpl.Execute(&b, v); err != nil {
 		log.Printf("rating page %s: %v", slug, err)
 		return nil, true
 	}
 	title := fmt.Sprintf("%s: %d/100 AI visibility rating · Who AI Knows", rt.Domain, rt.Overall.Score)
-	return withHead(shell, b.String(), title, v.Summary(), canonical, true), true
+	// Unlisted unless the owner opted in (spec/34 §1): anyone can rate any domain.
+	return withHead(shell, b.String(), title, v.Summary(), canonical, slices.Contains(s.featured(), row.Slug)), true
 }
 
 type ratingView struct {
 	*rating.Rating
-	Slug, Date string
+	Slug, Date, Rated string
 }
 
 func (v ratingView) Label(engine string) string {
@@ -192,6 +194,7 @@ func (v ratingView) TopCompetitors() []rating.Competitor {
 
 var ratingTmpl = template.Must(template.New("rating").Parse(`<main>
 <h1>{{.Domain}} scores {{.Overall.Score}} of 100 for AI visibility</h1>
+<p>Rated {{.Rated}}</p>
 {{if .Headline}}<p>{{.Headline}}</p>{{end}}
 <p>{{.Summary}}</p>
 {{if .Asked}}<h2>By assistant</h2>
@@ -245,5 +248,20 @@ func (s *Server) llms(w http.ResponseWriter, r *http.Request) {
 `, s.BaseURL)
 	for _, slug := range s.featured() {
 		fmt.Fprintf(w, "- [Sample rating](%s/r/%s): a real, published rating\n", s.BaseURL, slug)
+	}
+}
+
+// ratedAgo is how old a rating reads on its page: whole days elapsed for a
+// month, then the date. frontend/src/components/ResultView.tsx ratedAgo is the same rule.
+func ratedAgo(created, now time.Time) string {
+	switch days := int(now.Sub(created).Hours() / 24); {
+	case days < 1:
+		return "today"
+	case days == 1:
+		return "yesterday"
+	case days < 30:
+		return fmt.Sprintf("%d days ago", days)
+	default:
+		return created.UTC().Format("2 January 2006")
 	}
 }

@@ -15,7 +15,9 @@ export default function ResultPage() {
   // also where the full report's own 402 sends a reader back to, with
   // `paywall` in the navigation state so the dialog is already open.
   const fullHref = session?.user.entitled ? `/r/${slug}/full` : undefined
-  const paywall = (useLocation().state as { paywall?: boolean } | null)?.paywall === true
+  const state = useLocation().state as { paywall?: boolean; shared?: boolean } | null
+  const paywall = state?.paywall === true
+  const shared = state?.shared === true
 
   usePageTitle(row?.rating ? `${row.domain} scores ${row.rating.Overall.Score} of 100` : null)
 
@@ -40,7 +42,8 @@ export default function ResultPage() {
   }
   return (
     <Stack spacing={6}>
-      <ResultView r={row.rating} lost={row.lost} fullHref={fullHref} paywall={paywall} opportunitiesTotal={row.opportunities_total ?? 0} />
+      <ResultView r={row.rating} lost={row.lost} fullHref={fullHref} paywall={paywall} opportunitiesTotal={row.opportunities_total ?? 0}
+        created={row.created_at} shared={shared} />
       {/* spec/26 §2: what the page says about itself, and the way to send it. */}
       <Stack direction="row" sx={{ gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
         <Typography variant="body2" color="text.secondary">

@@ -101,21 +101,37 @@ type RatingRow struct {
 	FinishedAt *time.Time
 }
 
+// PerDomain is how many fresh free ratings one domain gets in 30 days.
+const PerDomain = 3
+
 // CreateRating enforces the free-rating limits and enqueues the job in one
-// transaction. A domain rated in the last 30 days returns its existing slug.
-func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash string, lim Limits) (slug string, existing bool, err error) {
+// transaction. The same email asking for the same domain within 30 days gets
+// its existing slug back; past PerDomain, everyone gets the newest one, shared.
+func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash string, lim Limits) (slug string, existing, shared bool, err error) {
 	tx, err := d.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	defer tx.Rollback(ctx)
 
-	err = tx.QueryRow(ctx, "SELECT slug FROM free_ratings WHERE domain = $1 AND created_at > now() - interval '30 days' AND status <> 'failed' ORDER BY created_at DESC LIMIT 1", domain).Scan(&slug)
+	// Reuse is checked before the limits, so getting a rating back spends none.
+	err = tx.QueryRow(ctx, "SELECT slug FROM free_ratings WHERE domain = $1 AND email = $2 AND created_at > now() - interval '30 days' AND status <> 'failed' ORDER BY created_at DESC LIMIT 1", domain, email).Scan(&slug)
 	if err == nil {
-		return slug, true, nil
+		return slug, true, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", false, err
+		return "", false, false, err
+	}
+	// Past the per-domain cap the newest done rating is shared; while every
+	// live one is still pending, the newest of those.
+	err = tx.QueryRow(ctx, `SELECT slug FROM free_ratings WHERE domain = $1 AND created_at > now() - interval '30 days' AND status <> 'failed'
+		AND (SELECT count(*) FROM free_ratings WHERE domain = $1 AND created_at > now() - interval '30 days' AND status <> 'failed') >= $2
+		ORDER BY status = 'done' DESC, created_at DESC LIMIT 1`, domain, PerDomain).Scan(&slug)
+	if err == nil {
+		return slug, true, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", false, false, err
 	}
 	checks := []struct {
 		reason, sql string
@@ -129,21 +145,21 @@ func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash string, lim
 	for _, c := range checks {
 		var n int
 		if err := tx.QueryRow(ctx, c.sql, c.arg).Scan(&n); err != nil {
-			return "", false, err
+			return "", false, false, err
 		}
 		if n >= c.max {
-			return "", false, &ErrLimited{c.reason}
+			return "", false, false, &ErrLimited{c.reason}
 		}
 	}
 	slug = strings.ReplaceAll(domain, ".", "-") + "-" + randHex(4)
 	var id int64
 	if err := tx.QueryRow(ctx, "INSERT INTO free_ratings (slug, domain, email, ip_hash) VALUES ($1, $2, $3, $4) RETURNING id", slug, domain, email, ipHash).Scan(&id); err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
 	if _, err := tx.Exec(ctx, "INSERT INTO jobs (kind, payload) VALUES ('free_rating', jsonb_build_object('rating_id', $1::bigint, 'domain', $2::text))", id, domain); err != nil {
-		return "", false, err
+		return "", false, false, err
 	}
-	return slug, false, tx.Commit(ctx)
+	return slug, false, false, tx.Commit(ctx)
 }
 
 func (d *DB) Rating(ctx context.Context, slug string) (RatingRow, error) {

@@ -442,7 +442,7 @@ export default function Landing() {
 
   async function rate(domain: string, email: string): Promise<Err | null> {
     try {
-      const { slug, existing } = await createRating(domain, email)
+      const { slug, existing, shared } = await createRating(domain, email)
       // The one number the landing is for: a visitor who arrived and left with
       // a rating running. Neither the website nor the address they typed goes
       // with it — the two flags are about the submission, not the person:
@@ -453,7 +453,7 @@ export default function Landing() {
       // app, where the finished rating attaches itself. Anyone else gets the
       // public page.
       const own = session && !existing && email.trim().toLowerCase() === session.user.email
-      nav(own ? '/app' : `/r/${slug}`)
+      nav(own ? '/app' : `/r/${slug}`, { state: { shared } })
       return null
     } catch (x) {
       return x instanceof ApiError ? { msg: x.message, field: x.field } : { msg: 'Network error, please try again.' }

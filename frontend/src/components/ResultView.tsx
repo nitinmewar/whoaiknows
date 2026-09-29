@@ -306,13 +306,25 @@ function Marked({ text, name }: { text: string; name: string }) {
   return <>{out}</>
 }
 
+// ratedAgo is how old a rating reads on its page: whole days elapsed for a
+// month, then the date. internal/api/pages.go ratedAgo is the same rule.
+export function ratedAgo(created: string, now = Date.now()): string {
+  const days = Math.floor((now - Date.parse(created)) / 86_400_000)
+  if (days < 1) return 'today'
+  if (days === 1) return 'yesterday'
+  if (days < 30) return `${days} days ago`
+  return new Date(created).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
 // `fullHref` is set for a reader who can open the full report, and only then.
 // Everyone else gets the plans in a dialog, on this page: the CTA used to
 // send them to /r/:slug/full to be told there, a page later, that it costs
 // $129 — one plan, when three are sold. `paywall` opens that dialog on
 // arrival, for a reader the full report's 402 sent back here.
-export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0, paywall = false }: {
-  r: Rating; lost?: Lost | null; fullHref?: string; opportunitiesTotal?: number; paywall?: boolean
+// `created` is the run date for the head row; `shared` is set when the rate
+// call handed back someone else's rating (spec/34 §3).
+export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0, paywall = false, created, shared = false }: {
+  r: Rating; lost?: Lost | null; fullHref?: string; opportunitiesTotal?: number; paywall?: boolean; created?: string; shared?: boolean
 }) {
   const [plans, setPlans] = useState(paywall)
   const b = band(r.Overall.Score)
@@ -356,6 +368,7 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0, 
             <div className="min-w-0">
               <Figure label="Score" value={r.Overall.Score} unit="/100" size={64} />
               <div className="mt-3"><Badge tone={bandTone[b.color]}>{b.label}</Badge></div>
+              {created && <p className="mt-2 text-sm text-muted-foreground">Rated {ratedAgo(created)}</p>}
             </div>
             <div className="min-w-0">
               {/* The verdict line, spec/26 §2.1. The domain is said once: it is
@@ -380,6 +393,12 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0, 
               note="Your site read as a source" />
           </InsetGroup>
         </div>
+        {shared && created && (
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <p className="text-sm">Someone rated this site {ratedAgo(created)}; this is that rating.</p>
+            {!fullHref && <Button onClick={() => setPlans(true)}>Rate it fresh and track it every Monday</Button>}
+          </div>
+        )}
         {disagree && <p className="text-sm text-muted-foreground">{disagree}</p>}
         {/* Coverage on every report (spec/26 §0). A free rating promises no
             next run, so it does not mention one. */}
