@@ -45,7 +45,7 @@ func TestLiveAnalysisFromStoredRating(t *testing.T) {
 		t.Logf("%s\n    %s", d.Query, d.Why)
 	}
 	for _, f := range a.Fixes {
-		t.Logf("fix %d %s\n    %s", f.ID, f.Title, f.Detail)
+		t.Logf("fix %d\n    %s", f.ID, f.Detail)
 	}
 	t.Logf("cost $%.4f", a.CostUSD)
 }

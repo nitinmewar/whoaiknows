@@ -33,6 +33,7 @@ export type Fix = {
   Queries: string[] | null; Sources: string[] | null; Displaces: string; EstGain: number; Artifact: string
   Effort?: 'S' | 'M' | 'L' // missing on ratings stored before spec 21
   Bucket?: Bucket // missing on ratings stored before spec 22
+  Converts?: number // answers the fix flips; 0 is hygiene; missing on ratings stored before spec 30
 }
 export type Diagnosis = { Query: string; Named: number; Attempted: number; Winners: string[] | null; Hosts: string[] | null; Pages?: string[] | null; Why: string }
 // A cited page a tracked run read (spec 16): what an engine saw there,

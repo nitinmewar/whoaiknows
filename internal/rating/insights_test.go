@@ -22,7 +22,9 @@ func fixture() (*Rating, *match.Matcher) {
 	m := match.New("Acme Widgets", "acme.com", nil)
 	add := func(eng, q string, mentioned bool, pos int, brands []string, urls []string, claims []llm.Claim) {
 		r.Answers = append(r.Answers, engine.Answer{Engine: eng, Query: q, CitedURLs: urls, Text: "x"})
-		res := Result{Engine: eng, Query: q, Mentioned: mentioned, Position: pos, Brands: brands, Claims: claims}
+		// Rows carry Named and Cited like real rows do (CLAUDE.md): the fix rules read them.
+		res := Result{Engine: eng, Query: q, Named: mentioned, Cited: m.Cited(urls), Position: pos, Brands: brands, Claims: claims}
+		res.Mentioned = res.Named || res.Cited
 		if mentioned {
 			res.Accuracy = "ok"
 		}
@@ -43,6 +45,97 @@ func fixture() (*Rating, *match.Matcher) {
 	r.Competitors = competitors(r.Results, m)
 	r.Sources = sources(r.Answers, m)
 	return r, m
+}
+
+// citedFixture is fixture with gemini's "cheap widgets" answer citing our
+// site without naming us: the one answer own-site text can convert. Two
+// rivals put us third, so being named at position 2 moves the score; the
+// score does not count Named, only the position it brings.
+func citedFixture() (*Rating, *match.Matcher) {
+	r, m := fixture()
+	i := 5
+	r.Answers[i].CitedURLs = append(r.Answers[i].CitedURLs, "https://acme.com/cheap")
+	r.Results[i].Brands = []string{"Gizmo", "Widgetron"}
+	r.Results[i].Cited, r.Results[i].Mentioned = true, true
+	r.Results[i].Position, r.Results[i].Accuracy = m.Position(r.Results[i].Brands), "ok"
+	r.Overall = score.Compute(toScore(r.Results, ""), r.Signals)
+	r.Sources = sources(r.Answers, m)
+	r.Competitors = competitors(r.Results, m)
+	return r, m
+}
+
+func byKey(fixes []Fix, key string) (Fix, bool) {
+	for _, f := range fixes {
+		if f.Key == key {
+			return f, true
+		}
+	}
+	return Fix{}, false
+}
+
+func TestOnSiteTextConvertsOnlyAnswersThatReadTheSite(t *testing.T) {
+	// No engine read the site: the answers are an earn problem, not a FAQ one.
+	r, m := fixture()
+	r.Answers[0].CitedURLs, r.Results[0].Cited = nil, false
+	fixes := fixCandidates(r, m)
+	if f, ok := byKey(fixes, "faq"); ok {
+		t.Fatalf("no answer read the site, so a FAQ converts nothing: %+v", f)
+	}
+	st, ok := byKey(fixes, "structure")
+	if !ok || st.Converts != 0 || st.EstGain > 3 {
+		t.Fatalf("unstructured site keeps only the structure signals: %+v", st)
+	}
+	if !strings.HasPrefix(fixes[0].Key, "presence:") || fixes[0].Converts != 4 {
+		t.Fatalf("the presence fix should lead: %+v", fixes)
+	}
+	r.Signals.QuestionHeadings, r.Signals.CitableBlock = true, true
+	r.Overall = score.Compute(toScore(r.Results, ""), r.Signals)
+	for _, f := range fixCandidates(r, m) {
+		if f.Key == "faq" || f.Key == "structure" {
+			t.Fatalf("a structured site no engine reads gets no content fix: %+v", f)
+		}
+	}
+
+	// One answer read the site and still did not name us: that one converts.
+	r, m = citedFixture()
+	faq, ok := byKey(fixCandidates(r, m), "faq")
+	if !ok || faq.Converts != 1 || faq.EstGain <= 3 || !slices.Equal(faq.Queries, []string{"cheap widgets"}) {
+		t.Fatalf("faq should convert the one cited-but-unnamed answer: %+v", faq)
+	}
+}
+
+func TestNoTwoFixesShareAnArtifact(t *testing.T) {
+	r1, m1 := fixture()
+	r2, m2 := citedFixture()
+	r3, m3 := fixture()
+	r3.Signals.EntityPage = false
+	r3.Overall = score.Compute(toScore(r3.Results, ""), r3.Signals)
+	for n, fixes := range [][]Fix{fixCandidates(r1, m1), fixCandidates(r2, m2), fixCandidates(r3, m3)} {
+		seen := map[string]string{}
+		for _, f := range fixes {
+			if f.Artifact == "" {
+				continue
+			}
+			if k, dup := seen[f.Artifact]; dup {
+				t.Fatalf("fixture %d: %s and %s both paste %s", n, k, f.Key, f.Artifact)
+			}
+			seen[f.Artifact] = f.Key
+		}
+	}
+}
+
+func TestTheWriterCannotRetitleAFix(t *testing.T) {
+	r, m := fixture()
+	r.Fixes = fixCandidates(r, m)
+	title := r.Fixes[0].Title
+	var a llm.Analysis
+	if err := json.Unmarshal([]byte(`{"fixes":[{"id":1,"title":"Publish SoftwareApplication schema","detail":"New detail"}]}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	applyAnalysis(r, a)
+	if r.Fixes[0].Title != title || r.Fixes[0].Detail != "New detail" {
+		t.Fatalf("title must stay Go's, detail takes the copy: %+v", r.Fixes[0])
+	}
 }
 
 // find returns the fix whose title contains sub, or the zero Fix.
@@ -68,45 +161,42 @@ func TestSignalFixesCoverTheWeightedChecks(t *testing.T) {
 		t.Fatalf("detail should cite the measured word count: %q", js.Detail)
 	}
 	def := find(fixes, "one-sentence definition")
-	if def.Category != "entity" || def.Artifact != "entity_page" || def.EstGain != 2 {
+	if def.Category != "entity" || def.Artifact != "" || def.EstGain != 2 {
 		t.Fatalf("definition fix: %+v", def)
 	}
 	if !strings.Contains(def.Detail, "Acme Widgets is") {
 		t.Fatalf("detail should show the sentence to write: %q", def.Detail)
 	}
-	// The fixture has a query nobody names us for, so the FAQ fix absorbs the
-	// missing question headings and quotable blocks: one page, one action.
-	faq := find(fixes, "questions no engine names you for")
+	// No answer in the fixture read our site without naming us, so no FAQ
+	// converts anything and the structure fix stands alone.
+	alone, ok := byKey(fixes, "structure")
+	if !ok || alone.Category != "content" || alone.Artifact != "faq_page" || alone.EstGain != 3 {
+		t.Fatalf("standalone structure fix worth both weights: %+v", alone)
+	}
+	// One answer read the site and did not name us, so the FAQ fix absorbs
+	// the missing question headings and quotable blocks: one page, one action.
+	r2, m2 := citedFixture()
+	f2 := fixCandidates(r2, m2)
+	faq, _ := byKey(f2, "faq")
 	if faq.Artifact != "faq_page" || !strings.Contains(faq.Detail, "100 to 170 words") {
 		t.Fatalf("FAQ fix should carry the structure guidance: %+v", faq)
 	}
-	if find(fixes, "Add question headings").Title != "" {
+	if _, dup := byKey(f2, "structure"); dup {
 		t.Fatal("the structure fix must not duplicate the FAQ fix")
 	}
-	// Structure missing but every query already named somewhere: it stands alone.
-	r2, m2 := fixture()
-	for i := range r2.Results {
-		if r2.Results[i].Query == "cheap widgets" && r2.Results[i].Engine == "chatgpt" {
-			r2.Results[i].Mentioned, r2.Results[i].Position, r2.Results[i].Accuracy = true, 1, "ok"
-		}
-	}
-	r2.Overall = score.Compute(toScore(r2.Results, ""), r2.Signals)
-	alone := find(fixCandidates(r2, m2), "Add question headings")
-	if alone.Category != "content" || alone.Artifact != "faq_page" || alone.EstGain != 3 {
-		t.Fatalf("standalone structure fix worth both weights: %+v", alone)
-	}
 	// Both content signals present: neither content fix mentions structure.
-	r3, m3 := fixture()
+	r3, m3 := citedFixture()
 	r3.Signals.QuestionHeadings, r3.Signals.CitableBlock = true, true
 	r3.Overall = score.Compute(toScore(r3.Results, ""), r3.Signals)
 	f3 := fixCandidates(r3, m3)
-	if strings.Contains(find(f3, "questions no engine names you for").Detail, "100 to 170") || find(f3, "Add question headings").Title != "" {
+	faq3, ok := byKey(f3, "faq")
+	if _, dup := byKey(f3, "structure"); !ok || strings.Contains(faq3.Detail, "100 to 170") || dup {
 		t.Fatalf("no structure guidance when the signals pass: %+v", f3)
 	}
 }
 
 func TestFixCandidatesHaveGainAndEvidence(t *testing.T) {
-	r, m := fixture()
+	r, m := citedFixture()
 	fixes := fixCandidates(r, m)
 	byCat := map[string]Fix{}
 	for i, f := range fixes {
@@ -131,15 +221,15 @@ func TestFixCandidatesHaveGainAndEvidence(t *testing.T) {
 	if !ok || pres.Sources[0] != "reviews.example" || len(pres.Queries) != 3 || pres.EstGain < 20 {
 		t.Fatalf("presence fix: %+v", pres)
 	}
-	faq := find(fixes, "questions no engine names you for")
+	faq, _ := byKey(fixes, "faq")
 	if len(faq.Queries) != 1 || faq.Queries[0] != "cheap widgets" {
-		t.Fatalf("faq fix should cover the query nobody names us for: %+v", faq)
+		t.Fatalf("faq fix should cover the query whose answer read us and did not name us: %+v", faq)
 	}
 	cmp, ok := byCat["content/comparison"]
 	if !ok || cmp.Displaces != "Widgetron" || len(cmp.Queries) != 1 {
 		t.Fatalf("comparison fix: %+v", cmp)
 	}
-	acc, ok := byCat["accuracy/entity_page"]
+	acc, ok := byCat["accuracy/"]
 	if !ok || acc.Queries[0] != "acme widgets vs widgetron" {
 		t.Fatalf("accuracy fix: %+v", acc)
 	}
@@ -177,10 +267,10 @@ func TestApplyAnalysisKeepsFallbacks(t *testing.T) {
 	applyAnalysis(r, llm.Analysis{
 		Headline:  "You lose everything to Widgetron.",
 		Diagnoses: []llm.Diagnosis{{Query: "Cheap Widgets", Why: "Gizmo owns it."}},
-		Fixes:     []llm.FixCopy{{ID: 1, Title: "New title", Detail: "New detail"}},
+		Fixes:     []llm.FixCopy{{ID: 1, Detail: "New detail"}},
 		Sources:   []llm.SourceType{{Host: "reviews.example", Type: "review_site", Action: "Claim your listing."}},
 	})
-	if r.Headline == "" || r.Fixes[0].Title != "New title" || r.Fixes[1].Title != fallbackTitle {
+	if r.Headline == "" || r.Fixes[0].Detail != "New detail" || r.Fixes[1].Title != fallbackTitle {
 		t.Fatalf("%+v", r.Fixes[:2])
 	}
 	if r.Diagnoses[2].Why != "Gizmo owns it." || !strings.Contains(r.Diagnoses[0].Why, "Named by") {
