@@ -98,6 +98,15 @@ type Query struct {
 	ID     int64
 	Text   string
 	Source string // auto|user
+	Note   string // why a customer's row looks off their market; empty when not
+}
+
+// QueryLabel is what the labeller said about one active query this run.
+type QueryLabel struct {
+	Text   string
+	Off    bool   // fit == "off"
+	Advice bool   // shape == "advice"
+	Why    string // the labeller's clause, may be empty
 }
 
 // RetiredQuery is a query the runs stopped asking, with the reason, so the
@@ -112,6 +121,9 @@ type RetiredQuery struct {
 // deadRunsToRetire is how many consecutive runs with no brand recommended
 // retire a query: two, so one bad engine day does not throw a query away.
 const deadRunsToRetire = 2
+
+// offRunsToRetire is the same rule for "off your market" labels (spec/29).
+const offRunsToRetire = 2
 
 // The query and competitor caps used to be constants here, 50 and 5 for
 // everyone. They are per-plan now and live with the plan table:
@@ -213,7 +225,7 @@ func insertQueries(ctx context.Context, tx pgx.Tx, siteID int64, texts []string,
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO queries (site_id, text, source) VALUES ($1, $2, $3)
 			 ON CONFLICT (site_id, lower(text)) DO UPDATE
-			   SET retired_at = NULL, retire_reason = NULL, dead_runs = 0, text = EXCLUDED.text, source = EXCLUDED.source
+			   SET retired_at = NULL, retire_reason = NULL, dead_runs = 0, off_runs = 0, note = NULL, text = EXCLUDED.text, source = EXCLUDED.source
 			 WHERE queries.retired_at IS NOT NULL`, siteID, t, source); err != nil {
 			return err
 		}
@@ -236,7 +248,7 @@ func insertCompetitors(ctx context.Context, tx pgx.Tx, siteID int64, names []str
 }
 
 func (d *DB) Queries(ctx context.Context, siteID int64) ([]Query, error) {
-	rows, err := d.Query(ctx, `SELECT id, text, source FROM queries WHERE site_id = $1 AND retired_at IS NULL ORDER BY id`, siteID)
+	rows, err := d.Query(ctx, `SELECT id, text, source, COALESCE(note, '') FROM queries WHERE site_id = $1 AND retired_at IS NULL ORDER BY id`, siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +256,7 @@ func (d *DB) Queries(ctx context.Context, siteID int64) ([]Query, error) {
 	out := []Query{}
 	for rows.Next() {
 		var q Query
-		if err := rows.Scan(&q.ID, &q.Text, &q.Source); err != nil {
+		if err := rows.Scan(&q.ID, &q.Text, &q.Source, &q.Note); err != nil {
 			return nil, err
 		}
 		out = append(out, q)
@@ -300,45 +312,97 @@ func (d *DB) RetiredQueries(ctx context.Context, siteID int64) ([]RetiredQuery, 
 }
 
 // RecordQueryResults notes which active queries a run found dead (no engine
-// recommended anyone). Dead counts reset for the rest, and a query dead
-// deadRunsToRetire runs in a row is retired. Returns what was retired.
-func (d *DB) RecordQueryResults(ctx context.Context, siteID int64, dead []string) ([]string, error) {
-	lowered := make([]string, len(dead))
-	for i, q := range dead {
-		lowered[i] = strings.ToLower(strings.TrimSpace(q))
+// recommended anyone) and, when labels is not nil, which the labeller read as
+// off the site's market this week (spec/29). Counts reset for the rest. Dead
+// deadRunsToRetire runs in a row retires; off as many runs retires a
+// generated row and only flags the customer's own. nil labels means the
+// labeller failed: off counts and notes are left as they were. Returns what
+// was retired.
+func (d *DB) RecordQueryResults(ctx context.Context, siteID int64, dead []string, labels []QueryLabel) ([]string, error) {
+	key := func(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+	isDead := map[string]bool{}
+	for _, q := range dead {
+		isDead[key(q)] = true
+	}
+	label := map[string]QueryLabel{}
+	for _, l := range labels {
+		label[key(l.Text)] = l
 	}
 	tx, err := d.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `UPDATE queries SET dead_runs = 0 WHERE site_id = $1 AND retired_at IS NULL AND lower(text) <> ALL($2)`, siteID, lowered); err != nil {
-		return nil, err
+	type row struct {
+		id                int64
+		text, source      string
+		deadRuns, offRuns int
+		note              *string
 	}
-	if _, err := tx.Exec(ctx, `UPDATE queries SET dead_runs = dead_runs + 1 WHERE site_id = $1 AND retired_at IS NULL AND lower(text) = ANY($2)`, siteID, lowered); err != nil {
-		return nil, err
-	}
-	rows, err := tx.Query(ctx, `UPDATE queries SET retired_at = now(), retire_reason = $3
-		WHERE site_id = $1 AND retired_at IS NULL AND dead_runs >= $2 RETURNING text`,
-		siteID, deadRunsToRetire, fmt.Sprintf("no engine recommended anyone for this in %d runs", deadRunsToRetire))
+	rows, err := tx.Query(ctx, `SELECT id, text, source, dead_runs, off_runs, note FROM queries
+		WHERE site_id = $1 AND retired_at IS NULL FOR UPDATE`, siteID)
 	if err != nil {
 		return nil, err
 	}
-	var retired []string
+	var active []row
 	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err != nil {
+		var r row
+		if err := rows.Scan(&r.id, &r.text, &r.source, &r.deadRuns, &r.offRuns, &r.note); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		retired = append(retired, t)
+		active = append(active, r)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	var retired []string
+	for _, r := range active {
+		k := key(r.text)
+		// A row the run did not label (labeller failed, or the plan cap
+		// left it out) keeps its off count and note as they were.
+		l, labelled := label[k]
+		if isDead[k] {
+			r.deadRuns++
+		} else {
+			r.deadRuns = 0
+		}
+		if labelled {
+			if l.Off {
+				r.offRuns++
+			} else {
+				r.offRuns, r.note = 0, nil
+			}
+		}
+		why := l.Why
+		if why == "" {
+			why = "not about what the site sells now"
+		}
+		var reason *string
+		switch {
+		case r.deadRuns >= deadRunsToRetire && l.Advice:
+			reason = ptr(fmt.Sprintf("engines answer this with advice, not a shortlist (%d runs)", deadRunsToRetire))
+		case r.deadRuns >= deadRunsToRetire:
+			reason = ptr(fmt.Sprintf("no engine recommended anyone for this in %d runs", deadRunsToRetire))
+		case labelled && r.offRuns >= offRunsToRetire && r.source == "auto":
+			reason = ptr("off your market: " + why)
+		case labelled && r.offRuns >= offRunsToRetire:
+			r.note = ptr("looks off your market: " + why)
+		}
+		if reason != nil {
+			retired = append(retired, r.text)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE queries SET dead_runs = $2, off_runs = $3, note = $4,
+			retired_at = CASE WHEN $5::text IS NULL THEN NULL ELSE now() END, retire_reason = $5 WHERE id = $1`,
+			r.id, r.deadRuns, r.offRuns, r.note, reason); err != nil {
+			return nil, err
+		}
+	}
 	return retired, tx.Commit(ctx)
 }
+
+func ptr(s string) *string { return &s }
 
 func (d *DB) Competitors(ctx context.Context, siteID int64) ([]string, error) {
 	rows, err := d.Query(ctx, `SELECT name FROM competitors WHERE site_id = $1 ORDER BY id`, siteID)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -349,5 +350,84 @@ func TestADowngradeCapsTheRunAndKeepsTheList(t *testing.T) {
 	// biggest: the same direction billing.Limits falls.
 	if _, q, _ = planCap("", saved, rivals); len(q) != indieQ {
 		t.Fatalf("an unknown plan must run the smallest allowance, got %d", len(q))
+	}
+}
+
+// The weekly run re-reads the tracked list against this week's profile
+// (spec/29): a generated question the labeller calls off twice is retired
+// and the next run does not ask it; a labeller that fails changes nothing.
+func TestAnOffMarketQueryLeavesTheNextRunsList(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	site := draftSite(t, d)
+	if err := d.SetQueries(ctx, site.ID, []string{"best widgets"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddQueries(ctx, site.ID, []string{"best payroll app", "widget rental near me"}); err != nil {
+		t.Fatal(err)
+	}
+	failing := false
+	or := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body := string(raw)
+		if failing || !strings.Contains(body, "label the questions") {
+			fmt.Fprint(w, `{"choices":[{"message":{"content":"not json"}}]}`)
+			return
+		}
+		// One label per numbered question, in order: off for payroll and,
+		// on the first run, for the rental.
+		var labels []string
+		for _, line := range strings.Split(body, `\n`) {
+			switch {
+			case strings.Contains(line, ". best payroll app"), strings.Contains(line, ". widget rental near me"):
+				labels = append(labels, `{"shape":"vendors","fit":"off","why":"asks about payroll; the site sells widgets"}`)
+			case strings.Contains(line, ". best widgets"):
+				labels = append(labels, `{"shape":"vendors","fit":"core"}`)
+			}
+		}
+		content := `{"labels":[` + strings.Join(labels, ",") + `]}`
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":%q}}]}`, content)
+	}))
+	defer or.Close()
+	lc := llm.New("k", "judge")
+	lc.BaseURL = or.URL
+	r := &rating.Rating{Profile: llm.Profile{Name: "Acme", Domain: "acme.com"}}
+	fixedList := func() []string {
+		qs, err := d.Queries(ctx, site.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, q := range qs {
+			out = append(out, q.Text)
+		}
+		return out
+	}
+	offRuns := func(text string) int {
+		var n int
+		if err := d.QueryRow(ctx, `SELECT off_runs FROM queries WHERE site_id = $1 AND text = $2`, site.ID, text).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	learnFromRun(ctx, d, lc, 1, site.ID, r, fixedList())
+	if offRuns("best payroll app") != 1 || offRuns("widget rental near me") != 1 {
+		t.Fatalf("the first off label counts: %d %d", offRuns("best payroll app"), offRuns("widget rental near me"))
+	}
+	// A failing labeller: counts are neither incremented nor reset.
+	failing = true
+	learnFromRun(ctx, d, lc, 2, site.ID, r, fixedList())
+	if offRuns("best payroll app") != 1 || offRuns("widget rental near me") != 1 {
+		t.Fatalf("a failed labeller leaves off_runs alone: %d %d", offRuns("best payroll app"), offRuns("widget rental near me"))
+	}
+	failing = false
+	learnFromRun(ctx, d, lc, 3, site.ID, r, fixedList())
+	if got := strings.Join(fixedList(), "|"); got != "best widgets" {
+		t.Fatalf("off twice retires the generated rows; the next run asks: %q", got)
+	}
+	rs, _ := d.RetiredQueries(ctx, site.ID)
+	if len(rs) != 2 || rs[0].Reason != "off your market: asks about payroll; the site sells widgets" {
+		t.Fatalf("retired with the why: %+v", rs)
 	}
 }

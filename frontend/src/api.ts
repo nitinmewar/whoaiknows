@@ -257,7 +257,7 @@ export const me = () => call<Me>('/api/me')
 // The caps are the account's plan's — `limitsFor(me.user.plan)` in plan.ts —
 // and no longer two constants here that "mirrored" two Go constants with
 // nothing checking that they still did.
-export type Query = { id: number; text: string; source: 'auto' | 'user' }
+export type Query = { id: number; text: string; source: 'auto' | 'user'; note?: string }
 const put = <T,>(path: string, body: unknown) => call<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 // A retired query is one the runs stopped asking, with the reason. Sending
 // its text back in the list restores it.

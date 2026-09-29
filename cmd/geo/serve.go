@@ -19,6 +19,7 @@ import (
 	"geo/internal/crawl"
 	"geo/internal/db"
 	"geo/internal/engine"
+	"geo/internal/llm"
 	"geo/internal/mail"
 	"geo/internal/rating"
 	"geo/internal/report"
@@ -519,6 +520,27 @@ func ownCited(prev *rating.Rating) []string {
 	return out
 }
 
+// learnFromRun retires what the run showed is not worth asking: queries no
+// engine recommended anyone on (spec/09), and generated queries this week's
+// profile reads as off the market (spec/29). fixed is the list the run asked
+// from the saved rows. A labeller failure is logged and changes nothing.
+func learnFromRun(ctx context.Context, d *db.DB, lc *llm.Client, runID, siteID int64, r *rating.Rating, fixed []string) {
+	var labels []db.QueryLabel
+	if ls, err := lc.LabelQueries(ctx, r.Profile, fixed); err != nil {
+		log.Printf("run %d: label queries: %v", runID, err)
+	} else {
+		labels = make([]db.QueryLabel, len(ls))
+		for i, l := range ls {
+			labels[i] = db.QueryLabel{Text: fixed[i], Off: l.Fit == "off", Advice: l.Shape == "advice", Why: l.Why}
+		}
+	}
+	if retired, err := d.RecordQueryResults(ctx, siteID, rating.DeadQueries(r), labels); err != nil {
+		log.Printf("run %d: query results: %v", runID, err)
+	} else if len(retired) > 0 {
+		log.Printf("run %d: retired %d queries: %q", runID, len(retired), retired)
+	}
+}
+
 // runTracked is a tracked run: the free-rating pipeline on the site's own
 // queries and competitors, under a cost cap, with the plan re-checked before
 // a cent is spent. The run row was created when the job was queued.
@@ -663,13 +685,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 			log.Printf("run %d: add queries: %v", runID, err)
 		}
 	}
-	// Queries no engine recommended anyone on, twice running, retire; the
-	// next run's top-up replaces them.
-	if retired, err := d.RecordQueryResults(ctx, site.ID, rating.DeadQueries(r)); err != nil {
-		log.Printf("run %d: query results: %v", runID, err)
-	} else if len(retired) > 0 {
-		log.Printf("run %d: retired %d queries: %q", runID, len(retired), retired)
-	}
+	learnFromRun(ctx, d, deps.LLM, runID, site.ID, r, fixed)
 	if err := d.FinishRun(ctx, runID, raw, r.CostUSD, ""); err != nil {
 		d.FinishJob(ctx, job.ID, err)
 		return

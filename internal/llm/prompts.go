@@ -189,6 +189,7 @@ Rules:
 type QueryLabel struct {
 	Shape string `json:"shape"` // vendors | advice
 	Fit   string `json:"fit"`   // core | adjacent | off
+	Why   string `json:"why"`   // copy for an "off" label, never a decision
 }
 
 // LabelQueries grades candidate queries, one label each, in the order given.
@@ -199,9 +200,10 @@ func (c *Client) LabelQueries(ctx context.Context, p Profile, qs []string) ([]Qu
 	if len(qs) == 0 {
 		return nil, nil
 	}
-	system := fmt.Sprintf(`You label the questions buyers ask an AI assistant, for the business below. Reply with JSON only: {"labels":[{"shape":"vendors|advice","fit":"core|adjacent|off"}]}, exactly %d items, one per question in the order given.
+	system := fmt.Sprintf(`You label the questions buyers ask an AI assistant, for the business below. Reply with JSON only: {"labels":[{"shape":"vendors|advice","fit":"core|adjacent|off","why":"..."}]}, exactly %d items, one per question in the order given.
 shape: "vendors" when the natural answer names products, services or companies the buyer could choose; "advice" when the natural answer is a plan, a syllabus, a definition or a how-to the person carries out themselves.
-fit: "core" when the question is about this offer and this buyer; "adjacent" when it is a neighbouring purchase the same buyer might make; "off" when it belongs to another market.`, len(qs))
+fit: "core" when the question is about this offer and this buyer; "adjacent" when it is a neighbouring purchase the same buyer might make; "off" when it belongs to another market.
+why: when fit is "off", one clause under 15 words saying what the question is about and what this business sells; otherwise an empty string.`, len(qs))
 	offer, buyer := p.offerBuyer()
 	var b strings.Builder
 	fmt.Fprintf(&b, "Offer: %s\nBuyer: %s\n\nQuestions:\n", offer, buyer)
@@ -221,7 +223,7 @@ fit: "core" when the question is about this offer and this buyer; "adjacent" whe
 	// Only the enumeration is ever kept, but an off-list label is logged, so
 	// cap it like every other thing a model hands us.
 	for i, l := range out.Labels {
-		out.Labels[i] = QueryLabel{Shape: capStr(l.Shape, 20), Fit: capStr(l.Fit, 20)}
+		out.Labels[i] = QueryLabel{Shape: capStr(l.Shape, 20), Fit: capStr(l.Fit, 20), Why: capStr(l.Why, 120)}
 	}
 	return out.Labels, nil
 }

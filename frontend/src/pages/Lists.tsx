@@ -17,7 +17,7 @@ import { busyAction } from '../components/busy'
 // share an edge instead of ending 150px apart.
 export const SETTINGS_W = 900
 
-type Item = { text: string; source?: string }
+type Item = { text: string; source?: string; note?: string }
 type Lists = { items: Item[]; retired?: RetiredQuery[] }
 
 const same = (a: Item[], b: Item[]) => a.length === b.length && a.every((x, i) => x.text === b[i].text)
@@ -152,7 +152,10 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
             >
               <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1.5, minWidth: 0 }}>
                 <Typography variant="body2" color="text.disabled" sx={{ width: 20, flex: 'none', ...tabular }}>{i + 1}</Typography>
-                <Typography sx={{ minWidth: 0, wordBreak: 'break-word' }}>{x.text}</Typography>
+                <Stack sx={{ minWidth: 0 }}>
+                  <Typography sx={{ wordBreak: 'break-word' }}>{x.text}</Typography>
+                  {x.note && <Typography variant="caption" color="text.disabled">{x.note}</Typography>}
+                </Stack>
               </Stack>
             </Row>
           ))
@@ -186,7 +189,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
               third idiom on a page that should have one. */}
           <Group
             title="Retired by the runs"
-            lead="No engine recommended anyone for these two runs in a row, so nothing can be won or lost on them. Each was replaced. Restore one and it is asked again from the next run."
+            lead="Taken out after two runs in a row said the same thing: no engine recommended anyone, or the question is off your market now. Each was replaced. Restore one and it is asked again from the next run."
           >
             {waiting.map((r) => (
               <Row key={r.id} trailing={
@@ -227,8 +230,8 @@ export function NoSite() {
   )
 }
 
-const queryLists = (r: { queries: { text: string; source: string }[]; retired: RetiredQuery[] }): Lists =>
-  ({ items: r.queries.map((q) => ({ text: q.text, source: q.source })), retired: r.retired })
+const queryLists = (r: { queries: { text: string; source: string; note?: string }[]; retired: RetiredQuery[] }): Lists =>
+  ({ items: r.queries.map((q) => ({ text: q.text, source: q.source, note: q.note })), retired: r.retired })
 const loadQueries = () => getQueries().then(queryLists)
 const saveQueries = (texts: string[]) => setQueries(texts).then(queryLists)
 const loadCompetitors = () => getCompetitors().then((r): Lists => ({ items: r.competitors.map((text) => ({ text })) }))
