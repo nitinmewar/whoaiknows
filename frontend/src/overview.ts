@@ -99,14 +99,32 @@ export const converts = (f: Fix): number => f.Converts ?? (f.Queries?.length ? 1
 export const rankFixes = (fixes: Fix[]): Fix[] =>
   [...fixes].sort((a, b) => Number(converts(b) > 0) - Number(converts(a) > 0) || b.EstGain - a.EstGain)
 
-// When no answer read our site, the one sentence a human would say
-// (spec/30 §4): which hosts the engines read instead. Null when any answer
-// cited us, or on a rating too old to know.
+const and = (xs: string[]) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? ''
+
+// The one sentence a human would open with about what the engines read, by
+// case (spec/31 §3). Null in any other case, and on a rating too old to know.
 export function unreadLine(r: Rating): string | null {
-  if (r.Overall.Cited !== 0) return null
-  const hosts = (r.Sources ?? []).filter((s) => !s.Own).sort((a, b) => b.Count - a.Count).slice(0, 3).map((s) => s.Host)
-  const list = hosts.length > 1 ? `${hosts.slice(0, -1).join(', ')} and ${hosts.at(-1)}` : hosts[0]
-  return `No assistant read your site in any of the ${r.Overall.Attempted} answers.` +
-    (list ? ` They answered from ${list}.` : '') +
-    ' Getting on those pages is the only change that reaches these answers.'
+  const { Cited, Named, Searched, Attempted: n } = r.Overall
+  if (Cited === undefined) return null
+  if (Cited > 0) {
+    return Named === 0
+      ? `Assistants read your site on ${Cited} of ${n} answers and never named you. What they read did not answer the question. The fixes below change that text.`
+      : null
+  }
+  if (Searched === 0) {
+    return 'No assistant searched the web for these answers; they answered from memory. No page change reaches a memory answer. The Monday runs watch for the day they start searching.'
+  }
+  const others = (r.Sources ?? []).filter((s) => !s.Own).sort((a, b) => b.Count - a.Count)
+  const open = others.filter((s) => !s.Rival).slice(0, 3).map((s) => s.Host)
+  const rivals = others.filter((s) => s.Rival).slice(0, 2).map((s) => s.Host)
+  const lead = `No assistant read your site in any of the ${n} answers.`
+  if (open.length) {
+    return `${lead} They read the pages that rank for these questions: ${and(open)}. Those domains are established and well linked, which is why they rank.` +
+      (rivals.length ? ` Your rivals' own sites (${and(rivals)}) were read too; nobody gets listed there.` : '') +
+      ` A mention on ${open[0]} is the change that reaches these answers.`
+  }
+  if (rivals.length) {
+    return `${lead} Every page they read was a rival's own site: ${and(rivals)}. Those rank because the domains are established and well linked, and nobody gets listed there. The way in is a third-party page that ranks for these questions, a review site, a roundup or a directory. The Sources page lists what each answer read.`
+  }
+  return null
 }

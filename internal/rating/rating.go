@@ -115,6 +115,7 @@ type Source struct {
 	Count int
 	Own   bool
 	Type  string // review_site|forum|listicle|competitor|docs|news|directory|other
+	Rival bool   // a rival's own site: nobody gets listed there (spec/31 §1)
 	// URLs are the actual pages cited on this host, most recently seen first,
 	// capped. A host is a fact; the page is where the work happens.
 	URLs   []string
@@ -485,6 +486,8 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	} else {
 		applyAnalysis(r, analysis)
 	}
+	// After the analysis, because the host type comes from it.
+	MarkRivals(r)
 	if wErr != nil {
 		log.Printf("rating %s: artifacts: %v", domain, wErr)
 	}

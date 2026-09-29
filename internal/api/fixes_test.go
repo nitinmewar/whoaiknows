@@ -318,3 +318,66 @@ func TestMarkingAFixCarriesItsTitleAndCannotQueueCrawlsOnRepeat(t *testing.T) {
 		t.Fatalf("after the cooldown a re-mark is verified again: %d", n)
 	}
 }
+
+// A rating stored before spec 30 has no Converts. Decoded into rating.Rating
+// and encoded again, a missing count must stay missing, or the UI reads it as
+// a measured 0 and files every old fix under hygiene (spec/31 §2).
+func TestAMissingConvertsSurvivesTheRoundTrip(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+	ctx := context.Background()
+	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
+	backdate(t, s, site.ID)
+	id, err := s.DB.CreateRun(ctx, site.ID, "weekly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"Domain":"acme.com","Fixes":[{"ID":1,"Key":"robots","Title":"Unblock"},{"ID":2,"Key":"faq","Title":"FAQ","Converts":4}]}`)
+	if err := s.DB.FinishRun(ctx, id, raw, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, out := c.get("/api/site/latest")
+	fixes, _ := out["rating"].(map[string]any)["Fixes"].([]any)
+	if len(fixes) != 2 {
+		t.Fatalf("fixes: %v", out)
+	}
+	if _, ok := fixes[0].(map[string]any)["Converts"]; ok {
+		t.Fatalf("an old fix gained a Converts: %v", fixes[0])
+	}
+	if n, _ := fixes[1].(map[string]any)["Converts"].(float64); n != 4 {
+		t.Fatalf("a measured count is kept: %v", fixes[1])
+	}
+}
+
+// A rating stored before spec 31 has no Rival on its sources. The latest
+// endpoint marks them when it serves the rating, or the Fixes page tells the
+// owner to get mentioned on a rival's own site until the next run.
+func TestAStoredRatingGetsItsRivalsAtReadTime(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+	ctx := context.Background()
+	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
+	backdate(t, s, site.ID)
+	id, err := s.DB.CreateRun(ctx, site.ID, "weekly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"Domain":"acme.com","Competitors":[{"Name":"Semrush","Mentions":5}],"Sources":[` +
+		`{"Host":"semrush.com","Count":9,"Own":false,"Type":"other","URLs":null,"Action":""},` +
+		`{"Host":"blog.hubspot.com","Count":4,"Own":false,"Type":"news","URLs":null,"Action":""}]}`)
+	if err := s.DB.FinishRun(ctx, id, raw, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, out := c.get("/api/site/latest")
+	srcs, _ := out["rating"].(map[string]any)["Sources"].([]any)
+	got := map[string]any{}
+	for _, x := range srcs {
+		m := x.(map[string]any)
+		got[m["Host"].(string)] = m["Rival"]
+	}
+	if got["semrush.com"] != true || got["blog.hubspot.com"] != false {
+		t.Fatalf("rivals at read time: %v", got)
+	}
+}
