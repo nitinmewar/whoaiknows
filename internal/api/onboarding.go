@@ -52,7 +52,7 @@ func (s *Server) postOnboardingDone(w http.ResponseWriter, r *http.Request, u db
 	}
 	id, err := s.DB.CreateRun(ctx, site.ID, "first")
 	switch {
-	case errors.Is(err, db.ErrDuplicate), errors.Is(err, db.ErrRanToday):
+	case errors.Is(err, db.ErrDuplicate), errors.Is(err, db.ErrTooSoon):
 		// A run this site already has is the first run. Ignored here for the
 		// same reason spec/20 §2 ignores it in the webhook: the customer
 		// asked for a run and there is one.
@@ -112,7 +112,7 @@ func (s *Server) firstRunOnActive(ctx context.Context, userID int64) {
 		return
 	}
 	switch _, err := s.DB.CreateRun(ctx, site.ID, "first"); {
-	case errors.Is(err, db.ErrDuplicate), errors.Is(err, db.ErrRanToday):
+	case errors.Is(err, db.ErrDuplicate), errors.Is(err, db.ErrTooSoon):
 		// The run exists already. Nothing to do and nothing wrong.
 	case err != nil:
 		log.Printf("first run: site %d: %v", site.ID, err)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"geo/internal/auth"
 	"geo/internal/engine"
@@ -118,13 +119,13 @@ func TestManualRunNeedsAPlanAndRunsOneAtATime(t *testing.T) {
 		t.Fatalf("the pending run heads the list: %v", first)
 	}
 
-	// A second run on the same day would ask the same answers again, so it
-	// is refused however the first one ended (spec/20).
+	// A second run within 24 hours would ask the same answers again, so it
+	// is refused however the first one ended (spec/20, spec/35).
 	site, _ := s.DB.SiteByUser(ctx, u.ID)
 	s.DB.Exec(ctx, `UPDATE runs SET status = 'done' WHERE site_id = $1`, site.ID)
 	st, out = c.post("/api/site/runs", nil, true)
-	if st != 429 || !strings.Contains(out["error"].(string), "a day") {
-		t.Fatalf("a second run the same day is refused: %d %v", st, out)
+	if st != 429 || !strings.Contains(out["error"].(string), "24 hours") || out["next_run_at"] == nil {
+		t.Fatalf("a second run within 24 hours is refused with its time: %d %v", st, out)
 	}
 
 	// The Monday run is the plan's; the customer gets three a week on top.
@@ -150,6 +151,51 @@ func TestManualRunNeedsAPlanAndRunsOneAtATime(t *testing.T) {
 	s.DB.Exec(ctx, `UPDATE runs SET created_at = now() - interval '8 days' WHERE site_id = $1`, site.ID)
 	if st, _ := c.post("/api/site/runs", nil, true); st != 201 {
 		t.Fatalf("last week's runs are not this week's: %d", st)
+	}
+}
+
+// The page shows when the next run may start, so the list and the refusal
+// both carry next_run_at while a run is blocked and neither does once the
+// 24 hours are up (spec/35 §1).
+func TestNextRunAtIsTheLastRunPlusTwentyFourHours(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+	ctx := context.Background()
+	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
+
+	if _, out := c.get("/api/site/runs"); out["next_run_at"] != nil {
+		t.Fatalf("no runs yet, nothing to wait for: %v", out)
+	}
+	if _, err := s.DB.Exec(ctx,
+		`INSERT INTO runs (site_id, kind, status, finished_at, created_at) VALUES ($1, 'manual', 'done', now(), now() - interval '23 hours')`, site.ID); err != nil {
+		t.Fatal(err)
+	}
+	hourAhead := func(what string, v any) {
+		t.Helper()
+		str, _ := v.(string)
+		at, err := time.Parse(time.RFC3339, str)
+		if err != nil {
+			t.Fatalf("%s next_run_at %q: %v", what, str, err)
+		}
+		if gap := time.Until(at); gap < 59*time.Minute || gap > 61*time.Minute {
+			t.Fatalf("%s: next run should be an hour away, is %v", what, gap)
+		}
+	}
+	_, out := c.get("/api/site/runs")
+	hourAhead("list", out["next_run_at"])
+	st, out := c.post("/api/site/runs", nil, true)
+	if st != 429 {
+		t.Fatalf("23 hours after the last run: %d %v", st, out)
+	}
+	hourAhead("refusal", out["next_run_at"])
+
+	s.DB.Exec(ctx, `UPDATE runs SET created_at = now() - interval '25 hours' WHERE site_id = $1`, site.ID)
+	if _, out := c.get("/api/site/runs"); out["next_run_at"] != nil {
+		t.Fatalf("25 hours on, a run may start now: %v", out)
+	}
+	if st, out := c.post("/api/site/runs", nil, true); st != 201 {
+		t.Fatalf("25 hours after the last run: %d %v", st, out)
 	}
 }
 

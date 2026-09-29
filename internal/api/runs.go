@@ -94,7 +94,17 @@ func (s *Server) getRuns(w http.ResponseWriter, r *http.Request, u db.User) {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
-	writeJSON(w, http.StatusOK, map[string]any{"runs": out})
+	next, err := s.DB.NextRunAt(ctx, site.ID)
+	if err != nil {
+		log.Printf("next run: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	body := map[string]any{"runs": out}
+	if next != nil {
+		body["next_run_at"] = next
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 // postRun queues a run now. It sits behind active, since a run spends money,
@@ -108,7 +118,7 @@ func (s *Server) postRun(w http.ResponseWriter, r *http.Request, u db.User) {
 	}
 	// A run spends about a dollar. The Monday run is the plan's; on top of
 	// it the customer gets three a week (spec/20, decision a), and the
-	// database refuses a second one on the same day.
+	// database refuses a second one within 24 hours.
 	if n, err := s.DB.ManualRunsSince(ctx, site.ID, time.Now().Add(-7*24*time.Hour)); err != nil {
 		log.Printf("runs since: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
@@ -122,8 +132,14 @@ func (s *Server) postRun(w http.ResponseWriter, r *http.Request, u db.User) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "A run is already in progress."})
 		return
 	}
-	if errors.Is(err, db.ErrRanToday) {
-		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "One run a day. Start the next one tomorrow."})
+	if errors.Is(err, db.ErrTooSoon) {
+		// The time is the browser's to format: the server knows no time zone
+		// but UTC, which is the one that made "tomorrow" a lie.
+		body := map[string]any{"error": "One run every 24 hours."}
+		if next, err := s.DB.NextRunAt(ctx, site.ID); err == nil && next != nil {
+			body["next_run_at"] = next
+		}
+		writeJSON(w, http.StatusTooManyRequests, body)
 		return
 	}
 	if err != nil {

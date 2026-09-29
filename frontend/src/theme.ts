@@ -31,15 +31,24 @@ export const easeCss = 'cubic-bezier(.23,1,.32,1)'
 // `ramp` is the one place several categories are coloured at once: a single
 // hue stepped by RANK, so position in the ramp is itself the datum. Used by
 // the source-type donut, where the slices are ordered by share.
-export type Series = { hero: string; context: string; focus: string; dim: string; ramp: string[] }
+//
+// `rivals` is the share-of-voice chart's five rivals in board order (spec/35
+// §3): terracotta, ochre, olive, slate, mauve. One OKLCH lightness and chroma
+// per mode (L 0.55 C 0.085 light, L 0.74 C 0.09 dark) so they read as one
+// muted family beside the teal hero, never a rainbow. Every step clears 3:1
+// on the card. They share a lightness, so colour alone does not tell them
+// apart for a colour-blind reader: the end labels name every line.
+export type Series = { hero: string; context: string; focus: string; dim: string; ramp: string[]; rivals: string[] }
 
 const seriesLight: Series = {
   hero: '#00627a', context: '#87837c', focus: '#1c1915', dim: '#c1bdb7',
   ramp: ['#3a3631', '#5c5752', '#6f6a64', '#87837c', '#a5a19b', '#c1bdb7'],
+  rivals: ['#9d5f4f', '#886d32', '#5c7d49', '#4f74a3', '#8e5f89'],
 }
 const seriesDark: Series = {
   hero: '#5baeca', context: '#8d8982', focus: '#ebe7e2', dim: '#504c46',
   ramp: ['#cac7c1', '#a5a19b', '#8d8982', '#6c6862', '#504c46', '#3b3732'],
+  rivals: ['#dd9684', '#c5a767', '#92b87e', '#84aee3', '#cc96c6'],
 }
 export const series = (dark: boolean): Series => (dark ? seriesDark : seriesLight)
 

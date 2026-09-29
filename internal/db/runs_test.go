@@ -51,10 +51,10 @@ func TestRunLifecycle(t *testing.T) {
 	if err != nil || r.Status != "done" || r.Kind != "weekly" || r.CostUSD != 1.25 || r.FinishedAt == nil || !strings.Contains(string(r.Result), "70") {
 		t.Fatalf("finished run: %+v %v", r, err)
 	}
-	// A second run the same day would sample the same answers, so it is
-	// refused however the first one ended. Tomorrow is fine.
-	if _, err := d.CreateRun(ctx, site.ID, "manual"); !errors.Is(err, ErrRanToday) {
-		t.Fatalf("a second run on the same day must be refused, got %v", err)
+	// A second run within 24 hours would sample the same answers, so it is
+	// refused however the first one ended. A day later is fine.
+	if _, err := d.CreateRun(ctx, site.ID, "manual"); !errors.Is(err, ErrTooSoon) {
+		t.Fatalf("a second run within 24 hours must be refused, got %v", err)
 	}
 	backdate(t, d, site.ID)
 	id2, err := d.CreateRun(ctx, site.ID, "manual")
@@ -247,5 +247,45 @@ func TestARunReportsItsProgressAndForgetsItWhenItFinishes(t *testing.T) {
 	}
 	if r, _ := d.Run(ctx, id); len(r.Progress) != 0 {
 		t.Fatalf("a finished run must stay finished: %+v", r)
+	}
+}
+
+// The gap is a rolling 24 hours, not a UTC calendar day (spec/35 §1): a run
+// at 11:24 PM and a click at 1:29 AM the next day are two hours apart, and
+// the next run is due exactly 24 hours after the last one started.
+func TestTheNextRunIsDueTwentyFourHoursAfterTheLast(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	u, _ := d.CreateUser(ctx, "a@b.co", "hash")
+	site, _ := d.CreateSite(ctx, u.ID, "acme.com")
+
+	if next, err := d.NextRunAt(ctx, site.ID); err != nil || next != nil {
+		t.Fatalf("a site with no runs may run now: %v %v", next, err)
+	}
+	id, err := d.CreateRun(ctx, site.ID, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.FinishRun(ctx, id, []byte(`{}`), 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	d.Exec(ctx, `UPDATE runs SET created_at = now() - interval '23 hours' WHERE id = $1`, id)
+	if _, err := d.CreateRun(ctx, site.ID, "manual"); !errors.Is(err, ErrTooSoon) {
+		t.Fatalf("23 hours after the last run is too soon, got %v", err)
+	}
+	next, err := d.NextRunAt(ctx, site.ID)
+	if err != nil || next == nil {
+		t.Fatalf("next run while blocked: %v %v", next, err)
+	}
+	if gap := time.Until(*next); gap < 59*time.Minute || gap > 61*time.Minute {
+		t.Fatalf("next run should be an hour away, is %v", gap)
+	}
+
+	d.Exec(ctx, `UPDATE runs SET created_at = now() - interval '25 hours' WHERE id = $1`, id)
+	if next, err := d.NextRunAt(ctx, site.ID); err != nil || next != nil {
+		t.Fatalf("25 hours on, a run may start now: %v %v", next, err)
+	}
+	if _, err := d.CreateRun(ctx, site.ID, "manual"); err != nil {
+		t.Fatalf("25 hours after the last run is allowed: %v", err)
 	}
 }

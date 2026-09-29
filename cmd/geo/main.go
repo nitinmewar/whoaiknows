@@ -264,7 +264,7 @@ func enqueueRuns() error {
 	for _, s := range sites {
 		if _, err := d.CreateRun(ctx, s.ID, "weekly"); err == nil {
 			queued++
-		} else if !errors.Is(err, db.ErrDuplicate) && !errors.Is(err, db.ErrRanToday) {
+		} else if !errors.Is(err, db.ErrDuplicate) && !errors.Is(err, db.ErrTooSoon) {
 			log.Printf("enqueue site %d: %v", s.ID, err)
 		}
 	}
