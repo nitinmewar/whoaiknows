@@ -22,7 +22,10 @@ import { usePageTitle } from '../title'
 //   (none)     losses, no fix marked done  → 4.4 absent, 4.3 carries the line
 //   done       one fix marked done         → 4.4 present
 //   no-losses  every question named        → 4.2's named-everywhere sentence
-//   uncited    no answer read the site     → spec/30 §4's opening sentence
+//   uncited    no answer read the site     → spec/31 §3, open pages and a rival's
+//   rivals     only rivals' sites were read → spec/31 §3, the third-party way in
+//   memory     no answer searched the web  → spec/31 §3, answered from memory
+//   read       site read, never named      → spec/31 §3, the fixes change the text
 
 const q = sample.Queries
 
@@ -77,14 +80,40 @@ const uncited: Rating = {
   Overall: { ...rating.Overall, Cited: 0 },
   Results: rating.Results.map((x) => ({ ...x, Cited: false, OwnURLs: null })),
   Fixes: rating.Fixes!.map((f) => (f.Key.startsWith('presence:') ? f : { ...f, Converts: 0 })),
+  Sources: [
+    ...rating.Sources!,
+    { Host: 'rivercitybicycles.com', Count: 4, Own: false, Rival: true, Type: 'competitor', URLs: ['https://rivercitybicycles.com/fitting'], Action: '' },
+  ],
 }
 
-const byState = (state: string | null) => (state === 'no-losses' ? noLosses : state === 'uncited' ? uncited : rating)
+const rivalsOnly: Rating = {
+  ...uncited,
+  Sources: [
+    { Host: 'rivercitybicycles.com', Count: 8, Own: false, Rival: true, Type: 'competitor', URLs: ['https://rivercitybicycles.com/fitting'], Action: '' },
+    { Host: 'westernbikeworks.com', Count: 5, Own: false, Rival: true, Type: 'other', URLs: ['https://westernbikeworks.com/'], Action: '' },
+  ],
+}
+
+const memory: Rating = {
+  ...uncited,
+  Overall: { ...uncited.Overall, Searched: 0 },
+  Results: uncited.Results.map((x) => ({ ...x, Searched: false })),
+  Sources: [],
+}
+
+const readUnnamed: Rating = {
+  ...rating,
+  Overall: { ...rating.Overall, Cited: 3, Named: 0 },
+  Results: rating.Results.map((x) => ({ ...x, Named: false })),
+}
 
 const noLosses: Rating = {
   ...rating,
   Results: rating.Results.map((x) => ({ ...x, Missing: false, Mentioned: true, Named: true })),
 }
+
+const states: Record<string, Rating> = { 'no-losses': noLosses, uncited, rivals: rivalsOnly, memory, read: readUnnamed }
+const byState = (state: string | null) => (state && states[state]) || rating
 
 const doneFixes: Fixes = {
   fixes: [{

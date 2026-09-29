@@ -65,7 +65,8 @@ export type Rival = {
   Credited: string; Edge: string; Move: string
 }
 
-export type Source = { Host: string; Count: number; Own: boolean; Type: string; URLs: string[] | null; Action: string }
+// Rival: a rival's own site (spec/31 §1). Missing on ratings stored before it.
+export type Source = { Host: string; Count: number; Own: boolean; Type: string; URLs: string[] | null; Action: string; Rival?: boolean }
 
 // An external page the engines cite when they recommend a rival and not us:
 // somewhere a mention can be earned (spec/22 4.1). Go field names, no json

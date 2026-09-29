@@ -600,10 +600,11 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
           </Button>
         }
       >
-        {unread ? (
-          <UnreadNote r={r} />
-        ) : top ? (
-          <div className="flex min-w-0 flex-col gap-3">
+        {unread && <UnreadNote r={r} />}
+        {/* The read-but-unnamed sentence points at the fixes below it; the
+            unread ones stand alone (spec/31 §3). */}
+        {unread && !(r.Overall.Cited ?? 0) ? null : top ? (
+          <div className={cn('flex min-w-0 flex-col gap-3', unread && 'mt-6')}>
             <FixCard
               lead
               fix={top}
@@ -634,7 +635,7 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
               </Collapsible>
             )}
           </div>
-        ) : (
+        ) : !unread && (
           <p className="text-sm text-muted-foreground">Nothing obvious to fix. Track it weekly to keep it that way.</p>
         )}
       </Block>

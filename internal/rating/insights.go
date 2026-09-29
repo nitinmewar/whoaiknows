@@ -31,7 +31,7 @@ type Fix struct {
 	Artifact  string   // artifact kind that implements it, if any
 	Effort    string   // S|M|L, a lookup by key in Go, never a model's guess
 	Bucket    string   // earn|create|refresh|technical, the same lookup
-	Converts  int      // answers the mutation flips; 0 is a signal-only fix (spec/30 §2)
+	Converts  int      `json:",omitempty"` // answers the mutation flips; 0 is a signal-only fix (spec/30 §2)
 }
 
 // fixKind is what Go knows about a fix key before any model sees it: how big
@@ -401,6 +401,14 @@ func competitorHost(h string, comps []Competitor) bool {
 		}
 	}
 	return false
+}
+
+// MarkRivals flags a rival's own site. The API runs it on stored ratings too,
+// which predate the flag (spec/31 §1).
+func MarkRivals(r *Rating) {
+	for i, s := range r.Sources {
+		r.Sources[i].Rival = !s.Own && (s.Type == "competitor" || competitorHost(s.Host, r.Competitors))
+	}
 }
 
 // diagnoses lists every query at least one engine did not name us for.

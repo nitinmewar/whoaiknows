@@ -193,8 +193,8 @@ function ReadPage({ page: pg, you }: { page: PageNote; you: string }) {
 
 
 
-// The sentence a human would open with when no engine read the site
-// (spec/30 §4), with the one place that acts on it. Shared with the Overview.
+// The sentence about what the engines read (spec/31 §3), with the one place
+// that shows it. Shared with the Overview.
 export function UnreadNote({ r }: { r: Rating }) {
   const line = unreadLine(r)
   if (!line) return null
@@ -226,7 +226,6 @@ export function FixesPage() {
         // and waiting to be published (spec/22 §3).
         const fixes = rankFixes([...(r.Fixes ?? []), ...(saved.candidates ?? [])])
         const byKey = new Map(saved.fixes.map((d) => [d.key, d]))
-        const total = fixes.reduce((a, f) => a + (f.EstGain || 0), 0)
         const answers = fixes.filter((f) => converts(f) > 0)
         const hygiene = fixes.filter((f) => converts(f) === 0)
         const props = (f: Fix) => ({
@@ -237,7 +236,7 @@ export function FixesPage() {
           <div className="flex min-w-0 flex-col gap-10">
             <PageHead
               title="Fixes"
-              lead={total ? `${fixes.length} fixes, ${total} points available.` : undefined}
+              lead={fixes.length ? `${fixes.length} ${fixes.length === 1 ? 'fix' : 'fixes'}` : undefined}
               action={
                 <Button asChild variant="outline" size="sm">
                   <RouterLink to={`${full}#artifacts`}>Paste-ready code</RouterLink>

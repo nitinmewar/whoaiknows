@@ -640,3 +640,23 @@ func TestTheBuyerFixSurvivesTheZeroGainDrop(t *testing.T) {
 		t.Fatalf("a site that says who it is for is not told to: %+v", f)
 	}
 }
+
+// A rival's own site is not a page anyone gets listed on (spec/31 §1).
+func TestRivalMarksCompetitorHostsNeverOwn(t *testing.T) {
+	r := &Rating{
+		Competitors: []Competitor{{Name: "Semrush"}},
+		Sources: []Source{
+			{Host: "semrush.com"},
+			{Host: "blog.hubspot.com"},
+			{Host: "acme.com", Own: true, Type: "competitor"},
+			{Host: "rivalsite.io", Type: "competitor"},
+		},
+	}
+	MarkRivals(r)
+	want := map[string]bool{"semrush.com": true, "blog.hubspot.com": false, "acme.com": false, "rivalsite.io": true}
+	for _, s := range r.Sources {
+		if s.Rival != want[s.Host] {
+			t.Errorf("%s: Rival = %v", s.Host, s.Rival)
+		}
+	}
+}

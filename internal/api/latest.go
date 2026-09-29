@@ -21,6 +21,7 @@ func strip(raw []byte) (any, bool) {
 		return nil, false
 	}
 	rt.Answers, rt.CostUSD, rt.Profile.Aliases = nil, 0, nil
+	rating.MarkRivals(&rt)
 	return rt, true
 }
 
