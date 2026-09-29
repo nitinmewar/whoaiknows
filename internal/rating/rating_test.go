@@ -144,7 +144,8 @@ func TestRun(t *testing.T) {
 	if len(r.Sources) == 0 || r.Sources[0].Host != "reviews.example" {
 		t.Fatalf("sources: %+v", r.Sources)
 	}
-	if len(r.Fixes) < 3 || r.Fixes[0].Title != "Custom title one" || r.Fixes[0].EstGain == 0 {
+	// The writer's title is ignored (spec/30 §3); its detail lands.
+	if len(r.Fixes) < 3 || r.Fixes[0].Title != "Get mentioned on reviews.example" || r.Fixes[0].Detail != "Custom detail one." || r.Fixes[0].EstGain == 0 {
 		t.Fatalf("fixes: %+v", r.Fixes)
 	}
 	if r.Headline != "Acme wins on ChatGPT but Widgetron owns Perplexity." {

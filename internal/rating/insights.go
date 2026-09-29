@@ -18,8 +18,8 @@ import (
 type Fix struct {
 	ID int
 	// Key identifies the same fix across runs, so a customer can mark it done
-	// and later runs can say whether it worked. Titles are rewritten by the
-	// model every run, so they cannot be the identity.
+	// and later runs can say whether it worked. Titles carry evidence (a host,
+	// a bot, a rival) that changes between runs, so they cannot be the identity.
 	Key       string
 	Category  string // technical|entity|content|presence|accuracy
 	Title     string
@@ -31,6 +31,7 @@ type Fix struct {
 	Artifact  string   // artifact kind that implements it, if any
 	Effort    string   // S|M|L, a lookup by key in Go, never a model's guess
 	Bucket    string   // earn|create|refresh|technical, the same lookup
+	Converts  int      // answers the mutation flips; 0 is a signal-only fix (spec/30 §2)
 }
 
 // fixKind is what Go knows about a fix key before any model sees it: how big
@@ -219,7 +220,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.ServerRendered = true })})
 	}
 	if !r.Signals.Definition {
-		add(Fix{Key: "definition", Category: "entity", Title: "Open your homepage with a one-sentence definition", Artifact: "entity_page",
+		add(Fix{Key: "definition", Category: "entity", Title: "Open your homepage with a one-sentence definition",
 			Detail:  fmt.Sprintf("Engines lift the first plain statement of what a company is. Open with %q and the rest of the sentence, before any marketing copy.", r.Profile.Name+" is"),
 			EstGain: r.gain(func(_ []score.Result, s *score.Signals) { s.Definition = true })})
 	}
@@ -268,28 +269,18 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			break
 		}
 		idx := byHost[h].idx
-		add(Fix{Key: "presence:" + h, Category: "presence", Title: "Get mentioned on " + h, Sources: []string{h}, Queries: queriesOf(idx),
+		add(Fix{Key: "presence:" + h, Category: "presence", Title: "Get mentioned on " + h, Sources: []string{h}, Queries: queriesOf(idx), Converts: len(idx),
 			Detail:  "Engines read this site before answering these queries and you are not on it. Being listed or discussed there is the fastest way into those answers.",
 			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) { flip(rs, idx) })})
 	}
 
-	// Content: queries no engine names us for get a FAQ answer.
-	var unnamedIdx []int
-	for _, q := range r.Queries {
-		var idx []int
-		named := false
-		for i, res := range r.Results {
-			if res.Query != q || res.Missing {
-				continue
-			}
-			if res.Mentioned {
-				named = true
-				break
-			}
-			idx = append(idx, i)
-		}
-		if !named && len(idx) > 0 {
-			unnamedIdx = append(unnamedIdx, idx...)
+	// Content: text on our site converts only answers whose engine read the
+	// site and still did not name us. An answer that never opened the site is
+	// won on the pages it did read, the presence fixes (spec/30 §1).
+	var readIdx []int
+	for i, res := range r.Results {
+		if !res.Missing && res.Cited && !res.Named {
+			readIdx = append(readIdx, i)
 		}
 	}
 	// One FAQ page answers the missing questions and fixes the missing question
@@ -297,15 +288,15 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 	unstructured := !r.Signals.QuestionHeadings || !r.Signals.CitableBlock
 	structure := " Use the buyer's question as the heading and keep each answer a self-contained 100 to 170 words, the length engines quote."
 	switch {
-	case len(unnamedIdx) > 0:
+	case len(readIdx) > 0:
 		detail := "A FAQ page that answers these buyer questions directly gives every engine text it can quote with your name in it."
 		if unstructured {
 			detail += structure
 		}
-		add(Fix{Key: "faq", Category: "content", Title: "Publish answers to the questions no engine names you for", Artifact: "faq_page", Queries: queriesOf(unnamedIdx),
-			Detail: detail,
+		add(Fix{Key: "faq", Category: "content", Title: "Answer the questions where engines read your site but do not name you", Artifact: "faq_page", Queries: queriesOf(readIdx),
+			Detail: detail, Converts: len(readIdx),
 			EstGain: r.gain(func(rs []score.Result, s *score.Signals) {
-				flip(rs, unnamedIdx)
+				flip(rs, readIdx)
 				if unstructured {
 					s.QuestionHeadings, s.CitableBlock = true, true
 				}
@@ -340,7 +331,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 				top = b
 			}
 		}
-		add(Fix{Key: "comparison", Category: "content", Title: "Publish a comparison page against " + top, Artifact: "comparison", Queries: queriesOf(vsIdx), Displaces: top,
+		add(Fix{Key: "comparison", Category: "content", Title: "Publish a comparison page against " + top, Artifact: "comparison", Queries: queriesOf(vsIdx), Displaces: top, Converts: len(vsIdx),
 			Detail: "Engines answer comparison queries from pages that compare directly. Without one, they lean on the competitor's page and put them first.",
 			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) {
 				flip(rs, vsIdx)
@@ -358,7 +349,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		}
 	}
 	if len(wrongIdx) > 0 {
-		add(Fix{Key: "accuracy", Category: "accuracy", Title: "Correct the facts engines get wrong about you", Artifact: "entity_page", Queries: queriesOf(wrongIdx),
+		add(Fix{Key: "accuracy", Category: "accuracy", Title: "Correct the facts engines get wrong about you", Queries: queriesOf(wrongIdx), Converts: len(wrongIdx),
 			Detail: "Some answers describe you inaccurately. State prices, features and location plainly on your site so engines stop guessing.",
 			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) {
 				for _, i := range wrongIdx {
@@ -893,9 +884,6 @@ func applyAnalysis(r *Rating, a llm.Analysis) {
 	}
 	for i := range r.Fixes {
 		if c, ok := copyByID[r.Fixes[i].ID]; ok {
-			if c.Title != "" {
-				r.Fixes[i].Title = c.Title
-			}
 			if c.Detail != "" {
 				r.Fixes[i].Detail = c.Detail
 			}
