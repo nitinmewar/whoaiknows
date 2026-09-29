@@ -2,19 +2,17 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 // The Overview's four blocks (spec/26 §4). A block is a titled question the
-// page answers, in order, and the title is the question — not a noun. The rule
-// above it is what separates one answer from the next; the first block has
-// none because the page head already drew one.
-export function Block({ title, lead, action, link, children, first }: {
+// page answers, in order, and the title is the question — not a noun. Space,
+// not a rule, separates one answer from the next (spec/30 §4).
+export function Block({ title, lead, action, link, children }: {
   title: string
   lead?: ReactNode
   action?: ReactNode
   link?: ReactNode
   children: ReactNode
-  first?: boolean
 }) {
   return (
-    <section className={cn('min-w-0', !first && 'border-t border-rule pt-7')}>
+    <section className="min-w-0">
       <div className="mb-3 flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="min-w-0">
           <h2 className="min-w-0 text-xl font-normal leading-tight tracking-[-0.018em]">{title}</h2>
