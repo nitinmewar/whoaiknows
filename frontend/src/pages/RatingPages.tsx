@@ -2,17 +2,21 @@ import type { ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Alert, Box, Button as MuiButton, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
+import { ChevronDownIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { FixCard } from '../components/app/FixCard'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { cn } from '@/lib/utils'
+import { FixCard, FixRow } from '../components/app/FixCard'
 import { useApp, useSiteRating } from '../AppLayout'
 import { BrandRow, Card, Eyebrow, PageHead, Scroller, Tag, tabular } from '../components/ui'
 import BotMatrix from '../components/BotMatrix'
 import { EarnSection } from '../components/Earn'
 import { NoSite } from './Lists'
 import {
-  bucketLabel, buckets, getFixesDone, pagePath, safeURL, sourceTypeLabel,
+  getFixesDone, pagePath, safeURL, sourceTypeLabel,
   type Fix, type Fixes, type PageNote, type Rating,
 } from '../api'
+import { converts, rankFixes, unreadLine } from '../overview'
 import { useTokens } from '../theme'
 import { fullReportLink } from '../plan'
 
@@ -188,14 +192,28 @@ function ReadPage({ page: pg, you }: { page: PageNote; you: string }) {
 }
 
 
-// These keys come from the engines' answers, not the site, so no re-crawl can
-// ever confirm them (the set is pinned by TestVerifyReadsTheSignalsAgain).
 
-// verification is what the re-crawl found: a date it went live, what is still
-// missing, or that this fix is not one the site can answer for (spec/21 §4.1).
-// Empty until the worker has looked.
+// The sentence a human would open with when no engine read the site
+// (spec/30 §4), with the one place that acts on it. Shared with the Overview.
+export function UnreadNote({ r }: { r: Rating }) {
+  const line = unreadLine(r)
+  if (!line) return null
+  return (
+    <div className="min-w-0">
+      <p className="max-w-[60ch] text-lg leading-relaxed">{line}</p>
+      <Button asChild variant="link" size="sm" className="mt-1 px-0">
+        <RouterLink to="/app/sources">See the pages they read</RouterLink>
+      </Button>
+    </div>
+  )
+}
+
+// Two groups, not four buckets (spec/30 §4): fixes that change answers, as
+// cards, and hygiene, as rows that open. Bucket and effort are labels on the
+// fix, never headings.
 export function FixesPage() {
   const [saved, setSaved] = useState<Fixes>({ fixes: [], candidates: [] })
+  const [earnOpen, setEarnOpen] = useState(false)
   useEffect(() => {
     let cancelled = false
     getFixesDone().then((r) => { if (!cancelled) setSaved(r) }).catch(() => {})
@@ -206,62 +224,65 @@ export function FixesPage() {
       {(r, full) => {
         // The drafts' own fixes sit beside the run's: copy that is written
         // and waiting to be published (spec/22 §3).
-        const fixes = [...(r.Fixes ?? []), ...(saved.candidates ?? [])]
+        const fixes = rankFixes([...(r.Fixes ?? []), ...(saved.candidates ?? [])])
         const byKey = new Map(saved.fixes.map((d) => [d.key, d]))
         const total = fixes.reduce((a, f) => a + (f.EstGain || 0), 0)
-        // A bucket with nothing in it is left out, except technical and earn:
-        // the crawler matrix lives in one and the pages to earn a mention on in
-        // the other, and neither is a fix card. Fixes from a rating stored
-        // before spec 22 carry no bucket at all and keep the old flat list.
-        const all = buckets.map((b) => [b, fixes.filter((f) => f.Bucket === b)] as const)
-        const groups = all.some(([, list]) => list.length)
-          ? all.filter(([b, list]) => list.length || b === 'technical' || b === 'earn')
-          : []
-        const loose = fixes.filter((f) => !f.Bucket || !buckets.includes(f.Bucket))
-        // The SAME component the Overview's "what should I change this week"
-        // renders (spec/26 §5) — one card, six fields, one place to change it.
-        const card = (f: Fix) => (
-          <FixCard
-            key={f.Key || f.ID}
-            fix={f}
-            rank={fixes.indexOf(f) + 1}
-            rating={r}
-            domain={r.Domain}
-            done={byKey.get(f.Key)}
-            onChange={setSaved}
-            diagnoses={r.Diagnoses}
-          />
-        )
+        const answers = fixes.filter((f) => converts(f) > 0)
+        const hygiene = fixes.filter((f) => converts(f) === 0)
+        const props = (f: Fix) => ({
+          fix: f, rating: r, domain: r.Domain,
+          done: byKey.get(f.Key), onChange: setSaved, diagnoses: r.Diagnoses,
+        })
         return (
-          <div className="flex min-w-0 flex-col gap-7">
+          <div className="flex min-w-0 flex-col gap-10">
             <PageHead
               title="Fixes"
-              lead={`Grouped by the kind of work, cheapest to own first, and ranked inside each group. ${total ? `${total} points available in total.` : ''}`}
+              lead={total ? `${fixes.length} fixes, ${total} points available.` : undefined}
               action={
                 <Button asChild variant="outline" size="sm">
                   <RouterLink to={`${full}#artifacts`}>Paste-ready code</RouterLink>
                 </Button>
               }
             />
-            {groups.map(([b, list]) => (
-              <section key={b} className="flex min-w-0 flex-col gap-3">
-                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-3">
-                  <h2 className="min-w-0 text-xl font-normal leading-tight tracking-[-0.018em]">{bucketLabel[b]}</h2>
-                  {!!list.length && (
-                    <span className="flex-none font-mono text-[11px] tabular-nums text-muted-foreground">
-                      +{list.reduce((a, f) => a + (f.EstGain || 0), 0)} points expected
-                    </span>
-                  )}
-                </div>
-                {list.map(card)}
-                {b === 'technical' && <BotMatrix fallback={r.BotAudit} />}
-                {!list.length && b === 'technical' && (
-                  <p className="text-sm text-muted-foreground">Nothing to fix here.</p>
+            <UnreadNote r={r} />
+
+            {fixes.length > 0 && (
+              <section className="flex min-w-0 flex-col gap-3">
+                <h2 className="text-xl font-normal leading-tight tracking-[-0.018em]">Changes answers</h2>
+                {!answers.length && !unreadLine(r) && (
+                  <p className="text-sm text-muted-foreground">No fix in this run changes an answer. The pages below are where rivals get named.</p>
                 )}
-                {b === 'earn' && <EarnSection share={r.Overall.ExternalShare} anyCitations={!!r.Sources?.length} />}
+                {answers.map((f, i) => <FixCard key={f.Key || f.ID} {...props(f)} lead={i === 0} />)}
+                {/* The pages that cite rivals and not you, kept one click away. */}
+                <Collapsible open={earnOpen} onOpenChange={setEarnOpen}>
+                  <CollapsibleTrigger className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-ink">
+                    <ChevronDownIcon className={cn('size-3.5 transition-transform duration-150', earnOpen && 'rotate-180')} />
+                    Pages that cite competitors and not you
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="mt-3">
+                    <EarnSection share={r.Overall.ExternalShare} anyCitations={!!r.Sources?.length} />
+                  </CollapsibleContent>
+                </Collapsible>
               </section>
-            ))}
-            {loose.map(card)}
+            )}
+
+            {fixes.length > 0 && (
+              <section className="flex min-w-0 flex-col gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-xl font-normal leading-tight tracking-[-0.018em]">Readable to AI</h2>
+                  <p className="mt-1 max-w-[72ch] text-sm text-muted-foreground">
+                    These make your site easier for assistants to read. They are worth their points and nothing more.
+                  </p>
+                </div>
+                {hygiene.length > 0 && (
+                  <ul className="min-w-0 overflow-hidden rounded-md border border-rule bg-card">
+                    {hygiene.map((f) => <FixRow key={f.Key || f.ID} {...props(f)} />)}
+                  </ul>
+                )}
+                <BotMatrix fallback={r.BotAudit} />
+              </section>
+            )}
+
             {!fixes.length && (
               <p className="text-sm text-muted-foreground">Nothing obvious to fix. Track it weekly to keep it that way.</p>
             )}

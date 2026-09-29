@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { CheckIcon, ChevronDownIcon, CopyIcon, ExternalLinkIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -8,32 +8,24 @@ import { cn } from '@/lib/utils'
 import { useApp } from '../../AppLayout'
 import { planMeta } from '../../plan'
 import {
-  ApiError, bucketLabel, categoryLabel, markFixDone, requestRewrite, unmarkFix,
-  type Artifact, type Diagnosis, type Fix, type FixDone, type Fixes,
+  ApiError, markFixDone, requestOutreach, requestRewrite, unmarkFix,
+  type Bucket, type Diagnosis, type Fix, type FixDone, type Fixes, type Rating,
 } from '../../api'
 import { busyAction } from '../busy'
 
-// The fix card, spec/26 §5: a work item with six fields in a fixed order, and
-// the SAME component on the Overview and the Fixes page. It used to be a row
-// whose artifact was a link to a tab on another page — "Never a link to an
-// artifacts area" is the spec's word, so the artifact is inline behind a
-// disclosure here.
-//
-// The six, in order: title as an instruction · chips · Why · Change this ·
-// How we'll verify · Mark done.
+// The fix, spec/30 §4: the SAME component on the Overview and the Fixes page.
+// A fix that changes answers is a card (`FixCard`); hygiene is a one-line row
+// that opens (`FixRow`). Both open onto one body: why, the questions, the one
+// action, Mark done, and how we verify, in that order and without labels —
+// type size and spacing carry the order, not boxes inside the card.
 
 const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 
-// Field 5. One sentence per fix kind. Spec/26 PR 1 puts this table in Go so
-// the Monday brief can read it too; until that PR lands it lives here, which
-// is the whole of what the frontend needs and none of what it does not.
-// ponytail: duplicated in Go when the brief ships — move it, do not copy it.
-//
-// `unverifiable` is carried over verbatim from the Fixes page this card
-// replaced: three kinds of fix cannot be checked by re-reading the customer's
-// own site, and saying "we re-read it within a day" about them would be a
-// promise the worker never keeps.
+// One sentence per fix kind. Three kinds of fix cannot be checked by
+// re-reading the customer's own site, and saying "we re-read it within a day"
+// about them would be a promise the worker never keeps.
+// ponytail: duplicated in Go when the Monday brief ships — move it, do not copy it.
 const unverifiable = (key: string) => key === 'comparison' || key === 'accuracy' || key.startsWith('presence:')
 
 const verifyLine = (f: Fix, page: string): string => {
@@ -62,8 +54,8 @@ const count = (f: Fix, noun: string) => {
   return n ? `${n} ${n === 1 ? noun : noun + 's'}` : `${noun}s`
 }
 
-// Field 4's target. Go already knows the page for a rewrite and for the
-// signals measured on the homepage; everything else is "a new page".
+// Go already knows the page for a rewrite and for the signals measured on the
+// homepage; everything else is "a new page".
 const homepageFix = ['definition', 'structure', 'faq', 'accuracy']
 function fixTarget(key: string, domain: string): string {
   if (!domain) return ''
@@ -75,10 +67,7 @@ function fixTarget(key: string, domain: string): string {
 }
 
 // When Go has not told us the exact page, the category still says what KIND
-// of page this acts on — and it is the only thing we know. "A new page." was
-// printed for all three fixes on the real account, where it was true of one:
-// a third-party presence fix is about somebody else's site, and correcting
-// what engines get wrong is about a page that already exists.
+// of page this acts on, and it is the only thing we know.
 function whichPage(f: Fix): string {
   switch (f.Category) {
     case 'content': return 'A new page.'
@@ -91,11 +80,11 @@ function whichPage(f: Fix): string {
 }
 
 // The audit's findings carry their artifact as content; every other fix
-// carries the KIND of one of the run's artifacts, which is looked up here so
-// the content can be shown in place instead of linked to.
+// carries the KIND of one of the run's artifacts, looked up here so the
+// content can be shown in place instead of linked to.
 const fromAudit = (key: string) => key === 'sitemap' || key.startsWith('bot_blocked:') || key.startsWith('broken:')
 
-function artifactBody(f: Fix, artifacts: Artifact[] | null | undefined): { title: string; body: string } | null {
+function artifactBody(f: Fix, artifacts: Rating['Artifacts']): { title: string; body: string } | null {
   if (!f.Artifact) return null
   if (fromAudit(f.Key)) {
     return { title: f.Key.startsWith('broken:') ? 'The pages' : f.Key === 'sitemap' ? 'Your robots.txt, corrected' : 'The setting', body: f.Artifact }
@@ -106,29 +95,29 @@ function artifactBody(f: Fix, artifacts: Artifact[] | null | undefined): { title
 }
 
 // One click costs one model call, so the button holds while the job is queued
-// and then opens the draft, which waits for the worker on its own.
-function Rewrite({ fix, url }: { fix: Fix; url: string }) {
+// and then opens the draft, which waits for the worker on its own. Rewrite
+// and outreach are the same shape: ask, then open the draft.
+function DraftButton({ busyVerb, label, start }: { busyVerb: string; label: string; start: () => Promise<{ id: number }> }) {
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   return (
     <>
       <Button
-        variant="outline"
         size="sm"
-        {...busyAction(busy, 'Reading the page', 'Rewrite this page')}
+        {...busyAction(busy, busyVerb, label)}
         onClick={async () => {
           setBusy(true)
           setErr(null)
           try {
-            navigate(`/app/drafts/${(await requestRewrite(url, fix.Key)).id}`)
+            navigate(`/app/drafts/${(await start()).id}`)
           } catch (x) {
-            setErr(x instanceof ApiError ? x.message : 'Could not start that rewrite.')
+            setErr(x instanceof ApiError ? x.message : 'Could not start that draft.')
             setBusy(false)
           }
         }}
       />
-      {err && <p className="mt-1 w-full text-sm text-bad">{err}</p>}
+      {err && <p className="w-full text-sm text-bad">{err}</p>}
     </>
   )
 }
@@ -150,37 +139,97 @@ function CopyLine({ text }: { text: string }) {
   )
 }
 
-// A labelled field. The label is the mono ui-label at 11px, which is the one
-// uppercase appearance a block is allowed.
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="min-w-0 border-t border-rule px-4 py-3">
-      <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">{label}</p>
-      <div className="mt-1.5 min-w-0 text-sm">{children}</div>
-    </div>
-  )
-}
+const effortLabel: Record<string, string> = { S: 'Small job', M: 'Medium job', L: 'Large job' }
 
-export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, rank }: {
+type Props = {
   fix: Fix
-  rating: { Artifacts?: Artifact[] | null }
+  rating: Pick<Rating, 'Artifacts' | 'Sources' | 'Overall'>
   domain: string
   done?: FixDone
   onChange: (r: Fixes) => void
   diagnoses?: Diagnosis[] | null
-  rank?: number
-}) {
+}
+
+// The small labels: what kind of work, how big. Never sections (spec/30 §4).
+// Where the work happens. A rating stored before spec 22 has no Bucket, so
+// it is derived from the Category the fix does carry.
+const whereLabel: Record<Bucket, string> = {
+  earn: 'On another site', create: 'A new page', refresh: 'An existing page', technical: 'Technical',
+}
+const bucketOf = (f: Fix): Bucket =>
+  f.Bucket ?? (f.Category === 'presence' ? 'earn' : f.Category === 'entity' ? 'create' : f.Category === 'technical' ? 'technical' : 'refresh')
+
+// The count is shown only when the run counted it: `converts()`'s fallback
+// for older ratings decides the grouping and never reaches the screen.
+function meta(f: Fix, attempted: number): string[] {
+  return [
+    f.Converts ? `Changes ${f.Converts} of ${attempted} answers` : '',
+    whereLabel[bucketOf(f)],
+    f.Effort ? effortLabel[f.Effort] : '',
+  ].filter(Boolean)
+}
+
+const points = (f: Fix) =>
+  f.EstGain > 0 ? <span className="flex-none font-mono text-sm tabular-nums text-muted-foreground">+{f.EstGain} pts</span> : null
+
+// A fix worth answers: title and points first, the rest under it.
+export function FixCard({ lead, ...p }: Props & { lead?: boolean }) {
+  const f = p.fix
+  return (
+    <article className="min-w-0 rounded-md border border-rule bg-card p-4 md:p-5">
+      <div className="flex min-w-0 items-baseline gap-3">
+        <h3 className={cn('min-w-0 flex-1 font-medium leading-snug', lead ? 'text-lg' : 'text-base')}>{f.Title}</h3>
+        {points(f)}
+      </div>
+      <p className="mt-1 text-[13px] text-muted-foreground">{meta(f, p.rating.Overall.Attempted).join(' · ')}</p>
+      <FixBody {...p} />
+    </article>
+  )
+}
+
+// A hygiene fix: one line that opens onto the same body. Rendered inside the
+// caller's one bordered list, so it draws no box of its own.
+export function FixRow(p: Props) {
+  const [open, setOpen] = useState(false)
+  const f = p.fix
+  return (
+    <li className="min-w-0 border-t border-rule first:border-t-0">
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left hover:bg-sunken/60">
+          <ChevronDownIcon className={cn('size-3.5 flex-none text-muted-foreground transition-transform duration-150', open && 'rotate-180')} />
+          <span className="min-w-0 flex-1 text-sm">{f.Title}</span>
+          {p.done && <Badge tone={p.done.verified_at ? 'good' : 'neutral'}>{p.done.verified_at ? 'Verified' : 'Done'}</Badge>}
+          {points(f)}
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="min-w-0 px-4 pb-4 pl-10">
+            <p className="text-[13px] text-muted-foreground">{meta(f, p.rating.Overall.Attempted).join(' · ')}</p>
+            <FixBody {...p} />
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
+  )
+}
+
+function FixBody({ fix: f, rating, domain, done, onChange, diagnoses }: Props) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [allQs, setAllQs] = useState(false)
   // Both callers are /app pages, so the layout's account is in context.
   const entitled = planMeta(useApp().me.user).entitled
 
   const target = fixTarget(f.Key, domain)
   const art = artifactBody(f, rating.Artifacts)
-  // Field 3's second line: the question this fix is about, and who wins it.
-  const diag = diagnoses?.find((d) => f.Queries?.includes(d.Query))
-  const winner = diag?.Winners?.[0] || f.Displaces
+  const diagBy = new Map((diagnoses ?? []).map((d) => [d.Query, d]))
+  const qs = f.Queries ?? []
+  const shownQs = allQs ? qs : qs.slice(0, 3)
+  const likely = qs.map((q) => diagBy.get(q)?.Why).find(Boolean)
+  // A presence fix names a host; outreach needs one of its pages the run cited.
+  const outreachURL = f.Key.startsWith('presence:')
+    ? rating.Sources?.find((s) => s.Host === f.Sources?.[0])?.URLs?.[0]
+    : undefined
 
   async function toggle() {
     setBusy(true)
@@ -194,113 +243,73 @@ export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, ran
     }
   }
 
+  // The one action, whichever the fix has: an open draft, paste, outreach, or
+  // a rewrite. Rewrite and outreach are model calls, so they need a live plan.
+  let action: ReactNode = null
+  if (f.Key.startsWith('rewrite:') && f.Artifact) {
+    action = <Button asChild size="sm"><RouterLink to={`/app/drafts/${f.Artifact}`}>Open the draft</RouterLink></Button>
+  } else if (art) {
+    action = (
+      <CollapsibleTrigger asChild>
+        <Button size="sm">
+          <ChevronDownIcon className={cn('transition-transform duration-150', pasteOpen && 'rotate-180')} />
+          Ready to paste
+        </Button>
+      </CollapsibleTrigger>
+    )
+  } else if (outreachURL && entitled) {
+    action = <DraftButton busyVerb="Drafting" label="Draft outreach" start={() => requestOutreach(outreachURL)} />
+  } else if (target && entitled) {
+    action = <DraftButton busyVerb="Reading the page" label="Rewrite this page" start={() => requestRewrite(target, f.Key)} />
+  }
+
   return (
-    <article className="min-w-0 rounded-md border border-rule bg-card">
-      {/* 1 · the title, as an instruction. 2 · the chips, gain last and
-          smallest, because it is the least certain thing on the card. */}
-      <header className="min-w-0 px-4 py-3">
-        <div className="flex min-w-0 items-baseline gap-2">
-          {rank != null && (
-            <span className="flex-none font-mono text-[13px] tabular-nums text-faint">
-              {String(rank).padStart(2, '0')}
-            </span>
-          )}
-          <h3 className="min-w-0 text-base font-medium leading-snug">{f.Title}</h3>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <Badge>{f.Bucket ? bucketLabel[f.Bucket] : categoryLabel[f.Category] ?? f.Category}</Badge>
-          {f.Effort && <Badge tone="outline">{f.Effort}</Badge>}
-          {!!f.Queries?.length && (
-            <Badge tone="outline">{f.Queries.length} of your questions</Badge>
-          )}
-          {f.EstGain > 0 && (
-            <span className="ml-auto flex-none font-mono text-[11px] tabular-nums text-muted-foreground">
-              +{f.EstGain} points expected
-            </span>
-          )}
-        </div>
-      </header>
+    <Collapsible open={pasteOpen} onOpenChange={setPasteOpen} className="min-w-0">
+      {f.Detail && <p className="mt-3 max-w-[72ch] text-sm text-muted-foreground">{f.Detail}</p>}
 
-      {/* 3 · Why. Two lines of evidence: what the run measured, then the
-          question lost and who took it. */}
-      {(f.Detail || winner || diag) && (
-        <Field label="Why">
-          {f.Detail && <p className="max-w-[75ch] text-muted-foreground">{f.Detail}</p>}
-          {diag && (
-            <p className="mt-1 max-w-[75ch] text-muted-foreground">
-              <span className="text-ink">&ldquo;{diag.Query}&rdquo;</span>
-              {winner ? ` · ${winner} is named there` : ' · no engine named you there'}
-              {diag.Hosts?.length ? `, citing ${diag.Hosts[0]}` : ''}.
-            </p>
+      {qs.length > 0 && (
+        <ul className="mt-3 min-w-0 space-y-1 text-sm">
+          {shownQs.map((q) => {
+            const winner = diagBy.get(q)?.Winners?.[0]
+            return (
+              <li key={q} className="min-w-0 break-words">
+                &ldquo;{q}&rdquo;
+                {winner && <span className="text-muted-foreground"> · {winner} is named there</span>}
+              </li>
+            )
+          })}
+          {qs.length > 3 && (
+            <li>
+              <button type="button" onClick={() => setAllQs(!allQs)}
+                className="text-sm text-muted-foreground underline decoration-rule underline-offset-[0.2em] hover:text-ink">
+                {allQs ? 'Show fewer' : `${qs.length - 3} more ${qs.length - 3 === 1 ? 'question' : 'questions'}`}
+              </button>
+            </li>
           )}
-          {/* "Likely:" and only when we read the page — spec/26 §0. */}
-          {diag?.Why && <p className="mt-1 max-w-[75ch] text-muted-foreground">Likely: {diag.Why}</p>}
-        </Field>
+        </ul>
       )}
+      {/* "Likely:" and only when we read the page (spec/26 §0). */}
+      {likely && <p className="mt-2 max-w-[72ch] text-sm text-muted-foreground">Likely: {likely}</p>}
 
-      {/* 4 · Change this: the exact page, and the artifact INLINE behind a
-          disclosure. Never a link to an artifacts area (spec/26 §5). */}
-      <Field label="Change this">
-        <p className="break-words">
-          {target ? (
-            <a className="text-ink underline decoration-rule underline-offset-[0.2em] hover:decoration-current"
-              href={target} target="_blank" rel="noopener noreferrer">
-              {target.replace(/^https?:\/\//, '')}
-              <ExternalLinkIcon className="ml-1 inline size-3 align-[-1px]" />
-            </a>
-          ) : (
-            <span className="text-muted-foreground">{whichPage(f)}</span>
-          )}
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {f.Key.startsWith('rewrite:') && f.Artifact && (
-            <Button asChild variant="outline" size="sm">
-              <RouterLink to={`/app/drafts/${f.Artifact}`}>Open the draft</RouterLink>
-            </Button>
-          )}
-          {/* A rewrite is a model call, so it belongs to a live plan like the
-              rest of the spending. A plan that ended keeps the fix and the
-              paste-ready artifact below; what it loses is having us write a
-              new one. The footer carries the single offer, so this goes
-              quietly rather than adding a second pitch to the same card. */}
-          {target && entitled && !f.Key.startsWith('rewrite:') && <Rewrite fix={f} url={target} />}
-        </div>
-        {art && (
-          <Collapsible open={open} onOpenChange={setOpen} className="mt-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <CollapsibleTrigger asChild>
-                <Button variant="outline" size="sm">
-                  <ChevronDownIcon className={cn('transition-transform duration-150', open && 'rotate-180')} />
-                  Ready to paste
-                </Button>
-              </CollapsibleTrigger>
-              {open && <CopyLine text={art.body} />}
-            </div>
-            <CollapsibleContent>
-              <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">{art.title}</p>
-              <pre className="mt-1 max-h-96 overflow-auto rounded-md bg-sunken p-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words">
-                {art.body}
-              </pre>
-            </CollapsibleContent>
-          </Collapsible>
-        )}
-      </Field>
+      <p className="mt-3 min-w-0 break-words text-[13px] text-muted-foreground">
+        {target ? (
+          <a className="underline decoration-rule underline-offset-[0.2em] hover:text-ink hover:decoration-current"
+            href={target} target="_blank" rel="noopener noreferrer">
+            {target.replace(/^https?:\/\//, '')}
+            <ExternalLinkIcon className="ml-1 inline size-3 align-[-1px]" />
+          </a>
+        ) : whichPage(f)}
+      </p>
 
-      {/* 5 · How we'll verify. */}
-      <Field label="How we&rsquo;ll verify">
-        <p className="max-w-[75ch] text-muted-foreground">{verifyLine(f, target)}</p>
-      </Field>
-
-      {/* 6 · Mark done. Marking one queues a re-crawl of the page and
-          freezes the baseline the next run is judged against, so it needs a
-          live plan (POST /api/site/fixes/done is `active`). A plan that ended
-          still reads this whole card and can still take the fix back — DELETE
-          queues nothing — so only the one arm that spends is locked, and it is
-          locked rather than left to answer 402 under the customer's hand. */}
-      <footer className="flex min-w-0 flex-wrap items-center gap-2 border-t border-rule px-4 py-3">
+      {/* Marking one done queues a re-crawl and freezes the baseline, so it
+          needs a live plan. A plan that ended can still take a fix back —
+          DELETE queues nothing — so only the arm that spends is locked. */}
+      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+        {action}
+        {art && pasteOpen && <CopyLine text={art.body} />}
         {entitled || done ? (
           <Button
-            variant={done ? 'ghost' : 'default'}
+            variant={done ? 'ghost' : 'outline'}
             size="sm"
             onClick={toggle}
             {...busyAction(busy, done ? 'Taking it back' : 'Marking done', done ? 'Not done after all' : 'Mark done')}
@@ -310,9 +319,7 @@ export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, ran
             <Button asChild variant="outline" size="sm">
               <RouterLink to="/app/billing">Start the plan</RouterLink>
             </Button>
-            <span className="text-sm text-muted-foreground">
-              Marking a fix done starts the check that it went live.
-            </span>
+            <span className="text-sm text-muted-foreground">Marking a fix done starts the check that it went live.</span>
           </>
         )}
         {done && (
@@ -321,8 +328,18 @@ export function FixCard({ fix: f, rating, domain, done, onChange, diagnoses, ran
           </Badge>
         )}
         {err && <span className="text-sm text-bad">{err}</span>}
-      </footer>
-    </article>
+      </div>
+
+      {art && (
+        <CollapsibleContent>
+          <p className="mt-3 text-[13px] text-muted-foreground">{art.title}</p>
+          <pre className="mt-1 max-h-96 overflow-auto rounded-md bg-sunken p-3 font-mono text-[13px] leading-relaxed whitespace-pre-wrap break-words">
+            {art.body}
+          </pre>
+        </CollapsibleContent>
+      )}
+
+      <p className="mt-3 max-w-[72ch] text-[13px] text-muted-foreground">{verifyLine(f, target)}</p>
+    </Collapsible>
   )
 }
-

@@ -22,6 +22,7 @@ import { usePageTitle } from '../title'
 //   (none)     losses, no fix marked done  → 4.4 absent, 4.3 carries the line
 //   done       one fix marked done         → 4.4 present
 //   no-losses  every question named        → 4.2's named-everywhere sentence
+//   uncited    no answer read the site     → spec/30 §4's opening sentence
 
 const q = sample.Queries
 
@@ -62,11 +63,23 @@ const rating: Rating = {
   Fixes: [...(sample.Fixes ?? [])].sort((a, b) => (b.Artifact ? 1 : 0) - (a.Artifact ? 1 : 0)).map((f, i) => ({
     ...f,
     Effort: (['S', 'M', 'L'] as const)[i % 3],
-    Bucket: (['create', 'refresh', 'technical'] as const)[i % 3],
+    Bucket: f.Category === 'presence' ? 'earn' as const : f.Category === 'technical' ? 'technical' as const : 'create' as const,
     Detail: f.Detail || 'Engines answered this question four times and cited a review site every time; nothing on your own domain answers it.',
     Displaces: i === 0 ? 'River City Bicycles' : '',
+    Converts: f.Key === 'llms' ? 0 : f.Queries?.length ?? 0,
   })),
 }
+
+// Spec/30 §0's run: the engines never opened the site, so on-site content
+// converts nothing and only the presence fix changes answers.
+const uncited: Rating = {
+  ...rating,
+  Overall: { ...rating.Overall, Cited: 0 },
+  Results: rating.Results.map((x) => ({ ...x, Cited: false, OwnURLs: null })),
+  Fixes: rating.Fixes!.map((f) => (f.Key.startsWith('presence:') ? f : { ...f, Converts: 0 })),
+}
+
+const byState = (state: string | null) => (state === 'no-losses' ? noLosses : state === 'uncited' ? uncited : rating)
 
 const noLosses: Rating = {
   ...rating,
@@ -148,7 +161,7 @@ export function fixtureAnswer(url: string): Response | null {
     if (state === 'bare') return Response.json({ error: 'no run yet' }, { status: 404 })
     return Response.json({
       slug: 'fixture', domain: rating.Domain, status: 'done', kind: 'weekly', id: 2,
-      created_at: '2026-09-19T09:00:00Z', rating: state === 'no-losses' ? noLosses : rating,
+      created_at: '2026-09-19T09:00:00Z', rating: byState(state),
     })
   }
   if (url.includes('/api/site/fixes')) {
@@ -173,7 +186,12 @@ export function fixtureAnswer(url: string): Response | null {
       })),
     })
   }
-  if (url.includes('/api/site/opportunities')) return Response.json({ items: [], total: 0 })
+  if (url.includes('/api/site/opportunities')) {
+    return Response.json({ opportunities: [{
+      URL: 'https://www.yelp.com/search?find_desc=bike+fitting&find_loc=Portland', Host: 'yelp.com', Kind: 'review',
+      Answers: 6, Queries: [q[1], q[3]], Competitors: ['River City Bicycles'], Engines: ['chatgpt', 'perplexity'],
+    }] })
+  }
   if (url.includes('/api/')) {
     return Response.json({ error: 'not in the fixture' }, { status: 404 })
   }
@@ -211,7 +229,7 @@ export default function FixturePage() {
   if (Page) return <Page />
   return (
     <Dashboard
-      r={state === 'no-losses' ? noLosses : rating}
+      r={byState(state)}
       full="/r/fixture/full"
       weekly={state !== 'first'}
       ranAt="2026-09-19T09:00:00Z"

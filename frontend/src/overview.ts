@@ -1,7 +1,7 @@
 // The Overview's "where you win, where you lose" and "questions that cite
 // you" lists (spec/23 §3), derived from the run's results so every stored
 // run has them. Ranking rules live here, not in JSX.
-import { engineShort, type Rating, type Result } from './api'
+import { engineShort, type Fix, type Rating, type Result } from './api'
 
 // "58 of 60 answers; 2 Gemini calls failed and were excluded." Every report
 // carries this (spec/26 §0), under the verdict and not on a methodology page,
@@ -87,4 +87,26 @@ export function citedQueries(results: Result[]): CitedQuery[] {
     out.push({ query, engines: hit.map((x) => x.Engine), url: hit.map((x) => x.OwnURLs?.[0]).find(Boolean) })
   }
   return out.sort((a, b) => b.engines.length - a.engines.length || a.query.localeCompare(b.query))
+}
+
+// Answers a fix flips (spec/30 §2). A rating stored before spec 30 has no
+// count: a fix aimed at questions reads as changing answers, one without as
+// hygiene.
+export const converts = (f: Fix): number => f.Converts ?? (f.Queries?.length ? 1 : 0)
+
+// Fixes that change answers first, each group by points. The Overview's top
+// fix and the Fixes page's first card are the same fix because of this.
+export const rankFixes = (fixes: Fix[]): Fix[] =>
+  [...fixes].sort((a, b) => Number(converts(b) > 0) - Number(converts(a) > 0) || b.EstGain - a.EstGain)
+
+// When no answer read our site, the one sentence a human would say
+// (spec/30 §4): which hosts the engines read instead. Null when any answer
+// cited us, or on a rating too old to know.
+export function unreadLine(r: Rating): string | null {
+  if (r.Overall.Cited !== 0) return null
+  const hosts = (r.Sources ?? []).filter((s) => !s.Own).sort((a, b) => b.Count - a.Count).slice(0, 3).map((s) => s.Host)
+  const list = hosts.length > 1 ? `${hosts.slice(0, -1).join(', ')} and ${hosts.at(-1)}` : hosts[0]
+  return `No assistant read your site in any of the ${r.Overall.Attempted} answers.` +
+    (list ? ` They answered from ${list}.` : '') +
+    ' Getting on those pages is the only change that reaches these answers.'
 }
