@@ -16,9 +16,6 @@ const DIST = resolve('../internal/api/dist')
 // Inside node_modules so the bundle's bare imports resolve; gitignored.
 const OUT = resolve('node_modules/.prerender')
 const PAGES = { '/': 'index', '/about': 'about', '/privacy': 'privacy', '/terms': 'terms' }
-// Profiles the Organization is the same entity as. Empty until they exist;
-// fill in, never invent.
-const SAME_AS = []
 // One description per page; the homepage keeps index.html's. Without these,
 // every page shipped the homepage's description and og tags, so a shared
 // /privacy unfurled as the homepage and Google was told they were duplicates.
@@ -81,7 +78,6 @@ for (const [path, name] of Object.entries(PAGES)) {
       .replace(/(<meta name="twitter:description" content=")[^"]*/, (_, p1) => p1 + desc)
       .replace(`<meta property="og:url" content="${origin}/" />`, `<meta property="og:url" content="${origin}${path}" />`)
   }
-  if (SAME_AS.length) page = page.replace('"url": "https://whoaiknows.com",', `"url": "https://whoaiknows.com",\n      "sameAs": ${JSON.stringify(SAME_AS)},`)
   if (path === '/') page = page.replace('</head>', landingSchema(body) + '\n  </head>')
   writeFileSync(join(DIST, 'pre', name + '.html'), page)
   console.log(`prerender: ${path} → pre/${name}.html, ${words} words`)
