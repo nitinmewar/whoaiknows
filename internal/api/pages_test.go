@@ -74,6 +74,17 @@ func TestEachMarketingPageOwnsItsHead(t *testing.T) {
 	}
 }
 
+// An Organization with no sameAs and no logo is a name nothing else vouches
+// for: no profile ties the entity to anyone. Only profiles that exist go here.
+func TestTheOrganizationIsLinkedToItsProfiles(t *testing.T) {
+	body := get(t, "/").Body.String()
+	for _, want := range []string{`"sameAs": ["https://x.com/whoaiknows"]`, `"logo": "https://whoaiknows.com/favicon-180.png"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("homepage Organization lacks %s", want)
+		}
+	}
+}
+
 // A rating page is the one page on the site with a fact nobody else has, so
 // Go renders it (spec/28 §2). Everything in it is already in the public JSON;
 // nothing rating.Public strips may appear.
