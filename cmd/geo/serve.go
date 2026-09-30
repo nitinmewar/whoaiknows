@@ -148,7 +148,10 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	ratingID := job.Payload.RatingID
 	progress := progressWriter(ctx, job.Attempts, fmt.Sprintf("rating %d", ratingID),
 		func(c context.Context, raw []byte) error { return d.SetProgress(c, ratingID, raw) })
-	r, err := rating.Run(jctx, deps, job.Payload.Domain, rating.Options{OnProgress: progress})
+	// The free rating asks fewer engines and pays no hidden writer (spec/01).
+	free := deps
+	free.Engines = engine.Free(deps.LLM, os.Getenv("SERPER_API_KEY"))
+	r, err := rating.Run(jctx, free, job.Payload.Domain, rating.Options{OnProgress: progress, Lite: true})
 	if err != nil {
 		log.Printf("job %d %s attempt %d: %v", job.ID, job.Payload.Domain, job.Attempts, err)
 		if job.Attempts >= 3 {

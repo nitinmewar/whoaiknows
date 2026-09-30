@@ -158,6 +158,11 @@ var Models = map[string]string{
 // nothing linking it to the list that gets asked.
 var Names = []string{"chatgpt", "gemini", "perplexity", "aio", "claude"}
 
+// FreeNames is what a free rating asks. Claude is left out: its answers were
+// $0.68 of the $1.41 a free run spent on engines; the free page loses one
+// engine column and paid runs keep all five (spec/01, amended 2026-09-30).
+var FreeNames = []string{"chatgpt", "gemini", "perplexity", "aio"}
+
 // Default returns the engines a run asks. GEO_ENGINES overrides the list.
 //
 // A name with no model behind it used to be dropped without a word, which is
@@ -165,8 +170,16 @@ var Names = []string{"chatgpt", "gemini", "perplexity", "aio", "claude"}
 // now, once per boot — and it will say so the day Grok's removal reaches a
 // deployment whose GEO_ENGINES still lists it, which is the point.
 func Default(c *llm.Client, serperKey string) []Engine {
-	names := Names
-	if v := os.Getenv("GEO_ENGINES"); v != "" {
+	return build(Names, "GEO_ENGINES", c, serperKey)
+}
+
+// Free returns the engines a free rating asks. GEO_FREE_ENGINES overrides.
+func Free(c *llm.Client, serperKey string) []Engine {
+	return build(FreeNames, "GEO_FREE_ENGINES", c, serperKey)
+}
+
+func build(names []string, envKey string, c *llm.Client, serperKey string) []Engine {
+	if v := os.Getenv(envKey); v != "" {
 		names = splitComma(v)
 	}
 	var out []Engine
@@ -177,7 +190,7 @@ func Default(c *llm.Client, serperKey string) []Engine {
 		}
 		m, ok := Models[n]
 		if !ok {
-			log.Printf("warning: GEO_ENGINES names %q, which has no model; it is not being asked", n)
+			log.Printf("warning: %s names %q, which has no model; it is not being asked", envKey, n)
 			continue
 		}
 		out = append(out, &LLMEngine{name: n, model: m, c: c})

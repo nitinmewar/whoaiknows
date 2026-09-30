@@ -26,6 +26,20 @@ The OpenRouter-backed engines are one adapter driven by a config list of
 `{engine, model slug}`. Claude is off in the free rating for cost; enable it
 for paid runs once the spike shows headroom under the weekly $8 ceiling.
 
+**Amended 2026-09-30: the free rating is a lite run.** The code had drifted
+and the free rating asked all five engines and paid every writer. Measured
+per free rating, ten queries each: ChatGPT $0.34, Claude $0.68, Gemini
+$0.32, Perplexity $0.06, AI Overviews $0.01, so $1.41 in answers, plus
+about $0.25 for the judge and three writers, about $1.60 a rating. The
+public page (`rating.Public`) hides the artifacts, the fix detail and the
+per-rival notes, so two of the three writers were paid for output nobody
+saw. A free rating now asks `engine.FreeNames` (everything but Claude,
+`GEO_FREE_ENGINES` overrides) and runs with `Options.Lite`, which skips the
+artifacts and rivals writers. The analysis stays: the headline and each
+diagnosis's why are on the page. Answers $0.73 plus judge and analysis
+about $0.12, about $0.85 a rating, and a day at the default cap of 100 is
+$85 rather than $160. Tracked runs are unchanged.
+
 Cited URLs come from the `annotations[].url_citation.url` array. An adapter
 that answers without any annotations logs a warning: it means search did not
 run and the answer is not what the engine would tell a real user.

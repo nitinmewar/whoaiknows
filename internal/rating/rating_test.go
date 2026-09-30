@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1078,5 +1079,70 @@ func TestVerifyFetchesTheHostInTheRewriteKey(t *testing.T) {
 	}
 	if v := got["rewrite:/pricing"]; v.Verified || v.Unverifiable || v.Note == "" {
 		t.Fatalf("a path-only key is the site's own domain, which has nothing: %+v", v)
+	}
+}
+
+// A lite run is the free rating: the public page hides the artifacts and the
+// per-rival notes, so a lite run never pays the two writers that produce them.
+// The analysis stays, because the headline and each diagnosis's why are shown.
+func TestALiteRunPaysForNoHiddenWriter(t *testing.T) {
+	s := site()
+	defer s.Close()
+	base := router(t)
+	defer base.Close()
+	var artifacts, rivals, analyses atomic.Int32
+	or := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body struct{ Messages []llm.Msg }
+		json.Unmarshal(raw, &body)
+		if len(body.Messages) > 0 {
+			sys := body.Messages[0].Content
+			switch {
+			case strings.Contains(sys, "write website content"), strings.Contains(sys, "FAQ page"):
+				artifacts.Add(1)
+			case strings.Contains(sys, "competitor board"):
+				rivals.Add(1)
+			case strings.Contains(sys, "GEO (generative engine optimization) analyst"):
+				analyses.Add(1)
+			}
+		}
+		req, _ := http.NewRequest(r.Method, base.URL+r.URL.Path, bytes.NewReader(raw))
+		req.Header = r.Header
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer res.Body.Close()
+		io.Copy(w, res.Body)
+	}))
+	defer or.Close()
+	c := llm.New("k", "judge")
+	c.BaseURL = or.URL
+	cr := crawl.NewClient()
+	cr.AllowPrivate = true
+	deps := Deps{
+		Crawler: cr, LLM: c, Concurrency: 4,
+		Engines: []engine.Engine{engine.NewLLM("chatgpt", "gpt/model", c), engine.NewLLM("perplexity", "perp/model", c)},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	r, err := Run(ctx, deps, "acmewidgets.com", Options{BaseURL: s.URL, Queries: 3, Pages: 5, Lite: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if artifacts.Load() != 0 || rivals.Load() != 0 {
+		t.Fatalf("a lite run paid for hidden writers: artifacts=%d rivals=%d", artifacts.Load(), rivals.Load())
+	}
+	if analyses.Load() != 1 || !strings.Contains(r.Headline, "Widgetron owns Perplexity") {
+		t.Fatalf("the analysis is shown on the free page and must still run: calls=%d headline=%q", analyses.Load(), r.Headline)
+	}
+	// The board is counted in Go, so the rivals and their mentions are intact.
+	if len(r.Rivals) == 0 || r.Rivals[0].Name != "Widgetron" || r.Rivals[0].Mentions == 0 {
+		t.Fatalf("rivals: %+v", r.Rivals)
+	}
+	last := r.Stages[len(r.Stages)-1]
+	if last.Name != "analyze" || last.Calls != 1 {
+		t.Fatalf("the analyze stage counts the calls it made: %+v", last)
 	}
 }
