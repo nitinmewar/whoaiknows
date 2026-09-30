@@ -454,10 +454,6 @@ export const allEngines = `All ${COUNT[Object.keys(engineLabel).length] ?? Objec
 // The four things a customer can do about a fix, cheapest to own first
 // (spec/22 §2). Go sets Fix.Bucket; the app only groups and names them.
 export type Bucket = 'technical' | 'refresh' | 'create' | 'earn'
-export const buckets: Bucket[] = ['technical', 'refresh', 'create', 'earn']
-export const bucketLabel: Record<Bucket, string> = {
-  technical: 'Fix something technical', refresh: 'Refresh a page', create: 'Create a page', earn: 'Earn a mention',
-}
 
 export const kindLabel: Record<string, string> = {
   community: 'Community', video: 'Video', review: 'Review site', listicle: 'Listicle', other: 'Other',
@@ -474,12 +470,6 @@ export const citedIn = (answers: number, queries?: number) =>
 export const externalShareLine = (share: number | undefined, anyCitations: boolean) =>
   share == null || !anyCitations ? null
     : `${Math.round(share * 100)}% of the pages engines cite on your questions are not yours.`
-
-// How many external pages cite a rival and not us: counted from the measured
-// list itself (Rating.Opportunities), never from the fix cards, which are
-// capped at eight. No such page, no line.
-export const earnLine = (pages: number) =>
-  pages ? `${pages} ${pages === 1 ? 'page cites' : 'pages cite'} competitors on your questions` : null
 
 // A site that never says who it is for leaves us inferring its buyer, and
 // the report says so (spec/24 3). Ratings stored before it carry no verdict
