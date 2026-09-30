@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"geo/internal/billing"
 	"geo/internal/crawl"
 	"geo/internal/db"
 	"geo/internal/rating"
@@ -45,12 +46,13 @@ func (s *Server) postRewrite(w http.ResponseWriter, r *http.Request, u db.User) 
 	if len(key) > 100 {
 		key = key[:100]
 	}
-	id, err := s.DB.CreateRewrite(ctx, site.ID, req.URL, key)
-	var lim *db.ErrLimited
+	lim := billing.LimitsFor(u.Plan, u.PlanStatus)
+	id, err := s.DB.CreateRewrite(ctx, site.ID, req.URL, key, lim.Rewrites)
+	var over *db.ErrLimited
 	switch {
-	case errors.As(err, &lim):
+	case errors.As(err, &over):
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{
-			"error": fmt.Sprintf("You have used all %d rewrites for this week.", db.MaxRewritesPerWeek)})
+			"error": fmt.Sprintf("You have used all %d rewrites this week on %s.", lim.Rewrites, lim.Name)})
 		return
 	case err != nil:
 		log.Printf("rewrite %d: %v", site.ID, err)

@@ -9,9 +9,9 @@ func TestThePlanTableIsSpec19Section41(t *testing.T) {
 	want := map[string]Plan{
 		// Indie is per domain and monthly only; Company has the annual price;
 		// Starter is neither, which is the author's table of 2026-09-20.
-		"indie":   {Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3, PerDomain: true},
-		"starter": {Key: "starter", Name: "Starter", Price: "$79 a month", Queries: 25, Competitors: 3},
-		"company": {Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, YearPrice: "$1,290 a year"},
+		"indie":   {Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3, Rewrites: 3, Outreach: 5, PerDomain: true},
+		"starter": {Key: "starter", Name: "Starter", Price: "$79 a month", Queries: 25, Competitors: 3, Rewrites: 5, Outreach: 10},
+		"company": {Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, Rewrites: 10, Outreach: 25, YearPrice: "$1,290 a year"},
 	}
 	if len(Plans) != len(want) {
 		t.Fatalf("three plans, got %d", len(Plans))
@@ -60,18 +60,32 @@ func TestPlanKeyResolvesTheLandingsOwnLinksAndRefusesTheRest(t *testing.T) {
 
 func TestLimitsAreThePlansAndAnUnknownPlanGetsTheSmallest(t *testing.T) {
 	for _, p := range Plans {
-		q, c := Limits(p.Key)
-		if q != p.Queries || c != p.Competitors {
-			t.Fatalf("Limits(%s) = %d/%d, want %d/%d", p.Key, q, c, p.Queries, p.Competitors)
+		if got := LimitsFor(p.Key, "active"); got != p {
+			t.Fatalf("LimitsFor(%s) = %+v, want %+v", p.Key, got, p)
 		}
 	}
 	// Not the default plan's: a column that somehow holds something we do not
 	// recognise must not buy the biggest allowance we sell. Capping a paying
 	// customer is visible in a day; over-serving one is invisible for months.
-	smallQ, smallC := Limits(Plans[0].Key)
 	for _, junk := range []string{"", "full", "enterprise", "COMPANY"} {
-		if q, c := Limits(junk); q != smallQ || c != smallC {
-			t.Fatalf("Limits(%q) = %d/%d, want the smallest plan's %d/%d", junk, q, c, smallQ, smallC)
+		if got := LimitsFor(junk, "active"); got != Plans[0] {
+			t.Fatalf("LimitsFor(%q) = %+v, want the smallest plan's", junk, got)
+		}
+	}
+}
+
+// spec/36 §2: users.plan is company before any purchase, so an account that
+// has never paid would otherwise save Company's lists and then have to cut
+// them down on buying Indie. A lapsed account keeps what it bought.
+func TestAnAccountThatNeverPaidGetsTheEntryCaps(t *testing.T) {
+	for _, key := range []string{"indie", "starter", "company"} {
+		if got := LimitsFor(key, "none"); got != Plans[0] {
+			t.Fatalf("LimitsFor(%s, none) = %s, want %s", key, got.Key, Plans[0].Key)
+		}
+	}
+	for _, status := range []string{"active", "past_due", "canceled"} {
+		if got := LimitsFor("company", status); got.Key != "company" {
+			t.Fatalf("LimitsFor(company, %s) = %s, want company", status, got.Key)
 		}
 	}
 }
@@ -163,8 +177,7 @@ func TestTheAnnualProductIsTheSamePlan(t *testing.T) {
 	}
 	// And it is not a plan of its own: the limits of an annual Company are
 	// Company's, never the cheapest plan's fallback.
-	q, comp := Limits("company")
-	if wq, wc := Limits("company/year"); wq == q && wc == comp {
+	if LimitsFor("company/year", "active") == LimitsFor("company", "active") {
 		t.Fatal("'company/year' must not be a plan key; the webhook records 'company'")
 	}
 	// The table says Company is sold annually and Indie is not, which is

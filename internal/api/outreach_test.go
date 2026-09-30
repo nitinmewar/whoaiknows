@@ -90,22 +90,27 @@ func TestOutreachForAReviewSiteIsWrittenWithoutAJob(t *testing.T) {
 	}
 }
 
-// The week's drafts are bounded, and the customer is told by how much.
-func TestOutreachIsLimitedPerWeek(t *testing.T) {
+// The week's drafts are bounded by the plan, and the customer is told by how
+// much and on which plan (spec/36 §1).
+func TestOutreachIsLimitedPerWeekByPlan(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	site := outreachSite(t, s, c)
+	setPlan(t, s, "owner@b.co", "indie")
 	ctx := context.Background()
 	if _, err := s.DB.Exec(ctx, `INSERT INTO drafts (site_id, kind, target)
-		SELECT $1, 'outreach', 'https://reddit.com/r/widgets/1' FROM generate_series(1, $2)`,
-		site.ID, db.MaxOutreachPerWeek); err != nil {
+		SELECT $1, 'outreach', 'https://reddit.com/r/widgets/1' FROM generate_series(1, 5)`, site.ID); err != nil {
 		t.Fatal(err)
 	}
 	st, out := c.post("/api/site/outreach", map[string]string{"url": "https://reddit.com/r/widgets/1"}, true)
-	if st != 429 || !strings.Contains(out["error"].(string), "25") {
-		t.Fatalf("the limit is named: %d %v", st, out)
+	if msg, _ := out["error"].(string); st != 429 || msg != "You have used all 5 outreach drafts this week on Indie." {
+		t.Fatalf("the sixth on Indie: %d %v", st, out)
 	}
 	if n := jobsOfKind(t, s, "outreach"); n != 0 {
 		t.Fatalf("%d jobs queued past the limit", n)
+	}
+	setPlan(t, s, "owner@b.co", "company")
+	if st, out := c.post("/api/site/outreach", map[string]string{"url": "https://reddit.com/r/widgets/1"}, true); st != 201 {
+		t.Fatalf("the sixth on Company: %d %v", st, out)
 	}
 }

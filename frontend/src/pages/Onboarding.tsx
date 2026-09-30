@@ -261,7 +261,7 @@ const nameOf = (list: [string, string][], code: string, fallback: string) =>
 
 export default function OnboardingPage() {
   const { me, reload } = useApp()
-  const caps = limitsFor(me.user.plan)
+  const caps = limitsFor(me.user)
   const navigate = useNavigate()
   const site = me.site
   const [open, setOpen] = useState(1)

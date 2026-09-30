@@ -22,6 +22,14 @@ func activate(t *testing.T, s *Server, email string) {
 	}
 }
 
+func setPlan(t *testing.T, s *Server, email, plan string) {
+	t.Helper()
+	if _, err := s.DB.Exec(context.Background(),
+		`UPDATE users SET plan = $2 WHERE id = $1`, mustUser(t, s, email).ID, plan); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // noPlan takes the fixture's plan away again, for the tests whose subject is
 // what happens without one. ownerWithSite grants it, because every screen it
 // sets up for is behind the plan now.

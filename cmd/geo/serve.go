@@ -209,15 +209,15 @@ func progressWriter(ctx context.Context, attempt int, what string, save func(con
 // It takes the first N. The list has an order the customer set and the first
 // ones are the ones they put first; picking by any other rule would be this
 // function deciding which of their questions matter.
-func planCap(plan string, queries, competitors []string) (maxQueries int, q, c []string) {
-	maxQueries, maxCompetitors := billing.Limits(plan)
-	if len(queries) > maxQueries {
-		queries = queries[:maxQueries]
+func planCap(plan, status string, queries, competitors []string) (maxQueries int, q, c []string) {
+	lim := billing.LimitsFor(plan, status)
+	if len(queries) > lim.Queries {
+		queries = queries[:lim.Queries]
 	}
-	if len(competitors) > maxCompetitors {
-		competitors = competitors[:maxCompetitors]
+	if len(competitors) > lim.Competitors {
+		competitors = competitors[:lim.Competitors]
 	}
-	return maxQueries, queries, competitors
+	return lim.Queries, queries, competitors
 }
 
 // polarClient builds the Polar client with a product per plan.
@@ -597,7 +597,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		return
 	}
 	saved := len(fixed)
-	maxQueries, fixed, comps := planCap(user.Plan, fixed, comps)
+	maxQueries, fixed, comps := planCap(user.Plan, user.PlanStatus, fixed, comps)
 	if len(fixed) < saved {
 		log.Printf("run %d site %d: %s plan asks %d of %d saved questions", runID, siteID, user.Plan, len(fixed), saved)
 	}

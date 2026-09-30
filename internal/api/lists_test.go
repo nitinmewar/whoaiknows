@@ -93,10 +93,12 @@ func TestListsAreSeededAndReplacedWhole(t *testing.T) {
 }
 
 // The caps a test account has: users.plan defaults to billing.Default, so
-// every account these tests make is on the Company plan. Read through
-// billing.Limits rather than written as 50 and 5, so a change to the plan
+// every account these tests make is on the Company plan (ownerWithSite also
+// activates it, so it is not held to the entry caps). Read through
+// billing.LimitsFor rather than written as 50 and 5, so a change to the plan
 // table moves the tests with it.
-var fullQueries, fullRivals = billing.Limits(billing.Default)
+var full = billing.LimitsFor(billing.Default, "active")
+var fullQueries, fullRivals = full.Queries, full.Competitors
 
 func TestListsRejectOverTheCapAndLeaveTheStoredListAlone(t *testing.T) {
 	s, srv := testServer(t)

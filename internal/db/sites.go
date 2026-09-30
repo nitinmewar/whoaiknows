@@ -115,7 +115,7 @@ const deadRunsToRetire = 2
 
 // The query and competitor caps used to be constants here, 50 and 5 for
 // everyone. They are per-plan now and live with the plan table:
-// billing.Limits(user.Plan). spec/21 §8.
+// billing.LimitsFor(user.Plan, user.PlanStatus). spec/21 §8.
 
 func (d *DB) SiteByUser(ctx context.Context, userID int64) (Site, error) {
 	return scanSite(d.QueryRow(ctx, `

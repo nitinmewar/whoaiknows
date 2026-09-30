@@ -21,7 +21,7 @@ type User struct {
 	PlanStatus   string // none|active|past_due|canceled
 	// Plan is which tier was bought: a billing.Plans key. Never empty — the
 	// column is NOT NULL DEFAULT billing.Default — so it is safe to hand
-	// straight to billing.Limits. It says nothing about whether the plan is
+	// straight to billing.LimitsFor. It says nothing about whether the plan is
 	// live; that is PlanStatus and Entitled.
 	Plan              string
 	PeriodEnd         *time.Time

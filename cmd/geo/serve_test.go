@@ -85,7 +85,7 @@ func TestAFailedDraftIsFinishedOnceAndNeverRetried(t *testing.T) {
 	cr.AllowPrivate = true
 	deps := rating.Deps{Crawler: cr, LLM: lc}
 
-	draftID, err := d.CreateRewrite(ctx, site.ID, pages.URL+"/pricing", "faq")
+	draftID, err := d.CreateRewrite(ctx, site.ID, pages.URL+"/pricing", "faq", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestAFailedDraftIsFinishedOnceAndNeverRetried(t *testing.T) {
 	// A JavaScript shell is not a failure: the draft keeps the sentence the
 	// worker wrote for it and no model is asked.
 	calls = 0
-	shellID, err := d.CreateRewrite(ctx, site.ID, pages.URL+"/shell", "")
+	shellID, err := d.CreateRewrite(ctx, site.ID, pages.URL+"/shell", "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestRewriteProofIsFoundUnderTheOldPathKeyToo(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
 	site := draftSite(t, d)
-	id, err := d.CreateRewrite(ctx, site.ID, "https://blog.acme.com/pricing", "")
+	id, err := d.CreateRewrite(ctx, site.ID, "https://blog.acme.com/pricing", "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestALongJobKeepsItsLockFresh(t *testing.T) {
 	cr.AllowPrivate = true
 	deps := rating.Deps{Crawler: cr, LLM: llm.New("k", "judge")}
 
-	if _, err := d.CreateRewrite(ctx, site.ID, pages.URL+"/pricing", ""); err != nil {
+	if _, err := d.CreateRewrite(ctx, site.ID, pages.URL+"/pricing", "", 10); err != nil {
 		t.Fatal(err)
 	}
 	job, err := d.ClaimJob(ctx)
@@ -318,8 +318,9 @@ func TestADowngradeCapsTheRunAndKeepsTheList(t *testing.T) {
 	}
 	rivals := []string{"One", "Two", "Three", "Four", "Five"}
 
-	indieQ, indieC := billing.Limits("indie")
-	maxQ, q, c := planCap("indie", saved, rivals)
+	indie := billing.LimitsFor("indie", "active")
+	indieQ, indieC := indie.Queries, indie.Competitors
+	maxQ, q, c := planCap("indie", "active", saved, rivals)
 	if maxQ != indieQ || len(q) != indieQ || len(c) != indieC {
 		t.Fatalf("Indie must run %d/%d, got %d/%d (ceiling %d)", indieQ, indieC, len(q), len(c), maxQ)
 	}
@@ -336,18 +337,27 @@ func TestADowngradeCapsTheRunAndKeepsTheList(t *testing.T) {
 
 	// The same account back on Company runs the lot again, from the same
 	// stored list: the downgrade cost them nothing permanent.
-	companyQ, companyC := billing.Limits("company")
-	if _, q, c = planCap("company", saved, rivals); len(q) != companyQ || len(c) != companyC {
+	company := billing.LimitsFor("company", "active")
+	companyQ, companyC := company.Queries, company.Competitors
+	if _, q, c = planCap("company", "active", saved, rivals); len(q) != companyQ || len(c) != companyC {
 		t.Fatalf("Company must run %d/%d, got %d/%d", companyQ, companyC, len(q), len(c))
 	}
 
 	// A list already under the cap is passed through untouched.
-	if _, q, c = planCap("company", saved[:3], rivals[:1]); len(q) != 3 || len(c) != 1 {
+	if _, q, c = planCap("company", "active", saved[:3], rivals[:1]); len(q) != 3 || len(c) != 1 {
 		t.Fatalf("a short list is not padded or trimmed: %d %d", len(q), len(c))
 	}
 	// An unrecognised plan gets the smallest plan's ceiling, never the
-	// biggest: the same direction billing.Limits falls.
-	if _, q, _ = planCap("", saved, rivals); len(q) != indieQ {
+	// biggest: the same direction billing.LimitsFor falls.
+	if _, q, _ = planCap("", "active", saved, rivals); len(q) != indieQ {
 		t.Fatalf("an unknown plan must run the smallest allowance, got %d", len(q))
+	}
+	// spec/36 §2: an account that never paid runs Indie's allowance whatever
+	// users.plan says, and a lapsed Company account keeps Company's.
+	if _, q, _ = planCap("company", "none", saved, rivals); len(q) != indieQ {
+		t.Fatalf("status none must run Indie's %d, got %d", indieQ, len(q))
+	}
+	if _, q, _ = planCap("company", "canceled", saved, rivals); len(q) != companyQ {
+		t.Fatalf("a lapsed Company account keeps %d, got %d", companyQ, len(q))
 	}
 }

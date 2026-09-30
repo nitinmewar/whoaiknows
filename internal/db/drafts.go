@@ -8,15 +8,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// MaxRewritesPerWeek is how many page rewrites one site may ask for in seven
-// days. It is a flat number until plans exist: spec/21 §8 adds the column and
-// spec/22 §7 the per-plan values (Indie 3, Company 10).
-const MaxRewritesPerWeek = 10
-
-// MaxOutreachPerWeek is the same for outreach drafts (spec/21 §8, spec/22 §7:
-// Indie 5, Company 25).
-const MaxOutreachPerWeek = 25
-
 // Draft is one piece of copy written for the customer to publish or send.
 // Body is nil while the job runs and when it failed; Error is then the
 // sentence the page shows instead.
@@ -32,17 +23,17 @@ type Draft struct {
 }
 
 // CreateRewrite counts the week's rewrites, stores the draft and queues its
-// job in one transaction, so two clicks at once cannot slip past the limit.
-// Over it, the error is *ErrLimited.
-func (d *DB) CreateRewrite(ctx context.Context, siteID int64, url, fixKey string) (int64, error) {
-	return d.createDraft(ctx, siteID, "rewrite", url, fixKey, nil, MaxRewritesPerWeek)
+// job in one transaction, so two clicks at once cannot slip past max, the
+// plan's weekly number. Over it, the error is *ErrLimited.
+func (d *DB) CreateRewrite(ctx context.Context, siteID int64, url, fixKey string, max int) (int64, error) {
+	return d.createDraft(ctx, siteID, "rewrite", url, fixKey, nil, max)
 }
 
 // CreateOutreach is the same for one external page (spec/22 §4.3). A body
 // given here is a draft Go already wrote (the review-site checklist): it is
 // stored finished and no job is queued.
-func (d *DB) CreateOutreach(ctx context.Context, siteID int64, url string, body []byte) (int64, error) {
-	return d.createDraft(ctx, siteID, "outreach", url, "", body, MaxOutreachPerWeek)
+func (d *DB) CreateOutreach(ctx context.Context, siteID int64, url string, body []byte, max int) (int64, error) {
+	return d.createDraft(ctx, siteID, "outreach", url, "", body, max)
 }
 
 // createDraft counts this kind's week, stores the row and queues its job in

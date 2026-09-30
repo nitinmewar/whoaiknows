@@ -24,6 +24,10 @@ type Plan struct {
 	Price       string // as a button label says it
 	Queries     int
 	Competitors int
+	// Rewrites and Outreach are how many drafts of each kind one site may ask
+	// for in seven days. Each is a paid model call (spec/36 §1).
+	Rewrites int
+	Outreach int
 	// YearPrice is the annual price, empty when the plan is only sold
 	// monthly. Polar's product carries its own recurring interval, so an
 	// annual Company is a second Polar PRODUCT and not a second price on
@@ -46,12 +50,12 @@ type Plan struct {
 // It is not a plan of its own: an annual Company account is on Company.
 const yearly = "/year"
 
-// Plans is ordered cheapest first. Limits reads that order when it has to
+// Plans is ordered cheapest first. LimitsFor reads that order when it has to
 // fall back, so the fallback is the least the product owes anyone.
 var Plans = []Plan{
-	{Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3, PerDomain: true},
-	{Key: "starter", Name: "Starter", Price: "$79 a month", Queries: 25, Competitors: 3},
-	{Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, YearPrice: "$1,290 a year"},
+	{Key: "indie", Name: "Indie", Price: "$29 a month", Queries: 10, Competitors: 3, Rewrites: 3, Outreach: 5, PerDomain: true},
+	{Key: "starter", Name: "Starter", Price: "$79 a month", Queries: 25, Competitors: 3, Rewrites: 5, Outreach: 10},
+	{Key: "company", Name: "Company", Price: "$129 a month", Queries: 50, Competitors: 5, Rewrites: 10, Outreach: 25, YearPrice: "$1,290 a year"},
 }
 
 // Default is what users.plan holds before a webhook has said otherwise, and
@@ -100,20 +104,27 @@ func PlanByKey(key string) (Plan, bool) {
 	return Plan{}, false
 }
 
-// Limits is what a plan may spend: the caps that were db.MaxQueries = 50 and
-// db.MaxCompetitors = 5 for every account alike.
+// LimitsFor is what an account may spend: its plan's row, whose Name is the
+// plan a refusal names. Every cap in the API and the worker reads it and
+// nothing reads the table's numbers another way.
 //
-// An unrecognised plan string gets the cheapest plan's limits rather than the
-// default plan's. That is the conservative direction on purpose: the column
-// can only hold something unrecognised through an operator edit or a key
-// renamed without a migration, and of the two ways to be wrong, capping a
+// An account that has never paid (status "none") gets the cheapest plan's
+// caps whatever users.plan says. That column defaults to Company before any
+// purchase, so without this an unpaid account saved 50 questions, bought
+// Indie, and had to delete 40 before the editor took a save (spec/36 §2). A
+// lapsed account keeps what it bought: it can still edit, it just cannot run.
+//
+// An unrecognised plan string also gets the cheapest plan's limits rather
+// than the default plan's. That is the conservative direction on purpose: the
+// column can only hold something unrecognised through an operator edit or a
+// key renamed without a migration, and of the two ways to be wrong, capping a
 // paying customer's list is visible to them and to support within a day,
 // while handing a $29 customer the $129 allowance is invisible for as long as
 // they keep paying.
-func Limits(plan string) (queries, competitors int) {
+func LimitsFor(plan, status string) Plan {
 	p, ok := PlanByKey(plan)
-	if !ok {
-		p = Plans[0]
+	if !ok || status == "none" {
+		return Plans[0]
 	}
-	return p.Queries, p.Competitors
+	return p
 }

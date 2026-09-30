@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"geo/internal/billing"
 	"geo/internal/db"
 	"geo/internal/llm"
 	"geo/internal/rating"
@@ -48,12 +49,13 @@ func (s *Server) postOutreach(w http.ResponseWriter, r *http.Request, u db.User)
 		// has the checklist already, so the draft is finished here.
 		body, _ = json.Marshal(llm.ReviewChecklist(rating.OutreachBrief(&rt, o)))
 	}
-	id, err := s.DB.CreateOutreach(ctx, site.ID, req.URL, body)
-	var lim *db.ErrLimited
+	lim := billing.LimitsFor(u.Plan, u.PlanStatus)
+	id, err := s.DB.CreateOutreach(ctx, site.ID, req.URL, body, lim.Outreach)
+	var over *db.ErrLimited
 	switch {
-	case errors.As(err, &lim):
+	case errors.As(err, &over):
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{
-			"error": fmt.Sprintf("You have used all %d outreach drafts for this week.", db.MaxOutreachPerWeek)})
+			"error": fmt.Sprintf("You have used all %d outreach drafts this week on %s.", lim.Outreach, lim.Name)})
 	case err != nil:
 		log.Printf("outreach %d: %v", site.ID, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})

@@ -30,8 +30,8 @@ func TestThePlanTableMatchesTheApp(t *testing.T) {
 		// The exact line plan.ts is written with. Formatting is part of the
 		// contract on purpose: a loose regex over four numbers is how a
 		// mirror test passes while the mirror is wrong.
-		want := fmt.Sprintf("{ key: '%s', name: '%s', price: '%s', queries: %d, rivals: %d, perDomain: %t, yearPrice: '%s' },",
-			p.Key, p.Name, p.Price, p.Queries, p.Competitors, p.PerDomain, p.YearPrice)
+		want := fmt.Sprintf("{ key: '%s', name: '%s', price: '%s', queries: %d, rivals: %d, rewrites: %d, outreach: %d, perDomain: %t, yearPrice: '%s' },",
+			p.Key, p.Name, p.Price, p.Queries, p.Competitors, p.Rewrites, p.Outreach, p.PerDomain, p.YearPrice)
 		if !strings.Contains(src, want) {
 			t.Errorf("%s must contain the line for %s:\n  %s", path, p.Key, want)
 		}
