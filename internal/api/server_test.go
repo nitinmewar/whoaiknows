@@ -169,10 +169,10 @@ func TestRateFlow(t *testing.T) {
 	}
 	st, out := c.post("/api/rate", good, true)
 	slug, _ := out["slug"].(string)
-	if st != 201 || !strings.HasPrefix(slug, "example-com-") || out["existing"] != false {
+	if st != 201 || !strings.HasPrefix(slug, "example-com-") || out["existing"] != false || out["shared"] != false {
 		t.Fatalf("good: %d %v", st, out)
 	}
-	if st, out2 := c.post("/api/rate", good, true); st != 201 || out2["slug"] != slug || out2["existing"] != true {
+	if st, out2 := c.post("/api/rate", good, true); st != 201 || out2["slug"] != slug || out2["existing"] != true || out2["shared"] != false {
 		t.Fatalf("dup domain: %d %v", st, out2)
 	}
 	if st, out := c.get("/api/r/" + slug); st != 200 || out["status"] != "pending" || out["rating"] != nil {
@@ -187,7 +187,7 @@ func TestResultPayloadAndSPAFallback(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ctx := context.Background()
-	slug, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}

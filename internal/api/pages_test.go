@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"geo/internal/engine"
 	"geo/internal/rating"
@@ -92,7 +93,7 @@ func TestARatingPageIsReadableWithoutJavaScript(t *testing.T) {
 	s, srv := testServer(t)
 	s.BaseURL = "https://example.test"
 	ctx := context.Background()
-	slug, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,15 +135,31 @@ func TestARatingPageIsReadableWithoutJavaScript(t *testing.T) {
 	if strings.Contains(body, "SECRET") {
 		t.Error("the answer text is the paid report and must not be rendered")
 	}
-	if strings.Contains(body, `content="noindex"`) {
-		t.Error("a finished rating is indexable")
+	// Unlisted unless the owner opted in (spec/34 §1): anyone can rate any
+	// domain, so a low score under a brand's name is not ours to index.
+	if !strings.Contains(body, `<meta name="robots" content="noindex" />`) {
+		t.Error("a finished rating not in Featured must be noindex")
+	}
+	s.Featured = []string{slug}
+	if _, body := page("/r/" + slug); !strings.Contains(body, `<meta name="robots" content="index, follow" />`) {
+		t.Error("a featured rating is indexable")
+	}
+	// featured() drops malformed entries, so one never indexes anything.
+	s.Featured = []string{slug + "/x"}
+	if _, body := page("/r/" + slug); !strings.Contains(body, `content="noindex"`) {
+		t.Error("a malformed Featured entry indexed a page")
+	}
+	s.Featured = nil
+	// The run date sits by the score (spec/34 §3), without JavaScript too.
+	if !strings.Contains(body, "Rated today") {
+		t.Error("rating page lacks its date line")
 	}
 	// The paid report stays a shell: it renders the paywall.
 	if _, body := page("/r/" + slug + "/full"); !strings.Contains(body, `<div id="root"></div>`) {
 		t.Error("/r/{slug}/full should be the shell")
 	}
 	// Customer and engine text is escaped, not trusted.
-	slug2, _, _ := s.DB.CreateRating(ctx, "evil.example", "c@d.co", "ip2", s.Limits)
+	slug2, _, _, _ := s.DB.CreateRating(ctx, "evil.example", "c@d.co", "ip2", s.Limits)
 	job2, _ := s.DB.ClaimJob(ctx)
 	raw2, _ := json.Marshal(rating.Rating{Domain: "evil.example", Headline: "<script>alert(1)</script>", Overall: score.Breakdown{Score: 1}})
 	s.DB.FinishRating(ctx, job2.Payload.RatingID, raw2, 0, "")
@@ -166,6 +183,19 @@ func TestAnUnknownRatingIsA404(t *testing.T) {
 	}
 	if !strings.Contains(string(body), `<div id="root">`) {
 		t.Error("the 404 must still be the app, so the reader sees the not-found screen")
+	}
+}
+
+// The date line reads as an age for a month, then as the date (spec/34 §3).
+func TestRatedAgo(t *testing.T) {
+	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
+	for ago, want := range map[time.Duration]string{
+		0: "today", 23 * time.Hour: "today", 24 * time.Hour: "yesterday", 47 * time.Hour: "yesterday",
+		17 * 24 * time.Hour: "17 days ago", 29 * 24 * time.Hour: "29 days ago", 30 * 24 * time.Hour: "31 August 2026",
+	} {
+		if got := ratedAgo(now.Add(-ago), now); got != want {
+			t.Errorf("%v ago: %q, want %q", ago, got, want)
+		}
 	}
 }
 
@@ -230,7 +260,7 @@ func TestTheCSRFCookieStillReachesEveryoneWhoPosts(t *testing.T) {
 // shared cache holding it would serve a stale score to everyone.
 func TestARatingPageIsNeverPubliclyCached(t *testing.T) {
 	s, srv := testServer(t)
-	slug, _, err := s.DB.CreateRating(context.Background(), "acme.com", "a@b.co", "ip", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(context.Background(), "acme.com", "a@b.co", "ip", s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}

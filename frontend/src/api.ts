@@ -231,7 +231,7 @@ const post = <T,>(path: string, body?: unknown) =>
   call<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) })
 
 export const createRating = (domain: string, email: string) =>
-  post<{ slug: string; existing: boolean }>('/api/rate', { domain, email })
+  post<{ slug: string; existing: boolean; shared: boolean }>('/api/rate', { domain, email })
 
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.

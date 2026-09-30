@@ -37,12 +37,13 @@ func TestCreateRatingLimits(t *testing.T) {
 	ctx := context.Background()
 	lim := Limits{PerEmail: 2, PerIPPerDay: 3, DailyCap: 4}
 
-	slug, existing, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", lim)
+	slug, existing, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", lim)
 	if err != nil || existing || slug == "" {
 		t.Fatal(slug, existing, err)
 	}
-	// Same domain within 30 days returns the existing rating instead of a new one.
-	slug2, existing, err := d.CreateRating(ctx, "acme.com", "b@x.com", "ip2", lim)
+	// The same person asking for the same domain within 30 days gets their
+	// own rating back instead of a new one (spec/34 §2).
+	slug2, existing, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip2", lim)
 	if err != nil || !existing || slug2 != slug {
 		t.Fatal(slug2, existing, err)
 	}
@@ -53,26 +54,87 @@ func TestCreateRatingLimits(t *testing.T) {
 		t.Fatalf("jobs = %d", n)
 	}
 	// Per email.
-	if _, _, err := d.CreateRating(ctx, "two.com", "a@x.com", "ip1", lim); err != nil {
+	if _, _, _, err := d.CreateRating(ctx, "two.com", "a@x.com", "ip1", lim); err != nil {
 		t.Fatal(err)
 	}
 	var lim1 *ErrLimited
-	if _, _, err := d.CreateRating(ctx, "three.com", "a@x.com", "ip9", lim); !errors.As(err, &lim1) || lim1.Reason != "email" {
+	if _, _, _, err := d.CreateRating(ctx, "three.com", "a@x.com", "ip9", lim); !errors.As(err, &lim1) || lim1.Reason != "email" {
 		t.Fatalf("want email limit, got %v", err)
 	}
 	// Per IP.
-	if _, _, err := d.CreateRating(ctx, "three.com", "c@x.com", "ip1", lim); err != nil {
+	if _, _, _, err := d.CreateRating(ctx, "three.com", "c@x.com", "ip1", lim); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := d.CreateRating(ctx, "four.com", "d@x.com", "ip1", lim); !errors.As(err, &lim1) || lim1.Reason != "ip" {
+	if _, _, _, err := d.CreateRating(ctx, "four.com", "d@x.com", "ip1", lim); !errors.As(err, &lim1) || lim1.Reason != "ip" {
 		t.Fatalf("want ip limit, got %v", err)
 	}
 	// Global daily cap (3 created so far, cap 4).
-	if _, _, err := d.CreateRating(ctx, "four.com", "d@x.com", "ip5", lim); err != nil {
+	if _, _, _, err := d.CreateRating(ctx, "four.com", "d@x.com", "ip5", lim); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := d.CreateRating(ctx, "five.com", "e@x.com", "ip6", lim); !errors.As(err, &lim1) || lim1.Reason != "daily" {
+	if _, _, _, err := d.CreateRating(ctx, "five.com", "e@x.com", "ip6", lim); !errors.As(err, &lim1) || lim1.Reason != "daily" {
 		t.Fatalf("want daily cap, got %v", err)
+	}
+}
+
+// A rating is yours (spec/34 §2): the dedupe key is domain and email, and a
+// per-domain cap of three fresh ratings in 30 days bounds a pile-on, past
+// which the newest done rating comes back marked shared.
+func TestARatingIsYours(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	lim := Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 99}
+	create := func(email string) (string, bool, bool) {
+		t.Helper()
+		slug, existing, shared, err := d.CreateRating(ctx, "acme.com", email, "ip-"+email, lim)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slug, existing, shared
+	}
+	finish := func(slug, status string) {
+		t.Helper()
+		if _, err := d.Exec(ctx, "UPDATE free_ratings SET status = $2 WHERE slug = $1", slug, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	a, existing, shared := create("a@x.com")
+	if existing || shared {
+		t.Fatal("first rating is fresh")
+	}
+	if again, existing, shared := create("a@x.com"); again != a || !existing || shared {
+		t.Fatalf("same email reuses its own rating: %s %v %v", again, existing, shared)
+	}
+	b, existing, _ := create("b@x.com")
+	if b == a || existing {
+		t.Fatal("a different email gets a fresh rating")
+	}
+	// A failed row neither counts toward the cap nor is handed back.
+	failed, _, _ := create("f@x.com")
+	finish(failed, "failed")
+	if again, existing, _ := create("f@x.com"); again == failed || existing {
+		t.Fatal("a failed rating is never reused")
+	}
+	finish(a, "done")
+	finish(b, "done")
+	// Three live ratings now: a, b and f's retry. The next email is past the cap.
+	if _, err := d.Exec(ctx, "UPDATE free_ratings SET created_at = created_at - interval '1 hour' WHERE slug = $1", a); err != nil {
+		t.Fatal(err)
+	}
+	got, existing, shared := create("c@x.com")
+	if got != b || !existing || !shared {
+		t.Fatalf("past the cap: want the newest done rating %s shared, got %s %v %v", b, got, existing, shared)
+	}
+	var n int
+	d.QueryRow(ctx, "SELECT count(*) FROM free_ratings WHERE domain = 'acme.com'").Scan(&n)
+	if n != 4 {
+		t.Fatalf("rows = %d, want 4 (a, b, the failed one, its retry)", n)
+	}
+	// Ratings older than 30 days do not count toward the cap.
+	d.Exec(ctx, "UPDATE free_ratings SET created_at = now() - interval '31 days'")
+	if _, existing, _ := create("c@x.com"); existing {
+		t.Fatal("old ratings still count")
 	}
 }
 
@@ -80,7 +142,7 @@ func TestJobClaimFinish(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
 	lim := Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 9}
-	slug, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", lim)
+	slug, _, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", lim)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +231,7 @@ func TestMigrationsApplyInOrder(t *testing.T) {
 func TestAHeartbeatHoldsTheLockAndSilenceReleasesIt(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
-	if _, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 9}); err != nil {
+	if _, _, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 9}); err != nil {
 		t.Fatal(err)
 	}
 	j, err := d.ClaimJob(ctx)
