@@ -174,8 +174,8 @@ func host(raw string) string {
 	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 }
 
-// fixCandidates builds fixes from evidence. Copy is filled by the LLM later;
-// the rule-based title and detail stay as the fallback.
+// fixCandidates builds fixes from evidence. Titles are always these; the LLM
+// later rewrites only the detail, and the rule-based detail is the fallback.
 func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 	var fixes []Fix
 	add := func(f Fix) {
