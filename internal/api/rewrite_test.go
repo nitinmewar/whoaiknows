@@ -233,22 +233,28 @@ func TestRewriteDraftIsMadeListedAndBecomesAFix(t *testing.T) {
 	}
 }
 
-// Rewrites cost a model call each, so a site gets a fixed number per week and
-// the refusal says what the number is (spec/22 §3, §7).
-func TestRewritesAreCappedPerWeek(t *testing.T) {
+// Rewrites cost a model call each, so a site gets the plan's number per week
+// and the refusal names the plan and the number (spec/36 §1).
+func TestRewritesAreCappedPerWeekByPlan(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ownerWithSite(t, s, c)
-	activate(t, s, "owner@b.co")
-	for i := range db.MaxRewritesPerWeek {
-		if st, out := c.post("/api/site/rewrite", map[string]string{"url": "https://acme.com/pricing"}, true); st != 201 {
+	setPlan(t, s, "owner@b.co", "indie")
+	post := func() (int, map[string]any) {
+		return c.post("/api/site/rewrite", map[string]string{"url": "https://acme.com/pricing"}, true)
+	}
+	for i := range 3 {
+		if st, out := post(); st != 201 {
 			t.Fatalf("rewrite %d: %d %v", i, st, out)
 		}
 	}
-	st, out := c.post("/api/site/rewrite", map[string]string{"url": "https://acme.com/pricing"}, true)
-	msg, _ := out["error"].(string)
-	if st != 429 || !strings.Contains(msg, fmt.Sprint(db.MaxRewritesPerWeek)) {
-		t.Fatalf("over the weekly limit: %d %v", st, out)
+	st, out := post()
+	if msg, _ := out["error"].(string); st != 429 || msg != "You have used all 3 rewrites this week on Indie." {
+		t.Fatalf("the fourth on Indie: %d %v", st, out)
+	}
+	setPlan(t, s, "owner@b.co", "company")
+	if st, out := post(); st != 201 {
+		t.Fatalf("the fourth on Company: %d %v", st, out)
 	}
 }
 

@@ -262,7 +262,7 @@ export type Me = {
 export const me = () => call<Me>('/api/me')
 
 // The tracked lists. A PUT sends the whole list and gets the stored list back.
-// The caps are the account's plan's — `limitsFor(me.user.plan)` in plan.ts —
+// The caps are the account's plan's — `limitsFor(me.user)` in plan.ts —
 // and no longer two constants here that "mirrored" two Go constants with
 // nothing checking that they still did.
 export type Query = { id: number; text: string; source: 'auto' | 'user' }

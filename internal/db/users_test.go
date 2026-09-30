@@ -204,7 +204,7 @@ func TestThePlanIsReadBackThroughEveryUserLookup(t *testing.T) {
 		}
 	}
 	// And a brand-new account is on the default plan, never the empty string:
-	// billing.Limits is handed this value directly.
+	// billing.LimitsFor is handed this value directly.
 	fresh, err := d.CreateUser(ctx, "fresh@b.co", "x")
 	if err != nil {
 		t.Fatal(err)

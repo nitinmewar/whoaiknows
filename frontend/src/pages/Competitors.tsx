@@ -124,7 +124,7 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
   const was = lastShare(points)
   const own = r.ShareOfVoice?.find((x) => x.Own)
   const ourRank = ownRank(r)
-  const full = (tracked?.length ?? 0) >= limitsFor(useApp().me.user.plan).rivals
+  const full = (tracked?.length ?? 0) >= limitsFor(useApp().me.user).rivals
   const delta = (name: string) => (was[name] === undefined || now[name] === undefined ? undefined : Math.round((now[name] - was[name]) * 10) / 10)
   // Bar-in-row. The fill lives in the frozen brand cell rather than on the
   // whole row because that cell is sticky and paints over everything behind
@@ -294,7 +294,7 @@ function LegacyBoard({ r }: { r: Rating }) {
 
 export default function CompetitorsPage() {
   const { me } = useApp()
-  const maxRivals = limitsFor(me.user.plan).rivals
+  const maxRivals = limitsFor(me.user).rivals
   const [tracked, setTracked] = useState<string[] | null>(null)
   const [points, setPoints] = useState<SharePoint[]>([])
   const [entered, setEntered] = useState<string[]>([])

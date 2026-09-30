@@ -58,8 +58,7 @@ func (s *Server) createSite(w http.ResponseWriter, r *http.Request, u db.User) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "That rating could not be found.", "field": "slug"})
 			return
 		}
-		_, maxCompetitors := billing.Limits(u.Plan)
-		queries, competitors := seedFrom(row.Result, maxCompetitors)
+		queries, competitors := seedFrom(row.Result, billing.LimitsFor(u.Plan, u.PlanStatus).Competitors)
 		site, err = s.DB.ClaimSite(ctx, u.ID, req.Slug, u.Email, queries, competitors)
 		if errors.Is(err, db.ErrNotFound) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{

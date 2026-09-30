@@ -15,6 +15,7 @@ import (
 
 	"geo/internal/auth"
 	"geo/internal/billing"
+	"geo/internal/rating"
 )
 
 var whsec = "whsec_" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
@@ -412,7 +413,8 @@ func TestTheSmallPlanIsCappedAtWhatItBuys(t *testing.T) {
 	if _, err := s.DB.Exec(context.Background(), `UPDATE users SET plan = 'indie' WHERE id = $1`, u.ID); err != nil {
 		t.Fatal(err)
 	}
-	starterQueries, starterRivals := billing.Limits("indie")
+	indie, _ := billing.PlanByKey("indie")
+	starterQueries, starterRivals := indie.Queries, indie.Competitors
 	if starterQueries >= fullQueries || starterRivals >= fullRivals {
 		t.Fatalf("this test is only meaningful while Indie is smaller: %d/%d vs %d/%d", starterQueries, starterRivals, fullQueries, fullRivals)
 	}
@@ -452,5 +454,57 @@ func TestTheSmallPlanIsCappedAtWhatItBuys(t *testing.T) {
 	}
 	if st, out := c.put("/api/site/queries", map[string]any{"queries": list(fullQueries, "buying question %d")}, true); st != 200 {
 		t.Fatalf("the Company plan still takes %d: %d %v", fullQueries, st, out)
+	}
+}
+
+// spec/36 §2: users.plan is company before any purchase, so an account that
+// has never paid was seeded Company's caps. The editors are behind everPaid,
+// so the one place an unpaid account meets a cap is claiming its free rating:
+// that seeded five rivals, the account bought Indie, and the editor refused
+// every save until two were deleted. Until it pays it gets Indie's caps.
+func TestAnAccountThatNeverPaidGetsTheEntryCaps(t *testing.T) {
+	s, srv := testServer(t)
+	s.Billing = billing.New("polar_oat_test", whsec, "prod_company", "")
+	c := newClient(t, srv)
+	ctx := context.Background()
+	slug, _, _, err := s.DB.CreateRating(ctx, "acme.com", "owner@b.co", "ip", s.Limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _ := s.DB.ClaimJob(ctx)
+	raw, _ := json.Marshal(rating.Rating{Domain: "acme.com", Queries: []string{"best widgets"},
+		Competitors: []rating.Competitor{{Name: "One"}, {Name: "Two"}, {Name: "Three"}, {Name: "Four"}, {Name: "Five"}}})
+	if err := s.DB.FinishRating(ctx, job.Payload.RatingID, raw, 0.4, ""); err != nil {
+		t.Fatal(err)
+	}
+	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	u := mustUser(t, s, "owner@b.co")
+	if u.Plan != "company" || u.PlanStatus != "none" {
+		t.Fatalf("the fixture must be unpaid on the default plan: %q %q", u.Plan, u.PlanStatus)
+	}
+	if st, _ := c.post("/api/site", map[string]string{"slug": slug}, true); st != 201 {
+		t.Fatalf("claim: %d", st)
+	}
+	site, _ := s.DB.SiteByUser(ctx, u.ID)
+	if got, _ := s.DB.Competitors(ctx, site.ID); len(got) != 3 {
+		t.Fatalf("an unpaid account is seeded Indie's 3 rivals, got %v", got)
+	}
+
+	body := []byte(fmt.Sprintf(`{"type":"subscription.active","data":{"id":"sub_1","status":"active",
+		"current_period_end":"2036-10-09T10:00:00Z","modified_at":"2026-09-30T10:00:00Z","customer_id":"cus_1",
+		"customer":{"id":"cus_1","email":"owner@b.co","external_id":"%d"},"product_id":"prod_company"}}`, u.ID))
+	if st, out := c.webhook("evt_s36", body, billing.Sign(whsec, "evt_s36", time.Now(), body)); st != 200 {
+		t.Fatalf("webhook: %d %v", st, out)
+	}
+	list := make([]string, 50)
+	for i := range list {
+		list[i] = fmt.Sprintf("buying question %d", i)
+	}
+	if st, out := c.put("/api/site/queries", map[string]any{"queries": list}, true); st != 200 {
+		t.Fatalf("the same account on an active Company plan saves 50: %d %v", st, out)
+	}
+	if st, out := c.put("/api/site/competitors", map[string]any{"competitors": []string{"One", "Two", "Three", "Four", "Five"}}, true); st != 200 {
+		t.Fatalf("and 5 rivals: %d %v", st, out)
 	}
 }

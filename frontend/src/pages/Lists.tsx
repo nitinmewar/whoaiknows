@@ -287,7 +287,7 @@ function WorthTracking({ add, has, full }: { add: (text: string) => void; has: (
 export function QueriesPage() {
   const { me } = useApp()
   // The caps are the account's plan's, not the app's. plan.ts holds the table.
-  const caps = limitsFor(me.user.plan)
+  const caps = limitsFor(me.user)
   if (!me.site) return <NoSite />
   // Market used to sit under this list. It governs every run, not the query
   // list, so it lives on Settings now and the page is one thing again.
@@ -308,7 +308,7 @@ export function QueriesPage() {
 
 // The tracked list, for the Competitors page to render below the board.
 export function CompetitorList({ level, refresh }: { level?: 'page' | 'section'; refresh?: number }) {
-  const caps = limitsFor(useApp().me.user.plan)
+  const caps = limitsFor(useApp().me.user)
   return (
     <ListEditor
       title="Tracked competitors"

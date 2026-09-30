@@ -13,9 +13,9 @@ type User = Me['user']
 // mirror cannot drift silently. Keep the shape of these lines: that test
 // matches them literally.
 export const PLANS = [
-  { key: 'indie', name: 'Indie', price: '$29 a month', queries: 10, rivals: 3, perDomain: true, yearPrice: '' },
-  { key: 'starter', name: 'Starter', price: '$79 a month', queries: 25, rivals: 3, perDomain: false, yearPrice: '' },
-  { key: 'company', name: 'Company', price: '$129 a month', queries: 50, rivals: 5, perDomain: false, yearPrice: '$1,290 a year' },
+  { key: 'indie', name: 'Indie', price: '$29 a month', queries: 10, rivals: 3, rewrites: 3, outreach: 5, perDomain: true, yearPrice: '' },
+  { key: 'starter', name: 'Starter', price: '$79 a month', queries: 25, rivals: 3, rewrites: 5, outreach: 10, perDomain: false, yearPrice: '' },
+  { key: 'company', name: 'Company', price: '$129 a month', queries: 50, rivals: 5, rewrites: 10, outreach: 25, perDomain: false, yearPrice: '$1,290 a year' },
 ] as const
 
 // perDomain: the price is per tracked domain, not per account (spec/19
@@ -50,14 +50,15 @@ export const period = (p: { price: string; perDomain: boolean }) =>
 export const DEFAULT_PLAN: PlanKey = 'company'
 
 // A plan by key, falling back to the smallest — the same direction Go's
-// billing.Limits falls: an unrecognised key must not buy the biggest
+// billing.LimitsFor falls: an unrecognised key must not buy the biggest
 // allowance we sell.
 export const planFor = (key: string) => PLANS.find(p => p.key === key) ?? PLANS[0]
 
-// What the account may fill its lists with. The caps used to be two frozen
-// numbers in api.ts (50 and 5) that "mirrored" Go constants nothing checked.
-export const limitsFor = (key: string) => {
-  const p = planFor(key)
+// What the account may fill its lists with: billing.LimitsFor. An account
+// that has never paid gets the cheapest plan's caps whatever users.plan says,
+// because the server refuses anything over them (spec/36 §2).
+export const limitsFor = (u: Pick<User, 'plan' | 'plan_status'>) => {
+  const p = u.plan_status === 'none' ? PLANS[0] : planFor(u.plan)
   return { queries: p.queries, rivals: p.rivals }
 }
 
