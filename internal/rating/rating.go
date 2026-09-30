@@ -66,6 +66,10 @@ type Options struct {
 	// just before this run (spec/22 §5). Tracked runs only: we fetch under a
 	// crawler's name on a claimed site, never on a free rating.
 	BotAudit *crawl.BotAudit
+	// Lite is the free rating: the public page hides the artifacts and the
+	// per-rival notes (Public), so neither writer is paid for. The analysis
+	// still runs; the headline and each diagnosis's why are shown.
+	Lite bool
 }
 
 // BudgetHit reports whether the run stopped asking engines at its cost cap.
@@ -449,39 +453,44 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	var notes []llm.RivalNote
 	var rivalCost float64
 	var aErr, wErr, rErr error
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		notes, rivalCost, rErr = d.LLM.Rivals(ctx, r.Profile, rivalEvidence(r), r.Overall.Mentioned, r.Overall.Attempted)
-	}()
+	analyzeCalls := 1
+	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		analysis, aErr = d.LLM.Analyze(ctx, r.Profile, analysisInput(r, m))
 	}()
-	go func() {
-		defer wg.Done()
-		var pages []llm.PageRef
-		for _, p := range site.Pages {
-			pages = append(pages, llm.PageRef{URL: p.URL, Title: p.Title})
-		}
-		var comps []string
-		for i, c := range r.Competitors {
-			if i == 5 { // the comparison table's rival rows (spec/32 §3)
-				break
+	if !o.Lite {
+		analyzeCalls += 2
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			notes, rivalCost, rErr = d.LLM.Rivals(ctx, r.Profile, rivalEvidence(r), r.Overall.Mentioned, r.Overall.Attempted)
+		}()
+		go func() {
+			defer wg.Done()
+			var pages []llm.PageRef
+			for _, p := range site.Pages {
+				pages = append(pages, llm.PageRef{URL: p.URL, Title: p.Title})
 			}
-			comps = append(comps, c.Name)
-		}
-		// The FAQ answers the queries we lose first: those are the ones a
-		// citable passage can win back.
-		arts, wErr = d.LLM.WriteArtifacts(ctx, r.Profile, pages, losingFirst(r.Queries, r.Diagnoses), comps, r.Profile.Facts)
-	}()
+			var comps []string
+			for i, c := range r.Competitors {
+				if i == 5 { // the comparison table's rival rows (spec/32 §3)
+					break
+				}
+				comps = append(comps, c.Name)
+			}
+			// The FAQ answers the queries we lose first: those are the ones a
+			// citable passage can win back.
+			arts, wErr = d.LLM.WriteArtifacts(ctx, r.Profile, pages, losingFirst(r.Queries, r.Diagnoses), comps, r.Profile.Facts)
+		}()
+	}
 	wg.Wait()
 	// Every call is charged per attempt, so the spend is added whether or not
 	// the reply parsed.
 	r.CostUSD += analysis.CostUSD + arts.CostUSD + rivalCost
 	if rErr != nil {
 		log.Printf("rating %s: rivals: %v", domain, rErr)
-	} else {
+	} else if !o.Lite {
 		applyRivalNotes(r, notes)
 	}
 	if aErr != nil {
@@ -498,7 +507,6 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	// The pages are written up after the analysis, because the move each
 	// note is written against comes from the host type the analysis assigns.
 	// Only pages read this run and not yet written up are sent.
-	analyzeCalls := 3 // rivals, analyze, artifacts, above
 	if ev := pageEvidence(r); len(ev) > 0 {
 		notes, cost, err := d.LLM.Pages(ctx, r.Profile, ev)
 		r.CostUSD += cost

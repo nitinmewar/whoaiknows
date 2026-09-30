@@ -487,3 +487,29 @@ func TestTuningReachesTheRequest(t *testing.T) {
 		}
 	}
 }
+
+// The free rating asks every engine but Claude, whose answers are half the
+// run's engine spend and are hidden behind no lock the free page could show
+// (spec/01 §cost, amended 2026-09-30). GEO_FREE_ENGINES overrides the list.
+func TestFreeEnginesLeaveClaudeOut(t *testing.T) {
+	c := llm.New("k", "judge")
+	t.Setenv("GEO_FREE_ENGINES", "")
+	var names []string
+	for _, e := range Free(c, "") {
+		names = append(names, e.Name())
+	}
+	if strings.Join(names, ",") != "chatgpt,gemini,perplexity,aio" {
+		t.Fatalf("free engines = %v", names)
+	}
+	if len(Default(c, "")) != len(Names) {
+		t.Fatalf("a paid run still asks every engine, got %d", len(Default(c, "")))
+	}
+	t.Setenv("GEO_FREE_ENGINES", "perplexity,claude")
+	names = names[:0]
+	for _, e := range Free(c, "") {
+		names = append(names, e.Name())
+	}
+	if strings.Join(names, ",") != "perplexity,claude" {
+		t.Fatalf("GEO_FREE_ENGINES not honoured: %v", names)
+	}
+}
