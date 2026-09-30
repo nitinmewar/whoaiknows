@@ -24,18 +24,23 @@ type Run struct {
 	FinishedAt *time.Time
 }
 
-// ErrRanToday is a second run for a site on the same UTC day: it would
-// sample the same answers again, so both the dashboard and the scheduler
-// are refused.
-var ErrRanToday = errors.New("already ran today")
+// ErrTooSoon is a second run for a site within 24 hours of the last one: it
+// would sample the same answers again, so both the dashboard and the
+// scheduler are refused. A rolling window, not a UTC day: midnight UTC is
+// nobody's midnight (spec/35 §1).
+var ErrTooSoon = errors.New("ran in the last 24 hours")
+
+// runGap is the least time between two runs of one site, as a Postgres
+// interval so CreateRun and NextRunAt read the same rule.
+const runGap = `interval '24 hours'`
 
 // CreateRun records a pending run of the given kind and queues the job that
 // performs it, in one transaction. The partial unique index on pending runs
 // turns a second call while one is waiting into ErrDuplicate, so a site
-// never has two in flight; a run created earlier today, whatever its
-// status, is ErrRanToday. The day check is a query, not a constraint,
-// because `at time zone` is not immutable; the pending index covers the
-// only realistic race, two clicks at once.
+// never has two in flight; a run created in the last 24 hours, whatever its
+// status, is ErrTooSoon. The gap is a query, not a constraint, because it
+// depends on now(); the pending index covers the only realistic race, two
+// clicks at once.
 func (d *DB) CreateRun(ctx context.Context, siteID int64, kind string) (int64, error) {
 	tx, err := d.Begin(ctx)
 	if err != nil {
@@ -44,13 +49,13 @@ func (d *DB) CreateRun(ctx context.Context, siteID int64, kind string) (int64, e
 	defer tx.Rollback(ctx)
 	var status string
 	err = tx.QueryRow(ctx, `SELECT status FROM runs WHERE site_id = $1
-		AND created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'
+		AND created_at > now() - `+runGap+`
 		ORDER BY created_at DESC LIMIT 1`, siteID).Scan(&status)
 	switch {
 	case err == nil && status == "pending":
 		return 0, ErrDuplicate
 	case err == nil:
-		return 0, ErrRanToday
+		return 0, ErrTooSoon
 	case !errors.Is(err, pgx.ErrNoRows):
 		return 0, err
 	}
@@ -67,6 +72,18 @@ func (d *DB) CreateRun(ctx context.Context, siteID int64, kind string) (int64, e
 		return 0, err
 	}
 	return id, tx.Commit(ctx)
+}
+
+// NextRunAt is when the site may start its next run: the newest run's start
+// plus 24 hours, or nil when that has passed and a run may start now.
+func (d *DB) NextRunAt(ctx context.Context, siteID int64) (*time.Time, error) {
+	var next *time.Time
+	err := d.QueryRow(ctx, `SELECT max(created_at) + `+runGap+` FROM runs WHERE site_id = $1
+		HAVING max(created_at) + `+runGap+` > now()`, siteID).Scan(&next)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return next, err
 }
 
 // ManualRunsSince counts the runs the customer started after since, whatever

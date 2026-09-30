@@ -295,7 +295,9 @@ export type Run = {
   // Absent once the run finishes: then the report is what there is to show.
   progress?: Progress
 }
-export const getRuns = () => call<{ runs: Run[] }>('/api/site/runs')
+// next_run_at is when the next run may start (the last one plus 24 hours),
+// absent when one may start now.
+export const getRuns = () => call<{ runs: Run[]; next_run_at?: string }>('/api/site/runs')
 // One run, polled by the page "Run it now" lands on while it is running.
 export const getRun = (id: number) => call<{ run: Run; domain: string }>(`/api/site/runs/${id}`)
 // Step 4 of onboarding: the questions are approved and the first run starts

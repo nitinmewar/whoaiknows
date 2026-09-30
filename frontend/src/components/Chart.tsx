@@ -10,7 +10,11 @@ import { EngineLogo } from './EngineLogo'
 // `engine` is the engine KEY when a series is an engine, so the legend and the
 // tooltip can show the vendor's own mark instead of naming it in plain text
 // with a line swatch. A brand series (the competitors board) has none.
-export type Line = { name: string; index: number; own?: boolean; values: (number | null)[]; engine?: string }
+// `slot` is a rival's place in `series().rivals`, in board order. A chart with
+// slotted series is drawn editorially: each rival in its muted hue, the hero
+// over a soft area, and every line named at its right end instead of in a
+// legend the reader has to match (spec/35 §3).
+export type Line = { name: string; index: number; own?: boolean; values: (number | null)[]; engine?: string; slot?: number }
 
 // The viewBox width tracks the element's real width, so the plot fills its
 // panel instead of being letterboxed inside it. The SVG is `width: 100%` over
@@ -33,7 +37,7 @@ const PAD = { l: 30, r: 12, t: 12, b: 28 }
 // This is Dub's analytics panel (the legend IS the switch) crossed with
 // Fingerprint's period comparison (2px accent against 1px grey, no second
 // hue anywhere).
-export default function Chart({ lines, labels, max = 100, suffix = '', height = 240, focus = null }: {
+export default function Chart({ lines, labels, max = 100, suffix = '', height = 240, focus = null, onFocus }: {
   lines: Line[]
   labels: string[]
   max?: number
@@ -42,6 +46,8 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
   // The legend's selection, owned by the caller so the legend can live
   // outside the plot.
   focus?: string | null
+  // On a chart with end labels the labels are the switch (spec/35 §3).
+  onFocus?: (name: string | null) => void
 }) {
   const t = useTokens()
   const reduce = useReducedMotion()
@@ -72,10 +78,15 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
     return () => cancelAnimationFrame(id)
   }, [])
 
+  // `ends` is non-null only on the chart that assigns rival slots: the
+  // editorial treatment (hues, area, end labels, hairlines) is that chart's
+  // alone, so the engine trends keep their look.
+  const ends = useEndLabels(lines, W, svgRef, suffix)
+  const padR = ends ? ends.width + LABEL_GAP + 6 : PAD.r
+  const { ticks, top } = niceTicks(max)
   const n = Math.max(labels.length, 2)
-  const x = (i: number) => PAD.l + (i * (W - PAD.l - PAD.r)) / (n - 1)
-  const y = (v: number) => PAD.t + ((max - v) * (H - PAD.t - PAD.b)) / max
-  const ticks = [max * 0.25, max * 0.5, max * 0.75, max]
+  const x = (i: number) => PAD.l + (i * (W - PAD.l - padR)) / (n - 1)
+  const y = (v: number) => PAD.t + ((top - v) * (H - PAD.t - PAD.b)) / top
   // A month of daily runs is thirty labels in 600px, which collide into a
   // grey smear. Draw at most eight, evenly spaced, first and last always.
   const shown = useMemo(() => {
@@ -84,7 +95,7 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
     // so 11px text no longer shrinks with the plot the way it did while the
     // chart was letterboxed — eight dates in a 290px phone chart printed on
     // top of each other.
-    const span = W - PAD.l - PAD.r
+    const span = W - PAD.l - padR
     const fit = Math.max(2, Math.floor(span / 58))
     const last = labels.length - 1
     const step = Math.max(1, Math.ceil(last / (fit - 1)))
@@ -97,7 +108,7 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
     if (prev !== last && (last - prev) * gap < 58) keep.delete(prev)
     keep.add(last)
     return keep
-  }, [labels.length, W])
+  }, [labels.length, W, padR])
 
   const own = lines.find((l) => l.own)
   const c = series(t.dark)
@@ -108,24 +119,36 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
   // `dim` and 1px, so what the eye gets is the band the hero line moves
   // inside. Ask for one and it comes forward in ink. Six neutral lines at
   // reading weight was still a cage, just a monochrome one.
-  const stroke = (l: Line) => (l.own ? c.hero : l.name === focus ? c.focus : c.dim)
-  const weight = (l: Line) => (l.own ? 2.5 : l.name === focus ? 2 : 1)
-
-  const path = (values: (number | null)[]) =>
-    values.map((v, i) => (v == null ? '' : `${i === 0 || values[i - 1] == null ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join(' ')
+  // A slotted series keeps its own hue whatever is focused: picking one
+  // thickens it and fades the other rivals, never the hero.
+  const hue = (l: Line) => (l.slot == null ? undefined : c.rivals[l.slot])
+  const stroke = (l: Line) => (l.own ? c.hero : hue(l) ?? (l.name === focus ? c.focus : c.dim))
+  const faded = (l: Line) => !l.own && focus != null && l.name !== focus && l.slot != null
+  const weight = (l: Line) => ends
+    ? (l.own || l.name === focus ? 2.25 : 1.5)
+    : (l.own ? 2.5 : l.name === focus ? 2 : 1)
+  // The tooltip is the inverse surface (ink on paper, paper on ink), so its
+  // swatches take the other mode's steps of the same hues.
+  const tipHue = (l: Line) => (l.slot == null ? undefined : series(!t.dark).rivals[l.slot])
+  const areaId = `${clipId}-area`
+  const plotId = `${clipId}-plot`
 
   function onMove(e: React.MouseEvent) {
     const el = svgRef.current
     if (!el) return
     const r = el.getBoundingClientRect()
     const px = ((e.clientX - r.left) * W) / r.width
-    const i = Math.round((px - PAD.l) / ((W - PAD.l - PAD.r) / (n - 1)))
+    const i = Math.round((px - PAD.l) / ((W - PAD.l - padR) / (n - 1)))
     setHover(Math.max(0, Math.min(n - 1, i)))
   }
 
   const rows = hover == null ? [] : [...lines]
     .filter((l) => l.values[hover] != null)
     .sort((a, b) => (b.values[hover] as number) - (a.values[hover] as number))
+  const pts = (l: Line) => l.values.map((v, i) => (v == null ? null : ([x(i), y(v)] as const)))
+  const lastAt = (l: Line) => { for (let i = l.values.length - 1; i >= 0; i--) if (l.values[i] != null) return i; return -1 }
+  // No reveal on the editorial chart: content at rest, motion adds nothing.
+  const open = reduce || drawn || !!ends
 
   return (
     <Box sx={{ position: 'relative', mt: 1 }}>
@@ -141,8 +164,16 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
       >
         {ticks.map((v) => (
           <g key={v}>
-            <line x1={PAD.l} x2={W - PAD.r} y1={y(v)} y2={y(v)} stroke={t.border} strokeWidth="1" />
-            <text x={PAD.l - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill={t.faint}>{Math.round(v)}</text>
+            <line
+              x1={PAD.l} x2={W - padR} y1={y(v)} y2={y(v)} strokeWidth="1"
+              stroke={t.border} strokeOpacity={ends ? 0.6 : 1}
+            />
+            <text
+              x={PAD.l - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill={t.faint}
+              fontFamily={ends ? tabular.fontFamily : undefined}
+            >
+              {tickText(v, top)}
+            </text>
           </g>
         ))}
         {/* The first and last labels anchor to their own end of the plot.
@@ -163,34 +194,63 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
             </text>
           )
         ))}
-        {hover != null && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={H - PAD.b} stroke={t.borderStrong} strokeWidth="1" />}
+        {hover != null && <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={H - PAD.b} stroke={ends ? t.border : t.borderStrong} strokeWidth="1" />}
         <defs>
           <clipPath id={clipId}>
             <rect
               x="0" y="0" height={H}
-              width={reduce || drawn ? W : 0}
-              style={reduce ? undefined : { transition: `width 700ms ${easeCss}` }}
+              width={open ? W : 0}
+              style={open ? undefined : { transition: `width 700ms ${easeCss}` }}
             />
           </clipPath>
+          <clipPath id={plotId}>
+            <rect x={PAD.l} y={PAD.t} width={W - PAD.l - padR} height={H - PAD.t - PAD.b} />
+          </clipPath>
+          <linearGradient id={areaId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={c.hero} stopOpacity="0.16" />
+            <stop offset="1" stopColor={c.hero} stopOpacity="0" />
+          </linearGradient>
         </defs>
+        {ends && own && (
+          <path d={monotone(pts(own), y(0))} fill={`url(#${areaId})`} clipPath={`url(#${plotId})`} />
+        )}
         <g clipPath={`url(#${clipId})`}>
           {[...lines].sort((a, b) => Number(!!a.own || a.name === focus) - Number(!!b.own || b.name === focus)).map((l) => (
             <path
               key={l.name}
-              d={path(l.values)}
+              d={monotone(pts(l))}
               fill="none"
               stroke={stroke(l)}
+              strokeOpacity={faded(l) ? 0.28 : 1}
               strokeWidth={weight(l)}
               strokeLinejoin="round"
               strokeLinecap="round"
             />
           ))}
         </g>
+        {ends && lines.filter((l) => l.slot != null && lastAt(l) >= 0).map((l) => (
+          <circle key={l.name} cx={x(lastAt(l))} cy={y(l.values[lastAt(l)] as number)} r="2.5" fill={stroke(l)} fillOpacity={faded(l) ? 0.28 : 1} />
+        ))}
         {own && own.values[n - 1] != null && (
-          <circle cx={x(n - 1)} cy={y(own.values[n - 1] as number)} r="4" fill={c.hero} stroke={t.card} strokeWidth="2" />
+          <circle cx={x(n - 1)} cy={y(own.values[n - 1] as number)} r="4" fill={c.hero} stroke={t.card} strokeWidth={ends ? 1.5 : 2} />
         )}
+        {ends && ends.place(y, H - PAD.b).map(({ l, text, at }) => (
+          <text
+            key={l.name} x={W - padR + LABEL_GAP} y={at} dominantBaseline="middle" fontSize={LABEL_PX}
+            fontWeight={l.own ? 600 : 400} fill={stroke(l)} fillOpacity={faded(l) ? 0.28 : 1}
+            // Mouse only: the hidden legend beside the chart is the keyboard
+            // and screen-reader switch, so these stay out of the tab order.
+            onClick={onFocus && !l.own ? () => onFocus(l.name === focus ? null : l.name) : undefined}
+            style={{ cursor: onFocus && !l.own ? 'pointer' : undefined }}
+          >
+            {text}
+          </text>
+        ))}
         {hover != null && lines.map((l) => l.values[hover] == null ? null : (
-          <circle key={l.name} cx={x(hover)} cy={y(l.values[hover] as number)} r="3.5" fill={stroke(l)} stroke={t.card} strokeWidth="2" />
+          <circle
+            key={l.name} cx={x(hover)} cy={y(l.values[hover] as number)} r={ends ? 3 : 3.5}
+            fill={stroke(l)} fillOpacity={faded(l) ? 0.28 : 1} stroke={t.card} strokeWidth={ends ? 1.5 : 2}
+          />
         ))}
       </Box>
 
@@ -199,14 +259,14 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
           position: 'absolute', top: 8, pointerEvents: 'none', zIndex: 3,
           left: hover / (n - 1) > 0.6 ? undefined : `calc(${(x(hover) / W) * 100}% + 14px)`,
           right: hover / (n - 1) > 0.6 ? `calc(${100 - (x(hover) / W) * 100}% + 14px)` : undefined,
-          bgcolor: t.tip, color: t.tipText, borderRadius: '6px', p: 1.5, boxShadow: shadow(t.dark), minWidth: 210,
+          bgcolor: t.tip, color: t.tipText, borderRadius: '6px', p: 1.5, boxShadow: ends ? 'none' : shadow(t.dark), minWidth: 210,
         }}>
           <Typography sx={{ fontSize: 12, color: t.tipFaint, mb: 0.75 }}>{labels[hover]}</Typography>
           {rows.map((l) => (
             <Stack key={l.name} direction="row" sx={{ alignItems: 'center', gap: 1, height: 22 }}>
               {l.engine
                 ? <EngineLogo engine={l.engine} size={13} onDark />
-                : <Box sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: l.own ? c.hero : t.tipFaint, flex: 'none' }} />}
+                : <Box sx={{ width: 10, height: l.own ? 3 : 2, borderRadius: '1px', bgcolor: l.own ? c.hero : tipHue(l) ?? t.tipFaint, flex: 'none' }} />}
               <Typography sx={{ flex: 1, fontSize: 13, color: 'inherit' }} noWrap>{l.name}</Typography>
               <Typography sx={{ fontSize: 13, fontWeight: 500, color: 'inherit', ...tabular }}>{l.values[hover]}{suffix}</Typography>
             </Stack>
@@ -215,6 +275,97 @@ export default function Chart({ lines, labels, max = 100, suffix = '', height = 
       )}
     </Box>
   )
+}
+
+// Gridlines at round numbers: the smallest step of 1, 2, 2.5 or 5 times a
+// power of ten that covers `max` in four steps or fewer. The top tick is the
+// scale's ceiling, so no line runs off the plot.
+function niceTicks(max: number) {
+  const safe = max > 0 ? max : 1
+  const base = 10 ** Math.floor(Math.log10(safe / 4))
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * base).find((s) => Math.ceil(safe / s - 1e-9) <= 4) ?? 10 * base
+  const count = Math.max(1, Math.ceil(safe / step - 1e-9))
+  const ticks = Array.from({ length: count }, (_, i) => +((i + 1) * step).toFixed(6))
+  return { ticks, top: ticks[ticks.length - 1] }
+}
+
+const tickText = (v: number, top: number) => (top < 4 ? String(+v.toFixed(2)) : String(Math.round(v)))
+
+// Monotone cubic (Fritsch–Carlson, the monotone-x of d3): smooth, and never
+// overshoots a data point, so a curve cannot invent a peak the runs did not
+// have. A gap (null) breaks the line. Given `base`, each run is closed down to
+// that y as an area.
+function monotone(points: (readonly [number, number] | null)[], base?: number) {
+  const runs: (readonly [number, number])[][] = [[]]
+  for (const p of points) {
+    if (p) runs[runs.length - 1].push(p)
+    else if (runs[runs.length - 1].length) runs.push([])
+  }
+  return runs.filter((r) => r.length).map((r) => {
+    const k = r.length
+    const d = r.slice(1).map((p, i) => (p[1] - r[i][1]) / (p[0] - r[i][0]))
+    const m = r.map((_, i) => (i === 0 ? d[0] ?? 0 : i === k - 1 ? d[k - 2] : d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2))
+    for (let i = 0; i < k - 1; i++) {
+      if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b
+      if (s > 9) { const tau = 3 / Math.sqrt(s); m[i] = tau * a * d[i]; m[i + 1] = tau * b * d[i] }
+    }
+    let path = `M${r[0][0].toFixed(1)},${r[0][1].toFixed(1)}`
+    for (let i = 0; i < k - 1; i++) {
+      const h = (r[i + 1][0] - r[i][0]) / 3
+      path += `C${(r[i][0] + h).toFixed(1)},${(r[i][1] + m[i] * h).toFixed(1)} ${(r[i + 1][0] - h).toFixed(1)},${(r[i + 1][1] - m[i + 1] * h).toFixed(1)} ${r[i + 1][0].toFixed(1)},${r[i + 1][1].toFixed(1)}`
+    }
+    if (base != null) path += `L${r[k - 1][0].toFixed(1)},${base.toFixed(1)}L${r[0][0].toFixed(1)},${base.toFixed(1)}Z`
+    return path
+  }).join(' ')
+}
+
+const LABEL_PX = 11
+const LABEL_GAP = 6
+
+// End labels for a chart of slotted series: the width they need, measured in
+// the chart's own font, and where each sits. Names longer than a third of the
+// chart are cut with an ellipsis so a phone keeps most of its plot.
+function useEndLabels(lines: Line[], W: number, svgRef: React.RefObject<SVGSVGElement | null>, suffix: string) {
+  // The webfont can land after first paint; measure again when it does.
+  const [fonts, setFonts] = useState(0)
+  useEffect(() => { document.fonts?.ready.then(() => setFonts((n) => n + 1)) }, [])
+  return useMemo(() => {
+    const labelled = lines.filter((l) => l.own || l.slot != null)
+    if (!lines.some((l) => l.slot != null) || !svgRef.current) return null
+    const ctx = document.createElement('canvas').getContext('2d')
+    if (!ctx) return null
+    const family = getComputedStyle(svgRef.current).fontFamily
+    const cap = W / 3
+    const last = (l: Line) => [...l.values].reverse().find((v) => v != null)
+    // "Name 29%": the name gives way to the ellipsis, the value never does.
+    // The hero's label is semibold, so it is measured semibold.
+    const fit = (l: Line) => {
+      ctx.font = `${l.own ? 600 : 400} ${LABEL_PX}px ${family}`
+      const v = last(l)
+      const tail = v == null ? '' : ` ${Math.round(v)}${suffix}`
+      let s = l.name
+      while (s.length > 1 && ctx.measureText(s + tail).width > cap) s = s.slice(0, -2) + '…'
+      return { text: s + tail, width: ctx.measureText(s + tail).width }
+    }
+    const fitted = new Map(labelled.map((l) => [l.name, fit(l)]))
+    const texts = new Map([...fitted].map(([k, v]) => [k, v.text]))
+    const width = Math.ceil(Math.max(...[...fitted.values()].map((f) => f.width)))
+    // Each label at its line's last value, then pushed apart top to bottom by
+    // one label height and lifted back inside the plot if the push overran.
+    const place = (y: (v: number) => number, bottom: number) => {
+      const out = labelled.flatMap((l) => {
+        const last = [...l.values].reverse().find((v) => v != null)
+        return last == null ? [] : [{ l, text: texts.get(l.name) as string, at: y(last) }]
+      }).sort((a, b) => a.at - b.at)
+      const lh = LABEL_PX + 2
+      out.forEach((p, i) => { if (i && p.at - out[i - 1].at < lh) p.at = out[i - 1].at + lh })
+      const over = out.length ? out[out.length - 1].at - bottom : 0
+      if (over > 0) out.forEach((p) => { p.at -= over })
+      return out
+    }
+    return { width, place }
+  }, [lines, W, fonts, suffix])
 }
 
 // The legend is the control, not a key: Dub's analytics panel makes the metric
@@ -232,7 +383,7 @@ export function Legend({ lines, focus, onFocus }: {
     <Stack direction="row" component="ul" sx={{ gap: 0.5, flexWrap: 'wrap', mt: 1.25, p: 0, listStyle: 'none' }}>
       {lines.map((l) => {
         const on = l.name === focus
-        const swatch = l.own ? c.hero : on ? c.focus : c.context
+        const swatch = l.own ? c.hero : l.slot != null ? c.rivals[l.slot] : on ? c.focus : c.context
         return (
           <Box component="li" key={l.name} sx={{ display: 'flex' }}>
             <Box

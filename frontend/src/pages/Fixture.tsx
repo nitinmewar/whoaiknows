@@ -10,7 +10,7 @@ import OnboardingPage from './Onboarding'
 import { sample } from '../sample'
 import { DraftPage } from './Drafts'
 import { Route, Routes } from 'react-router-dom'
-import type { Draft, Fixes, Me, Rating, TrendPoint } from '../api'
+import type { Draft, Fixes, Me, Rating, SharePoint, TrendPoint } from '../api'
 import { usePageTitle } from '../title'
 
 // A fixture Overview, mounted at /app/__fixture in dev only (App.tsx guards
@@ -55,6 +55,7 @@ const rating: Rating = {
     { Brand: 'Western Bikeworks', Own: false, ByEngine: {}, Total: 7 },
     { Brand: 'Sellwood Cycle Repair', Own: false, ByEngine: {}, Total: 4 },
     { Brand: 'Bike Gallery', Own: false, ByEngine: {}, Total: 2 },
+    { Brand: 'Cat Six Cycles', Own: false, ByEngine: {}, Total: 1 },
   ],
   Rivals: [
     {
@@ -73,6 +74,17 @@ const rating: Rating = {
     {
       Name: 'Sellwood Cycle Repair', Tracked: false, Mentions: 4, ByEngine: { perplexity: 2, aio: 2 },
       ByPrompt: { [q[1]]: 2 }, AvgRank: 2.5, Prompts: 1, Takes: null, Both: null, HeadWins: 0,
+      Sources: null, Credited: '', Edge: '', Move: '',
+    },
+    // Two more so the share chart draws all five rival hues.
+    {
+      Name: 'Bike Gallery', Tracked: false, Mentions: 2, ByEngine: { gemini: 2 },
+      ByPrompt: { [q[2]]: 2 }, AvgRank: 3, Prompts: 1, Takes: null, Both: [q[2]], HeadWins: 0,
+      Sources: null, Credited: '', Edge: '', Move: '',
+    },
+    {
+      Name: 'Cat Six Cycles', Tracked: false, Mentions: 1, ByEngine: { chatgpt: 1 },
+      ByPrompt: { [q[0]]: 1 }, AvgRank: 3.5, Prompts: 1, Takes: null, Both: null, HeadWins: 0,
       Sources: null, Credited: '', Edge: '', Move: '',
     },
   ],
@@ -162,6 +174,15 @@ const trend: TrendPoint[] = [
   { id: 2, kind: 'weekly', at: '2026-09-01T00:00:00Z', score: 63, engines: { chatgpt: 66, gemini: 58 }, models: { chatgpt: 'gpt-5', gemini: 'gemini-3' } },
 ]
 
+// Share of voice per run for the competitors chart: you and five rivals.
+const shareTrend: SharePoint[] = [
+  ['2026-08-11', 14, 38, 16, 12, 6, 4], ['2026-08-18', 17, 35, 15, 11, 7, 3], ['2026-08-25', 19, 33, 16, 9, 5, 4],
+  ['2026-09-01', 18, 30, 17, 10, 6, 2], ['2026-09-08', 23, 29, 15, 9, 4, 2],
+].map(([at, ...v], i) => ({
+  id: i + 1, kind: 'weekly', at: `${at}T00:00:00Z`,
+  share: Object.fromEntries(['haldenbikes.com', 'River City Bicycles', 'Western Bikeworks', 'Sellwood Cycle Repair', 'Bike Gallery', 'Cat Six Cycles'].map((b, k) => [b, v[k] as number])),
+}))
+
 const account: Me = {
   site: { id: 1, domain: 'haldenbikes.com', slug: 'fixture', country: 'US', language: 'en', onboarded_at: '2026-09-19T09:00:00Z' },
   claimable: null,
@@ -237,8 +258,12 @@ export function fixtureAnswer(url: string): Response | null {
   if (url.includes('/api/site/competitors')) {
     return Response.json({ competitors: state === 'bare' ? [] : ['River City Bicycles', 'Western Bikeworks'] })
   }
+  if (url.includes('/api/site/share')) return Response.json({ runs: shareTrend, entered: [] })
   if (url.includes('/api/site/runs')) {
+    // `?state=blocked`: the last run was under 24 hours ago (spec/35 §1).
+    const next = state === 'blocked' ? { next_run_at: new Date(Date.now() + 5 * 3600e3).toISOString() } : {}
     return Response.json({
+      ...next,
       runs: trend.map((t) => ({
         id: t.id, kind: t.kind, status: 'done', created_at: t.at, finished_at: t.at,
         score: t.score, cost_usd: 0.42, error: '',

@@ -17,11 +17,20 @@ const statusLabel: Record<Run['status'], string> = { pending: 'Running', done: '
 const kindTone: Record<Run['kind'], Tone> = { free: 'neutral', first: 'neutral', weekly: 'neutral', manual: 'neutral' }
 const kindLabel: Record<Run['kind'], string> = { free: 'Free rating', first: 'First run', weekly: 'Scheduled', manual: 'Started by you' }
 
+// "11:24 PM" today, "1 Oct, 11:24 PM" on any other day, in the browser's zone.
+function nextRunLabel(iso: string) {
+  const at = new Date(iso)
+  const time = at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  if (at.toDateString() === new Date().toDateString()) return time
+  return `${at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${time}`
+}
+
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 export default function RunsPage() {
   const { me } = useApp()
   const [runs, setRuns] = useState<Run[] | null>(null)
+  const [nextRunAt, setNextRunAt] = useState<string | undefined>()
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const paid = planMeta(me.user).entitled
@@ -31,19 +40,23 @@ export default function RunsPage() {
     setErr(null)
     try {
       await startRun()
-      setRuns((await getRuns()).runs)
     } catch (x) {
       setErr(x instanceof ApiError ? x.message : 'Could not start a run. Try again.')
-    } finally {
-      setBusy(false)
     }
+    // Refreshed either way: a refusal still moves the next run's time.
+    try {
+      const r = await getRuns()
+      setRuns(r.runs)
+      setNextRunAt(r.next_run_at)
+    } catch { /* the list on screen stays; the error above says enough */ }
+    setBusy(false)
   }
 
   useEffect(() => {
     if (!me.site) return
     let cancelled = false
     getRuns()
-      .then((r) => { if (!cancelled) setRuns(r.runs) })
+      .then((r) => { if (!cancelled) { setRuns(r.runs); setNextRunAt(r.next_run_at) } })
       .catch(() => { if (!cancelled) setErr('Could not load your runs.') })
     return () => { cancelled = true }
   }, [me.site])
@@ -58,9 +71,12 @@ export default function RunsPage() {
     <Stack sx={{ gap: 3 }}>
       <PageHead
         title="Runs"
-        lead={`Every time we asked the engines about ${me.site.domain}, newest first. Your free rating is run 1. Your first tracked run starts as soon as you approve your questions, then one goes out every Monday on its own. You can start up to three more a week from here, one a day.`}
+        lead={`Every time we asked the engines about ${me.site.domain}, newest first. Your free rating is run 1. Your first tracked run starts as soon as you approve your questions, then one goes out every Monday on its own. You can start up to three more a week from here, each at least 24 hours after the last.`}
         action={paid && (
           <>
+            {nextRunAt && !pending && (
+              <Typography variant="body2" sx={{ color: 'text.secondary' }}>Next run at {nextRunLabel(nextRunAt)}</Typography>
+            )}
             <Button component="a" href={historyCSVHref} download variant="outlined" size="small" sx={{ flex: 'none' }}>
               History CSV
             </Button>
@@ -70,7 +86,7 @@ export default function RunsPage() {
               onClick={runNow}
               sx={{ flex: 'none' }}
               {...busyAction(busy, 'Starting', pending ? 'Run in progress' : 'Run now')}
-              disabled={busy || pending}
+              disabled={busy || pending || !!nextRunAt}
             />
           </>
         )}

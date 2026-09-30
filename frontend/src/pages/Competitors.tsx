@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Box, Button, Link, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Alert, Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
 import Chart, { Legend, type Line } from '../components/Chart'
 import { EngineLogo } from '../components/EngineLogo'
-import { BrandRow, Card, CardHead, Eyebrow, Figure, MetricCell, Scroller, Tag, frozen, tabular } from '../components/ui'
+import { BrandRow, Card, CardHead, Figure, MetricCell, Scroller, Tag, frozen, tabular } from '../components/ui'
 import { CompetitorList, NoSite } from './Lists'
 import { PageHead, RatingGate } from './RatingPages'
 import {
-  ApiError, engineShort, getCompetitors, getShareTrend, pagePath, safeURL, setCompetitors,
-  type Competitor, type Rating, type Rival, type SharePoint,
+  ApiError, engineShort, getCompetitors, getShareTrend, setCompetitors,
+  type Rating, type Rival, type SharePoint,
 } from '../api'
 import { useTokens } from '../theme'
 import { fullReportLink, limitsFor } from '../plan'
@@ -33,11 +33,12 @@ function shareNow(points: SharePoint[]): Record<string, number> {
   return points.length ? points[points.length - 1].share : {}
 }
 
-// One line per brand, the customer first, the five biggest rivals after.
+// One line per brand, the customer first, the five biggest rivals after,
+// each rival in its own hue by its place on the board.
 function shareLines(points: SharePoint[], own: string, rivals: Rival[]): { lines: Line[]; labels: string[] } {
   const names = [own, ...rivals.slice(0, 5).map((v) => v.Name)]
   const lines = names.map((name, i) => ({
-    name, index: i, own: i === 0,
+    name, index: i, own: i === 0, slot: i === 0 ? undefined : i - 1,
     values: points.map((p) => (name in p.share ? p.share[name] : null)),
   }))
   return { lines, labels: points.map((p) => shortDate(p.at)) }
@@ -248,115 +249,6 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
   )
 }
 
-// Where one rival wins, falls short, and who names it, counted from the run.
-// Stored ratings from before spec/32 have no Wins and keep the sentence line.
-function Strip({ c }: { c: Competitor }) {
-  const lines = (qs: string[]) => qs.map((q) => <Typography key={q} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{q}</Typography>)
-  return (
-    <Box sx={{
-      display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(3, minmax(0, 1fr))' },
-      gap: { xs: 1.5, sm: 3 }, pb: 1.5, borderBottom: 1, borderColor: 'divider',
-    }}>
-      <Box sx={{ minWidth: 0 }}>
-        <Eyebrow>Wins</Eyebrow>
-        <Stack sx={{ gap: 0.5, mt: 0.5 }}>
-          {c.Wins?.length ? lines(c.Wins) : <Typography variant="body2" color="text.disabled">No question without you</Typography>}
-        </Stack>
-      </Box>
-      <Box sx={{ minWidth: 0 }}>
-        <Eyebrow>Falls short</Eyebrow>
-        <Stack sx={{ gap: 0.5, mt: 0.5 }}>
-          {c.Absent?.length ? lines(c.Absent) : <Typography variant="body2" color="text.disabled">Named on every question</Typography>}
-        </Stack>
-      </Box>
-      <Box sx={{ minWidth: 0 }}>
-        <Eyebrow>Named by</Eyebrow>
-        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, mt: 0.75 }}>
-          {c.Engines?.length ? c.Engines.map((e) => (
-            <Box key={e} component="span" title={engineShort[e] ?? e} sx={{ display: 'inline-flex' }}>
-              <EngineLogo engine={e} size={18} />
-              <Box component="span" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' }}>
-                {engineShort[e] ?? e}
-              </Box>
-            </Box>
-          )) : <Typography variant="body2" color="text.disabled">No engine</Typography>}
-        </Stack>
-      </Box>
-    </Box>
-  )
-}
-
-// Why one rival wins: the counted strip (or, on older ratings, the numbers as
-// a sentence), then what the model read out of the answers themselves, then
-// the pages those answers cited.
-function Why({ v, c, tracked }: { v: Rival; c?: Competitor; tracked: boolean }) {
-  const strip = c?.Wins !== undefined
-  const both = v.Both?.length ?? 0
-  const sentences = [
-    `Named in ${v.Mentions} ${v.Mentions === 1 ? 'answer' : 'answers'}${v.AvgRank ? `, on average ${v.AvgRank.toFixed(1)} in the list` : ''}.`,
-    v.Takes?.length ? `Takes ${v.Takes.length} ${v.Takes.length === 1 ? 'prompt' : 'prompts'} no engine names you on.` : '',
-    both ? `Named beside you on ${both} ${both === 1 ? 'prompt' : 'prompts'}, ahead of you on ${v.HeadWins}.` : 'No answer has ever named the two of you together.',
-  ].filter(Boolean)
-  return (
-    <Card>
-      <CardHead title={<BrandRow name={v.Name} bold size={22} suffix={tracked ? <Tag>tracked</Tag> : undefined} />} sub={strip ? undefined : sentences.join(' ')} />
-      <Stack sx={{ gap: 1.5 }}>
-        {strip && <Strip c={c} />}
-        {v.Credited && (
-          <Box>
-            <Eyebrow>What engines credit them with</Eyebrow>
-            <Typography sx={{ mt: 0.25 }}>{v.Credited}</Typography>
-          </Box>
-        )}
-        {v.Edge && (
-          <Box>
-            <Eyebrow>You against them</Eyebrow>
-            <Typography sx={{ mt: 0.25 }}>{v.Edge}</Typography>
-          </Box>
-        )}
-        {v.Move && (
-          <Box>
-            <Eyebrow>Your move</Eyebrow>
-            <Typography sx={{ mt: 0.25 }}>{v.Move}</Typography>
-          </Box>
-        )}
-        {!strip && v.Takes?.length ? (
-          <Box>
-            <Eyebrow>Prompts they take from you</Eyebrow>
-            <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 0.75 }}>
-              {v.Takes.slice(0, 8).map((q) => <Tag key={q}>{q}</Tag>)}
-              {v.Takes.length > 8 && <Tag>+{v.Takes.length - 8} more</Tag>}
-            </Stack>
-          </Box>
-        ) : null}
-        {v.Sources?.length ? (
-          <Box>
-            <Eyebrow>The pages engines read about them</Eyebrow>
-            <Stack sx={{ gap: 0.25, mt: 0.75 }}>
-              {v.Sources.map((s) => {
-                const href = safeURL(s.URL)
-                return (
-                  <Stack key={s.Host} direction="row" sx={{ alignItems: 'baseline', gap: 1, minWidth: 0 }}>
-                    <Typography variant="body2" sx={{ fontWeight: 500 }}>{s.Host}</Typography>
-                    {href && (
-                      <Link href={href} target="_blank" rel="noopener noreferrer nofollow" variant="caption" sx={{ wordBreak: 'break-all' }}>
-                        {pagePath(href)}
-                      </Link>
-                    )}
-                    <Typography variant="caption" color="text.disabled" sx={{ ml: 'auto', whiteSpace: 'nowrap', ...tabular }}>
-                      cited {s.Count}×
-                    </Typography>
-                  </Stack>
-                )
-              })}
-            </Stack>
-          </Box>
-        ) : null}
-      </Stack>
-    </Card>
-  )
-}
-
 // The share-of-voice board is what every stored rating can show. Ratings from
 // before the board existed have no rivals, so they get this and a line saying
 // the rest arrives with the next run.
@@ -394,7 +286,7 @@ function LegacyBoard({ r }: { r: Rating }) {
         </Box>
       </Card>
       <Typography variant="body2" color="text.secondary">
-        The head to head, the prompt-by-prompt grid and the write-up on each rival arrive with your next run.
+        The head to head and the prompt-by-prompt grid arrive with your next run.
       </Typography>
     </>
   )
@@ -443,7 +335,6 @@ export default function CompetitorsPage() {
         {(r, full) => {
           const report = fullReportLink(me.user, `${full}#competitors`)
           const rivals = r.Rivals ?? []
-          const withCopy = rivals.filter((v) => v.Credited || v.Edge || v.Move)
           const ahead = rivals.filter((v) => v.Mentions > r.Overall.Mentioned)
           const never = rivals.filter((v) => !v.Both?.length && v.Mentions > 0)
           const verdict = [
@@ -458,7 +349,7 @@ export default function CompetitorsPage() {
             <>
               <PageHead
                 title="Competitors"
-                lead="Who the engines name instead of you, how far ahead they are, and what they are credited with that you are not."
+                lead="Who the engines name instead of you, how far ahead they are, and the prompts they take from you."
                 action={<Button component={RouterLink} to={report.to} variant="outlined" size="small">{report.label}</Button>}
               />
               {rivals.length > 0 && (
@@ -473,9 +364,11 @@ export default function CompetitorsPage() {
 
               {points.length >= 2 && (
                 <Card sx={{ p: 2.5 }}>
-                  <CardHead title="Share of voice over time" sub={`${points.length} runs. Your line leads; pick a rival to read it against.`} />
-                  <Chart lines={lines} labels={labels} max={Math.max(20, ...lines.flatMap((l) => l.values.map((v) => v ?? 0)))} suffix="%" focus={focus} />
-                  <Legend lines={lines} focus={focus} onFocus={setFocus} />
+                  <CardHead title="Share of voice over time" sub={`${points.length} runs. Your line leads; click a rival to read it against.`} />
+                  <Chart lines={lines} labels={labels} max={Math.max(20, ...lines.flatMap((l) => l.values.map((v) => v ?? 0)))} suffix="%" focus={focus} onFocus={setFocus} />
+                  {/* The end labels name the lines; this is the same switch
+                      for the keyboard and for screen readers. */}
+                  <Box className="sr-only"><Legend lines={lines} focus={focus} onFocus={setFocus} /></Box>
                 </Card>
               )}
 
@@ -489,18 +382,6 @@ export default function CompetitorsPage() {
                 <>
                   <Board r={r} rivals={rivals} points={points} tracked={tracked} onTrack={track} err={err} />
                   <Battleground r={r} rivals={rivals} />
-                  {withCopy.length ? withCopy.map((v) => (
-                    <Why
-                      key={v.Name}
-                      v={v}
-                      c={r.Competitors?.find((x) => x.Name.toLowerCase() === v.Name.toLowerCase())}
-                      tracked={tracked === null ? v.Tracked : tracked.some((x) => x.toLowerCase() === v.Name.toLowerCase())}
-                    />
-                  )) : (
-                    <Typography variant="body2" color="text.secondary">
-                      The write-up on each rival did not come back for this run. The numbers above are unaffected.
-                    </Typography>
-                  )}
                 </>
               )}
               {points.length < 2 && rivals.length > 0 && (
