@@ -262,11 +262,16 @@
 
 /* 0 · header */
 .wk-landing .site{display:flex;align-items:center;gap:var(--ds-spacing-9);height:var(--ds-spacing-header-height)}
-.wk-landing .wordmark{margin-right:auto;font:500 var(--t-read)/1 var(--sans);letter-spacing:-.01em;text-decoration:none}
+.wk-landing .wordmark{margin-right:auto;flex:none;display:inline-flex;align-items:center;color:var(--ink);text-decoration:none}
+/* the lockup (components/Logo.tsx): outlines in currentColor. Its height is the tile's, so 28px keeps the name the size it was */
+.wk-landing .wordmark svg{display:block;height:28px;width:auto}
+/* the lockup is wider than the text it replaced: on a phone it drops to its 20px floor and the row closes up, so "Log in" stays on one line */
+@media (max-width:480px){.wk-landing .site{gap:var(--ds-spacing-4)}.wk-landing .wordmark svg{height:26px}}
 .wk-landing .site nav ul{display:flex;gap:var(--ds-spacing-8)}
 .wk-landing .site nav a{font-size:var(--t-detail);line-height:1;color:var(--meaning);text-decoration:none;transition:color 150ms ease}
 .wk-landing .site nav a:hover{color:var(--ink)}
-.wk-landing .site-login{font-size:var(--t-detail);line-height:1;color:var(--meaning);text-decoration:none;transition:color 150ms ease}
+.wk-landing .site-actions{display:flex;align-items:center;gap:var(--ds-spacing-2)}
+.wk-landing .site-login{white-space:nowrap;font-size:var(--t-detail);line-height:1;color:var(--meaning);text-decoration:none;transition:color 150ms ease}
 .wk-landing .site-login:hover{color:var(--ink)}
 
 /* the rate form (fold and closing) */

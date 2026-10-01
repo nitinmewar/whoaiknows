@@ -1,7 +1,8 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom'
 import { Box, Button, Link, Stack, Tab, Tabs, TextField, Typography } from '@mui/material'
 import { rememberPlan } from '../plan'
+import { useSession } from '../session'
 import { ApiError, login, magic, signup } from '../api'
 import { mono, useTokens } from '../theme'
 import { busyAction } from '../components/busy'
@@ -97,6 +98,19 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   // and comes back through /auth/magic, and the pick has to survive that.
   rememberPlan(params.get('plan'))
   const next = params.get('next') || (claim ? `/app?claim=${encodeURIComponent(claim)}` : '/app')
+
+  // Already signed in: this form is not for them. The landing's plan buttons,
+  // the footer's "Log in" and "Start a plan" and any old bookmark all end
+  // here, and none of them used to check — a signed-in customer who clicked a
+  // plan was shown the sign-in form as if they were a stranger. They go where
+  // the link meant them to: Billing when it carried a plan, else `next`.
+  // The session arrives after the first paint (PublicShell loads it once), so
+  // this is an effect, and `replace` keeps Back from returning to the form.
+  const session = useSession()
+  const plan = params.get('plan')
+  useEffect(() => {
+    if (session) nav(plan ? '/app/billing' : next, { replace: true })
+  }, [session, plan, next, nav])
 
   const [tab, setTab] = useState(0)
   const [email, setEmail] = useState('')
