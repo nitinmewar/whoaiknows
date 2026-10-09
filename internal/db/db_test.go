@@ -37,13 +37,13 @@ func TestCreateRatingLimits(t *testing.T) {
 	ctx := context.Background()
 	lim := Limits{PerEmail: 2, PerIPPerDay: 3, DailyCap: 4}
 
-	slug, existing, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", "", "", lim)
+	slug, existing, _, err := d.CreateRating(ctx, RatingReq{Domain: "acme.com", Email: "a@x.com", IPHash: "ip1"}, &lim)
 	if err != nil || existing || slug == "" {
 		t.Fatal(slug, existing, err)
 	}
 	// The same person asking for the same domain within 30 days gets their
 	// own rating back instead of a new one (spec/34 §2).
-	slug2, existing, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip2", "", "", lim)
+	slug2, existing, _, err := d.CreateRating(ctx, RatingReq{Domain: "acme.com", Email: "a@x.com", IPHash: "ip2"}, &lim)
 	if err != nil || !existing || slug2 != slug {
 		t.Fatal(slug2, existing, err)
 	}
@@ -54,25 +54,25 @@ func TestCreateRatingLimits(t *testing.T) {
 		t.Fatalf("jobs = %d", n)
 	}
 	// Per email.
-	if _, _, _, err := d.CreateRating(ctx, "two.com", "a@x.com", "ip1", "", "", lim); err != nil {
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "two.com", Email: "a@x.com", IPHash: "ip1"}, &lim); err != nil {
 		t.Fatal(err)
 	}
 	var lim1 *ErrLimited
-	if _, _, _, err := d.CreateRating(ctx, "three.com", "a@x.com", "ip9", "", "", lim); !errors.As(err, &lim1) || lim1.Reason != "email" {
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "three.com", Email: "a@x.com", IPHash: "ip9"}, &lim); !errors.As(err, &lim1) || lim1.Reason != "email" {
 		t.Fatalf("want email limit, got %v", err)
 	}
 	// Per IP.
-	if _, _, _, err := d.CreateRating(ctx, "three.com", "c@x.com", "ip1", "", "", lim); err != nil {
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "three.com", Email: "c@x.com", IPHash: "ip1"}, &lim); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := d.CreateRating(ctx, "four.com", "d@x.com", "ip1", "", "", lim); !errors.As(err, &lim1) || lim1.Reason != "ip" {
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "four.com", Email: "d@x.com", IPHash: "ip1"}, &lim); !errors.As(err, &lim1) || lim1.Reason != "ip" {
 		t.Fatalf("want ip limit, got %v", err)
 	}
 	// Global daily cap (3 created so far, cap 4).
-	if _, _, _, err := d.CreateRating(ctx, "four.com", "d@x.com", "ip5", "", "", lim); err != nil {
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "four.com", Email: "d@x.com", IPHash: "ip5"}, &lim); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := d.CreateRating(ctx, "five.com", "e@x.com", "ip6", "", "", lim); !errors.As(err, &lim1) || lim1.Reason != "daily" {
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "five.com", Email: "e@x.com", IPHash: "ip6"}, &lim); !errors.As(err, &lim1) || lim1.Reason != "daily" {
 		t.Fatalf("want daily cap, got %v", err)
 	}
 }
@@ -86,7 +86,7 @@ func TestARatingIsYours(t *testing.T) {
 	lim := Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 99}
 	create := func(email string) (string, bool, bool) {
 		t.Helper()
-		slug, existing, shared, err := d.CreateRating(ctx, "acme.com", email, "ip-"+email, "", "", lim)
+		slug, existing, shared, err := d.CreateRating(ctx, RatingReq{Domain: "acme.com", Email: email, IPHash: "ip-" + email}, &lim)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,14 +143,14 @@ func TestCreateRatingCarriesTheMarket(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
 	lim := Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 9}
-	if _, _, _, err := d.CreateRating(ctx, "bandi.pl", "a@x.com", "ip1", "PL", "pl", lim); err != nil {
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "bandi.pl", Email: "a@x.com", IPHash: "ip1", Country: "PL", Language: "pl"}, &lim); err != nil {
 		t.Fatal(err)
 	}
 	j, err := d.ClaimJob(ctx)
 	if err != nil || j == nil || j.Payload.Country != "PL" || j.Payload.Language != "pl" {
 		t.Fatalf("stated market: %+v %v", j, err)
 	}
-	if _, _, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", "", "", lim); err != nil {
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "acme.com", Email: "a@x.com", IPHash: "ip1"}, &lim); err != nil {
 		t.Fatal(err)
 	}
 	j, err = d.ClaimJob(ctx)
@@ -163,7 +163,7 @@ func TestJobClaimFinish(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
 	lim := Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 9}
-	slug, _, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", "", "", lim)
+	slug, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "acme.com", Email: "a@x.com", IPHash: "ip1"}, &lim)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestMigrationsApplyInOrder(t *testing.T) {
 func TestAHeartbeatHoldsTheLockAndSilenceReleasesIt(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
-	if _, _, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip1", "", "", Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 9}); err != nil {
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "acme.com", Email: "a@x.com", IPHash: "ip1"}, &Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 9}); err != nil {
 		t.Fatal(err)
 	}
 	j, err := d.ClaimJob(ctx)

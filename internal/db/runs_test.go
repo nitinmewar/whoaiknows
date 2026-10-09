@@ -184,7 +184,7 @@ func TestFinishStoresPerEngineStats(t *testing.T) {
 		t.Fatalf("no answers, no engines: %s", raw)
 	}
 	// The free rating stores the same shape.
-	slug, _, _, _ := d.CreateRating(ctx, "acme.com", "a@b.co", "iphash", "", "", Limits{PerEmail: 5, PerIPPerDay: 5, DailyCap: 100})
+	slug, _, _, _ := d.CreateRating(ctx, RatingReq{Domain: "acme.com", Email: "a@b.co", IPHash: "iphash"}, &Limits{PerEmail: 5, PerIPPerDay: 5, DailyCap: 100})
 	row, _ := d.Rating(ctx, slug)
 	d.FinishRating(ctx, row.ID, result, 0.31, "")
 	d.QueryRow(ctx, `SELECT engines FROM free_ratings WHERE id = $1`, row.ID).Scan(&raw)

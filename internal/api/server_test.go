@@ -205,13 +205,24 @@ func TestRateFlow(t *testing.T) {
 			break
 		}
 	}
+	// The landing posts document.referrer; it is stored, cut to 300 characters.
+	long := "https://news.ycombinator.com/" + strings.Repeat("a", 371)
+	st, out = c.post("/api/rate", map[string]string{"domain": "ref.com", "email": "r@b.co", "referrer": long}, true)
+	if st != 201 {
+		t.Fatalf("with referrer: %d %v", st, out)
+	}
+	var ref string
+	s.DB.QueryRow(context.Background(), `SELECT referrer FROM free_ratings WHERE domain = 'ref.com'`).Scan(&ref)
+	if ref != long[:300] {
+		t.Fatalf("referrer stored as %d chars", len(ref))
+	}
 }
 
 func TestResultPayloadAndSPAFallback(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ctx := context.Background()
-	slug, _, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", "", "", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: "acme.com", Email: "a@b.co", IPHash: "ip"}, &s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,12 +6,13 @@ import "context"
 // (spec/20 §4): the result now, the lost questions in three days, an
 // invitation to rate again in thirty when the per-domain month has lapsed.
 // Suppression is checked when each job runs, not here: the address may
-// convert in between, and a customer gets no sales mail.
+// convert in between, and a customer gets no sales mail. An outreach rating
+// carries the owner's address and earns none.
 func (d *DB) ScheduleLeadMail(ctx context.Context, ratingID int64) error {
-	_, err := d.Exec(ctx, `INSERT INTO jobs (kind, payload, run_after) VALUES
-		('lead_mail', jsonb_build_object('rating_id', $1::bigint, 'step', 0), now()),
-		('lead_mail', jsonb_build_object('rating_id', $1::bigint, 'step', 1), now() + interval '3 days'),
-		('lead_mail', jsonb_build_object('rating_id', $1::bigint, 'step', 2), now() + interval '30 days')`, ratingID)
+	_, err := d.Exec(ctx, `INSERT INTO jobs (kind, payload, run_after)
+		SELECT 'lead_mail', jsonb_build_object('rating_id', f.id, 'step', v.step), now() + v.after
+		FROM free_ratings f, (VALUES (0, interval '0'), (1, interval '3 days'), (2, interval '30 days')) AS v(step, after)
+		WHERE f.id = $1::bigint AND f.source = 'organic'`, ratingID)
 	return err
 }
 

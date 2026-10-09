@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"geo/internal/auth"
+	"geo/internal/db"
 	"geo/internal/llm"
 )
 
@@ -171,5 +172,49 @@ func TestAdminOverviewAggregatesAcrossUsersAndEngines(t *testing.T) {
 	s.LLM.BaseURL = "http://127.0.0.1:1"
 	if st, out := a.get("/api/admin/overview"); st != 200 || out["now"].(map[string]any)["openrouter"] != nil {
 		t.Fatalf("meter down: %d %v", st, out["now"])
+	}
+}
+
+// The owner rates a lead's domain from the admin page: no limits, the
+// owner's email on the row, no lead mail, and the same link on a second ask.
+func TestAdminRateADomain(t *testing.T) {
+	s, srv := testServer(t)
+	s.AdminEmails = []string{"boss@whoaiknows.com"}
+	s.Limits = db.Limits{PerEmail: 1, PerIPPerDay: 1, DailyCap: 1}
+	ctx := context.Background()
+	c := newClient(t, srv)
+	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	if st, _ := c.post("/api/admin/rate", map[string]string{"domain": "lead.com"}, true); st != 404 {
+		t.Fatalf("a customer: %d", st)
+	}
+	a := newClient(t, srv)
+	s.DB.CreateUser(ctx, "boss@whoaiknows.com", auth.HashPassword("rightpassword"))
+	a.post("/api/auth/login", map[string]string{"email": "boss@whoaiknows.com", "password": "rightpassword"}, true)
+	if st, _ := a.post("/api/admin/rate", map[string]string{"domain": "lead.com"}, false); st != 403 {
+		t.Fatalf("no csrf: %d", st)
+	}
+	if st, out := a.post("/api/admin/rate", map[string]string{"domain": "lead.com", "country": "pl"}, true); st != 422 || out["field"] != "country" {
+		t.Fatalf("bad market: %d %v", st, out)
+	}
+	if st, out := a.post("/api/admin/rate", map[string]string{"domain": "localhost"}, true); st != 422 || out["field"] != "domain" {
+		t.Fatalf("bad domain: %d %v", st, out)
+	}
+	var slug string
+	for _, d := range []string{"lead.com", "two.com", "three.com", "four.com"} {
+		st, out := a.post("/api/admin/rate", map[string]string{"domain": d, "country": "PL", "language": "pl"}, true)
+		if st != 201 || out["existing"] != false {
+			t.Fatalf("%s: %d %v", d, st, out)
+		}
+		if d == "lead.com" {
+			slug, _ = out["slug"].(string)
+		}
+	}
+	row, err := s.DB.Rating(ctx, slug)
+	if err != nil || row.Email != "boss@whoaiknows.com" || row.Source != "outreach" {
+		t.Fatalf("row: %+v %v", row, err)
+	}
+	if st, out := a.post("/api/admin/rate", map[string]string{"domain": "lead.com"}, true); st != 201 || out["slug"] != slug || out["existing"] != true {
+		t.Fatalf("again: %d %v", st, out)
 	}
 }

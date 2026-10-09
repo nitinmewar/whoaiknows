@@ -164,6 +164,7 @@ func (s *Server) Handler() http.Handler {
 	// above, so minting one on an account with no plan opens nothing. Both
 	// stay s.authed, and revoking in particular is never refused for money.
 	mux.HandleFunc("GET /api/admin/overview", s.admin(s.adminOverview))
+	mux.HandleFunc("POST /api/admin/rate", s.admin(s.adminRate))
 	// Never gated, in any state. A paywall that traps an account away from
 	// checkout or the portal has no way to stop being a paywall.
 	mux.HandleFunc("POST /api/billing/checkout", s.authed(s.checkout))
@@ -267,6 +268,21 @@ type rateReq struct {
 	Email    string `json:"email"`
 	Country  string `json:"country"`
 	Language string `json:"language"`
+	Referrer string `json:"referrer"`
+}
+
+// marketError checks a stated market by shape: it ends up in every engine
+// prompt. It returns the message and the field, empty when the market is fine.
+func marketError(country, language string) (msg, field string) {
+	switch {
+	case country != "" && !countryRe.MatchString(country):
+		return "Pick a country from the list.", "country"
+	case language != "" && country == "":
+		return "Pick a country first.", "language"
+	case language != "" && !langRe.MatchString(language):
+		return "Pick a language from the list.", "language"
+	}
+	return "", ""
 }
 
 func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
@@ -285,21 +301,17 @@ func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Enter a valid email address.", "field": "email"})
 		return
 	}
-	// The market ends up in every engine prompt, so it is checked by shape.
-	switch {
-	case req.Country != "" && !countryRe.MatchString(req.Country):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Pick a country from the list.", "field": "country"})
+	if msg, field := marketError(req.Country, req.Language); msg != "" {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": msg, "field": field})
 		return
-	case req.Language != "" && req.Country == "":
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Pick a country first.", "field": "language"})
-		return
-	case req.Language != "" && !langRe.MatchString(req.Language):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Pick a language from the list.", "field": "language"})
-		return
+	}
+	if rs := []rune(req.Referrer); len(rs) > 300 {
+		req.Referrer = string(rs[:300])
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	slug, existing, shared, err := s.DB.CreateRating(ctx, domain, email, s.hashIP(r), req.Country, req.Language, s.Limits)
+	slug, existing, shared, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: domain, Email: email, IPHash: s.hashIP(r),
+		Country: req.Country, Language: req.Language, Referrer: req.Referrer}, &s.Limits)
 	var lim *db.ErrLimited
 	switch {
 	case errors.As(err, &lim):
