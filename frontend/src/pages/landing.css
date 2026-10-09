@@ -273,14 +273,18 @@
 .wk-landing .rate{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;grid-template-rows:auto auto auto;column-gap:var(--ds-spacing-3);max-width:640px}
 .wk-landing .field{grid-row:1 / 4;display:grid;grid-template-rows:subgrid}
 .wk-landing .field label{margin-bottom:var(--ds-spacing-2-5)}
-.wk-landing .field input{display:block;width:100%;height:var(--ds-spacing-control-height);padding:0 var(--ds-spacing-4);border:1px solid var(--meaning);border-radius:var(--r);background:var(--field);color:var(--ink);font:400 var(--t-read)/1 var(--sans);caret-color:var(--ink);transition:border-color 150ms ease}
-.wk-landing .field input:hover{border-color:var(--label)}
+.wk-landing .field input,.wk-landing .market select{display:block;width:100%;height:var(--ds-spacing-control-height);padding:0 var(--ds-spacing-4);border:1px solid var(--meaning);border-radius:var(--r);background:var(--field);color:var(--ink);font:400 var(--t-read)/1 var(--sans);caret-color:var(--ink);transition:border-color 150ms ease}
+.wk-landing .field input:hover,.wk-landing .market select:hover:enabled{border-color:var(--label)}
 /* the placeholder is an example value, a hint beside the visible label (revise round 4): meaning grey, 5:1 on the field */
 .wk-landing .field input::placeholder{color:var(--meaning);opacity:1}
-.wk-landing .field input:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-color:var(--ink);border-radius:var(--r)}
+.wk-landing .field input:focus-visible,.wk-landing .market select:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-color:var(--ink);border-radius:var(--r)}
 .wk-landing .field input[aria-invalid="true"]{border-color:var(--error)}
 .wk-landing .err{margin-top:var(--ds-spacing-2);font-size:var(--t-detail);line-height:1.4;color:var(--error)}
 .wk-landing .rate .btn{grid-row:2}
+/* the stated market: one line under both fields, two selects once opened */
+.wk-landing .market{grid-row:4;grid-column:1 / -1;display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);align-items:center;gap:var(--ds-spacing-3);margin-top:var(--ds-spacing-3);font-size:var(--t-detail);line-height:1.4;color:var(--label)}
+.wk-landing .market select:disabled{opacity:.5}
+.wk-landing .market .chg{padding:0;border:0;background:none;font:inherit;color:var(--ink);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 .wk-landing .terms{margin-top:var(--ds-spacing-4);font-size:var(--t-detail);line-height:1.4;color:var(--label)}
 
 /* the product-fragment scale (DESIGN.md → Visual language → Product fragments): small interface type inside visuals, so a fragment is looked at before it is read; never below 11px, small text in label or ink, never meaning */
@@ -847,7 +851,8 @@
   .wk-landing .rate{grid-template-columns:minmax(0,1fr);grid-template-rows:none;row-gap:var(--ds-spacing-2-5)}
   .wk-landing .field{grid-row:auto;display:block}
   .wk-landing .field label{display:block;margin-bottom:var(--ds-spacing-2)}
-  .wk-landing .field input,.wk-landing .rate .btn{height:var(--ds-spacing-control-height-phone)}
+  .wk-landing .field input,.wk-landing .market select,.wk-landing .rate .btn{height:var(--ds-spacing-control-height-phone)}
+  .wk-landing .market{grid-row:auto;grid-column:auto;grid-template-columns:minmax(0,1fr);margin-top:0}
   .wk-landing .rate .btn,.wk-landing .fold-form .rate .btn{grid-row:auto;width:100%;justify-self:stretch}
   /* the fold and closing cards: the sheet's 24px inline padding inset their content 25px each side of a 358px column, which reads as an object centred inside the column (NOT THE FULL WIDTH at 390). Phone padding only — nothing else in either card changed (revise round 9, follow-up) */
   .wk-landing .qrec.sheet,.wk-landing .yours.sheet{padding-inline:var(--ds-spacing-4)}

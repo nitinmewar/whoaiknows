@@ -154,7 +154,7 @@ func (c *client) get(path string) (int, map[string]any) {
 }
 
 func TestRateFlow(t *testing.T) {
-	_, srv := testServer(t)
+	s, srv := testServer(t)
 	c := newClient(t, srv)
 	good := map[string]string{"domain": "Example.com", "email": "Me@Example.org"}
 
@@ -181,13 +181,37 @@ func TestRateFlow(t *testing.T) {
 	if st, _ := c.get("/api/r/nope"); st != 404 {
 		t.Fatalf("not found: %d", st)
 	}
+	// A stated market is checked by shape and carried to the worker.
+	for _, m := range []struct{ country, lang, field string }{
+		{"pl", "", "country"}, {"PL", "PL", "language"}, {"", "pl", "language"},
+	} {
+		body := map[string]string{"domain": "bandi.pl", "email": "m@b.co", "country": m.country, "language": m.lang}
+		if st, out := c.post("/api/rate", body, true); st != 422 || out["field"] != m.field {
+			t.Fatalf("market %q/%q: %d %v", m.country, m.lang, st, out)
+		}
+	}
+	if st, out := c.post("/api/rate", map[string]string{"domain": "bandi.pl", "email": "m@b.co", "country": "PL", "language": "pl"}, true); st != 201 {
+		t.Fatalf("stated market: %d %v", st, out)
+	}
+	for {
+		j, err := s.DB.ClaimJob(context.Background())
+		if err != nil || j == nil {
+			t.Fatalf("no job for bandi.pl: %v", err)
+		}
+		if j.Payload.Domain == "bandi.pl" {
+			if j.Payload.Country != "PL" || j.Payload.Language != "pl" {
+				t.Fatalf("payload market: %+v", j.Payload)
+			}
+			break
+		}
+	}
 }
 
 func TestResultPayloadAndSPAFallback(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ctx := context.Background()
-	slug, _, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", "", "", s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}

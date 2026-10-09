@@ -93,7 +93,7 @@ func TestARatingPageIsReadableWithoutJavaScript(t *testing.T) {
 	s, srv := testServer(t)
 	s.BaseURL = "https://example.test"
 	ctx := context.Background()
-	slug, _, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", "", "", s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestARatingPageIsReadableWithoutJavaScript(t *testing.T) {
 		t.Error("/r/{slug}/full should be the shell")
 	}
 	// Customer and engine text is escaped, not trusted.
-	slug2, _, _, _ := s.DB.CreateRating(ctx, "evil.example", "c@d.co", "ip2", s.Limits)
+	slug2, _, _, _ := s.DB.CreateRating(ctx, "evil.example", "c@d.co", "ip2", "", "", s.Limits)
 	job2, _ := s.DB.ClaimJob(ctx)
 	raw2, _ := json.Marshal(rating.Rating{Domain: "evil.example", Headline: "<script>alert(1)</script>", Overall: score.Breakdown{Score: 1}})
 	s.DB.FinishRating(ctx, job2.Payload.RatingID, raw2, 0, "")
@@ -260,7 +260,7 @@ func TestTheCSRFCookieStillReachesEveryoneWhoPosts(t *testing.T) {
 // shared cache holding it would serve a stale score to everyone.
 func TestARatingPageIsNeverPubliclyCached(t *testing.T) {
 	s, srv := testServer(t)
-	slug, _, _, err := s.DB.CreateRating(context.Background(), "acme.com", "a@b.co", "ip", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(context.Background(), "acme.com", "a@b.co", "ip", "", "", s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}

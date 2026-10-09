@@ -56,6 +56,8 @@ func extract(pageURL string, raw []byte) extracted {
 				}
 			}
 			switch n.Data {
+			case "html":
+				e.Lang = strings.TrimSpace(attr(n, "lang"))
 			case "table":
 				e.Tables++
 			case "script":

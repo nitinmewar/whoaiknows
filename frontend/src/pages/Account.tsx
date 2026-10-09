@@ -8,6 +8,7 @@ import { NoSite } from './Lists'
 import { NO_RUN, planMeta } from '../plan'
 import { ApiError, setMarket, setPassword } from '../api'
 import { busyAction } from '../components/busy'
+import { COUNTRIES, LANGUAGES } from '../markets'
 
 // The two screens the account menu opens. They exist because two client
 // functions had no caller: `setPassword`, so nobody could change a password
@@ -19,27 +20,9 @@ import { busyAction } from '../components/busy'
 // says: Profile is the account (how you sign in), Settings is the site (what
 // the runs ask about, and where from).
 
-// The markets a customer can pick. Deliberately a short list of places people
-// actually ask us about rather than every ISO code: a wrong code is a whole
-// run asked in the wrong country.
-export const COUNTRIES: [string, string][] = [
-  ['US', 'United States'], ['GB', 'United Kingdom'], ['IN', 'India'], ['CA', 'Canada'],
-  ['AU', 'Australia'], ['DE', 'Germany'], ['FR', 'France'], ['ES', 'Spain'], ['IT', 'Italy'],
-  ['NL', 'Netherlands'], ['SE', 'Sweden'], ['PL', 'Poland'], ['BR', 'Brazil'], ['MX', 'Mexico'],
-  ['AR', 'Argentina'], ['JP', 'Japan'], ['KR', 'South Korea'], ['CN', 'China'], ['SG', 'Singapore'],
-  ['ID', 'Indonesia'], ['AE', 'United Arab Emirates'], ['SA', 'Saudi Arabia'], ['ZA', 'South Africa'],
-  ['NG', 'Nigeria'], ['IL', 'Israel'], ['TR', 'Turkey'],
-]
-export const LANGUAGES: [string, string][] = [
-  ['en', 'English'], ['hi', 'Hindi'], ['es', 'Spanish'], ['pt', 'Portuguese'], ['fr', 'French'],
-  ['de', 'German'], ['it', 'Italian'], ['nl', 'Dutch'], ['sv', 'Swedish'], ['pl', 'Polish'],
-  ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese'], ['ar', 'Arabic'], ['id', 'Indonesian'],
-  ['he', 'Hebrew'], ['tr', 'Turkish'],
-]
-
 // One market per site: where the buyer is, and what they ask in. Both empty
 // is a United States buyer asking in English, which is what every run did
-// before this existed and what the free rating still does.
+// before this existed. The free rating infers one from the site instead.
 function MarketCard() {
   const { me, reload } = useApp()
   const site = me.site!

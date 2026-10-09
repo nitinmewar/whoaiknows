@@ -107,7 +107,8 @@ const PerDomain = 3
 // CreateRating enforces the free-rating limits and enqueues the job in one
 // transaction. The same email asking for the same domain within 30 days gets
 // its existing slug back; past PerDomain, everyone gets the newest one, shared.
-func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash string, lim Limits) (slug string, existing, shared bool, err error) {
+// country and language are the market the visitor stated, empty when none.
+func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash, country, language string, lim Limits) (slug string, existing, shared bool, err error) {
 	tx, err := d.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return "", false, false, err
@@ -156,7 +157,7 @@ func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash string, lim
 	if err := tx.QueryRow(ctx, "INSERT INTO free_ratings (slug, domain, email, ip_hash) VALUES ($1, $2, $3, $4) RETURNING id", slug, domain, email, ipHash).Scan(&id); err != nil {
 		return "", false, false, err
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO jobs (kind, payload) VALUES ('free_rating', jsonb_build_object('rating_id', $1::bigint, 'domain', $2::text))", id, domain); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO jobs (kind, payload) VALUES ('free_rating', jsonb_build_object('rating_id', $1::bigint, 'domain', $2::text, 'country', $3::text, 'language', $4::text))", id, domain, country, language); err != nil {
 		return "", false, false, err
 	}
 	return slug, false, false, tx.Commit(ctx)
@@ -208,7 +209,9 @@ func (d *DB) SetProgress(ctx context.Context, id int64, progress []byte) error {
 type Payload struct {
 	RatingID int64  `json:"rating_id,omitempty"` // free_rating
 	Domain   string `json:"domain,omitempty"`
-	SiteID   int64  `json:"site_id,omitempty"` // weekly_run, verify, rewrite
+	Country  string `json:"country,omitempty"`  // free_rating: the market the visitor stated
+	Language string `json:"language,omitempty"` // free_rating
+	SiteID   int64  `json:"site_id,omitempty"`  // weekly_run, verify, rewrite
 	RunID    int64  `json:"run_id,omitempty"`
 	FixKey   string `json:"fix_key,omitempty"`  // verify
 	DraftID  int64  `json:"draft_id,omitempty"` // rewrite

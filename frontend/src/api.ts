@@ -140,6 +140,7 @@ export type Rating = {
     name: string; what: string; audience?: string; category: string; location: string; competitors: string[] | null
     offer?: string; buyer?: string; moment?: string; core?: string[] | null; peripheral?: string[] | null
     buyer_stated?: 'stated' | 'inferred'
+    country?: string; language?: string // the market measured; empty or absent is unlocated
   }
   Queries: string[]
   Results: Result[]
@@ -230,8 +231,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T,>(path: string, body?: unknown) =>
   call<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) })
 
-export const createRating = (domain: string, email: string) =>
-  post<{ slug: string; existing: boolean; shared: boolean }>('/api/rate', { domain, email })
+// country and language are sent only when the visitor picked them; the
+// worker infers the market from the site otherwise.
+export const createRating = (domain: string, email: string, country = '', language = '') =>
+  post<{ slug: string; existing: boolean; shared: boolean }>('/api/rate', { domain, email, ...(country ? { country, language } : null) })
 
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.

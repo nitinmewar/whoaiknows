@@ -221,7 +221,7 @@ func TestFixesCarryTheirBucketToTheApp(t *testing.T) {
 	want := []string{"technical", "refresh", "earn"}
 
 	// The public rating result.
-	slug, _, _, err := s.DB.CreateRating(ctx, "buckets.co", "owner@bk.co", "ip", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(ctx, "buckets.co", "owner@bk.co", "ip", "", "", s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}
