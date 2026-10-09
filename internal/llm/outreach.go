@@ -110,7 +110,7 @@ Rules: at most 150 words, in full sentences. Never state a number the facts belo
 	}
 
 	var out OutreachOut
-	if err := c.jsonTaskOn(ctx, c.writer(), system, u.String(), &out, &out.CostUSD, 2000); err != nil {
+	if err := c.jsonTaskOn(ctx, c.writer(), system+p.languageLine(), u.String(), &out, &out.CostUSD, 2000); err != nil {
 		return out, err
 	}
 	return validateOutreach(out, b), nil

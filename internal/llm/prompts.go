@@ -246,6 +246,15 @@ func vendorsFirst(qs []string, labels []QueryLabel) []string {
 	return append(core, adjacent...)
 }
 
+// languageLine tells a writer which language the reader reads. Empty when
+// the market has none, so English prompts stay exactly as they were.
+func (p Profile) languageLine() string {
+	if p.Language == "" {
+		return ""
+	}
+	return " Write everything the reader sees in the language with ISO 639-1 code " + p.Language + ". Keep brand names, URLs and JSON keys as they are."
+}
+
 // offerBuyer is what the generator and the labeller are told the business
 // sells and to whom. Profiles stored before spec 24 carry no buyer, so
 // what/audience stand in and the request is the one it always was.

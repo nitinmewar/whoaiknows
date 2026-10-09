@@ -1436,3 +1436,81 @@ func TestComparisonTableNamesOnlyRunBrands(t *testing.T) {
 		t.Fatalf("a table naming a brand outside the run is dropped and the rest of the page stays:\n%s", a.ComparisonPage)
 	}
 }
+
+func sysMsg(body map[string]any) string {
+	for _, m := range body["messages"].([]any) {
+		if mm, ok := m.(map[string]any); ok && mm["role"] == "system" {
+			s, _ := mm["content"].(string)
+			return s
+		}
+	}
+	return ""
+}
+
+// Every writer whose output the customer reads writes in the market's
+// language; with no language the prompt is English exactly as before.
+func TestWritersFollowTheMarketLanguage(t *testing.T) {
+	writers := []struct {
+		marker, reply string
+		run           func(c *Client, p Profile) error
+	}{
+		{"GEO (generative", `{"headline":"h","diagnoses":[],"fixes":[],"sources":[]}`, func(c *Client, p Profile) error {
+			_, err := c.Analyze(context.Background(), p, AnalysisInput{})
+			return err
+		}},
+		{"competitor board", `{"rivals":[]}`, func(c *Client, p Profile) error {
+			_, _, err := c.Rivals(context.Background(), p, []RivalEvidence{{Name: "W"}}, 1, 2)
+			return err
+		}},
+		{"read the winning pages", `{"pages":[]}`, func(c *Client, p Profile) error {
+			_, _, err := c.Pages(context.Background(), p, []PageEvidence{{URL: "https://x.example/"}})
+			return err
+		}},
+		{"FAQ page", `{"faq":[],"gaps":[]}`, func(c *Client, p Profile) error {
+			_, _, _, err := c.writeFAQ(context.Background(), p, []string{"q"})
+			return err
+		}},
+		{"website content", `{"llms_txt":"# A","entity_page_md":"A is x.","comparison_page_md":""}`, func(c *Client, p Profile) error {
+			_, err := c.WriteArtifacts(context.Background(), p, nil, nil, nil, "facts")
+			return err
+		}},
+		{"rewrite one page", `{"passages":[],"faq":[],"comparison":{"columns":[],"rows":[]},"notes":[]}`, func(c *Client, p Profile) error {
+			b := testBrief()
+			b.Profile = p
+			_, err := c.Rewrite(context.Background(), b)
+			return err
+		}},
+		{"earn a mention", `{"body":"A answers this.","notes":[]}`, func(c *Client, p Profile) error {
+			b := testOutreachBrief()
+			b.Profile = p
+			_, err := c.Outreach(context.Background(), b)
+			return err
+		}},
+	}
+	for _, w := range writers {
+		system := func(lang string) string {
+			t.Helper()
+			var calls []map[string]any
+			srv := fakeRouter(t, &calls, func(map[string]any, int) string { return w.reply })
+			defer srv.Close()
+			c := New("test-key", "judge-model")
+			c.BaseURL = srv.URL
+			if err := w.run(c, Profile{Name: "A", Domain: "a.com", Language: lang}); err != nil {
+				t.Fatalf("%s: %v", w.marker, err)
+			}
+			for _, call := range calls {
+				if s := sysMsg(call); strings.Contains(s, w.marker) {
+					return s
+				}
+			}
+			t.Fatalf("%s: no request reached the router", w.marker)
+			return ""
+		}
+		if s := system("pl"); !strings.Contains(s, "ISO 639-1 code pl") {
+			t.Errorf("%s: no language line for a Polish market:\n%s", w.marker, s)
+		}
+		if s := system(""); strings.Contains(s, "639-1") {
+			t.Errorf("%s: a market with no language must leave the prompt alone:\n%s", w.marker, s)
+		}
+	}
+}

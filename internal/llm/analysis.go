@@ -93,7 +93,7 @@ sources: one per cited host, classify and give a one-sentence concrete action (m
 	evidence, _ := json.Marshal(in)
 	user := fmt.Sprintf("Brand: %s\nWhat: %s\nCategory: %s\nLocation: %s\n\nEvidence JSON:\n%s", p.Name, p.What, p.Category, p.Location, capStr(string(evidence), 60000))
 	var a Analysis
-	if err := c.jsonTaskOn(ctx, c.writer(), system, user, &a, &a.CostUSD, 6000); err != nil {
+	if err := c.jsonTaskOn(ctx, c.writer(), system+p.languageLine(), user, &a, &a.CostUSD, 6000); err != nil {
 		return a, err
 	}
 	a.Headline = capStr(strings.TrimSpace(a.Headline), 300)
@@ -169,7 +169,7 @@ Never invent facts about either business. Never write that a brand is not mentio
 		Rivals []RivalNote `json:"rivals"`
 	}
 	var cost float64
-	if err := c.jsonTaskOn(ctx, c.writer(), system, user, &out, &cost, 400*len(in)+1000); err != nil {
+	if err := c.jsonTaskOn(ctx, c.writer(), system+p.languageLine(), user, &out, &cost, 400*len(in)+1000); err != nil {
 		return nil, cost, err
 	}
 	kept := out.Rivals[:0]
@@ -249,7 +249,7 @@ Never invent facts about the page or the business. Never write that the business
 		Pages []PageCopy `json:"pages"`
 	}
 	var cost float64
-	if err := c.jsonTaskOn(ctx, c.writer(), system, user, &out, &cost, 350*len(in)+1000); err != nil {
+	if err := c.jsonTaskOn(ctx, c.writer(), system+p.languageLine(), user, &out, &cost, 350*len(in)+1000); err != nil {
 		return nil, cost, err
 	}
 	asked := map[string]bool{}
@@ -328,7 +328,7 @@ You get what buyers ask assistants and the business's own facts. Write an entry 
 		Gaps []Gap `json:"gaps"`
 	}
 	var cost float64
-	if err := c.jsonTaskOn(ctx, c.writer(), system, b.String(), &out, &cost, 500*len(queries)+3000); err != nil {
+	if err := c.jsonTaskOn(ctx, c.writer(), system+p.languageLine(), b.String(), &out, &cost, 500*len(queries)+3000); err != nil {
 		return nil, nil, cost, err
 	}
 	faq := out.FAQ[:0]
@@ -382,7 +382,7 @@ comparison_page_md: the publishable "Brand vs Competitor" page for the first com
 		defer wg.Done()
 		faqOut, gaps, faqCost, faqErr = c.writeFAQ(ctx, p, queries)
 	}()
-	err := c.jsonTaskOn(ctx, c.writer(), system, b.String(), &a, &a.CostUSD, 8000)
+	err := c.jsonTaskOn(ctx, c.writer(), system+p.languageLine(), b.String(), &a, &a.CostUSD, 8000)
 	wg.Wait()
 	a.CostUSD += faqCost
 	a.FAQ, a.Gaps = faqOut, gaps
