@@ -50,7 +50,7 @@ func serve() error {
 		Mail:             mail.New(os.Getenv("RESEND_API_KEY"), env("MAIL_FROM", "Who AI Knows <hello@whoaiknows.com>")),
 		Billing:          polarClient(),
 		BaseURL:          strings.TrimSuffix(env("GEO_BASE_URL", "http://localhost:8080"), "/"),
-		Limits:           db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 100)},
+		Limits:           db.Limits{PerEmail: envInt("GEO_LIMIT_EMAIL", 3), PerIPPerDay: envInt("GEO_LIMIT_IP", 5), DailyCap: envInt("GEO_DAILY_CAP", 20)},
 		HashSalt:         salt,
 		TrustedProxies:   trustedProxies(),
 		BehindCloudflare: os.Getenv("GEO_BEHIND_CLOUDFLARE") == "1",

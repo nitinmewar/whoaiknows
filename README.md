@@ -49,7 +49,7 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `GEO_FREE_ENGINES` | `chatgpt,gemini,perplexity,aio` | the free rating's engines (`engine.FreeNames`); Claude is off there for cost, see spec/01 |
 | `GEO_CONCURRENCY` | 4 | engine call concurrency, per engine: five engines run up to twenty calls together |
 | `DATABASE_URL` | | Postgres DSN for `serve` |
-| `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 100 | free-rating limits |
+| `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 20 | free-rating limits; 20 a day bounds the free spend at about $17 |
 | `GEO_HASH_SALT` | | salt for IP hashing (set in prod) |
 | `GEO_BEHIND_CLOUDFLARE` | off | `1` when Cloudflare proxies the origin: `CF-Connecting-IP` is the client and the hop count is ignored |
 | `GEO_TRUSTED_PROXIES` | `0` | how many proxies sit in front; decides which `X-Forwarded-For` entry is the client. `GEO_TRUST_PROXY=1` still means one |
