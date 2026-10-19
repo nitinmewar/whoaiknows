@@ -1,5 +1,6 @@
 import { Link as RouterLink } from 'react-router-dom'
 import type { Me } from '../api'
+import { Logo } from './Logo'
 
 // The landing's header and footer, lifted out of Landing.tsx so every public
 // route wears the same chrome. The markup and every class name are the
@@ -28,19 +29,19 @@ const navLinks: [string, string][] = [
   ['pricing', 'Pricing'],
 ]
 
-export function SiteHeader({ session, onLanding = false, solid = false }: {
-  session: Me | null; onLanding?: boolean; solid?: boolean
+export function SiteHeader({ session, onLanding = false }: {
+  session: Me | null; onLanding?: boolean
 }) {
-  // The line button fills with ink once no rate action is on screen. Off the
-  // landing there is no rate action to watch and the page has a primary of its
-  // own (sign in, create the account), so the header keeps the line button and
-  // does not compete with it.
-  const cta = `btn btn-line${onLanding && solid ? ' is-solid' : ''}`
+  // The header's one action is the filled primary, on every public page and
+  // for both readers ("Get started" signed out, "Dashboard" signed in). It was
+  // a line button that filled with ink only once the hero's own rate action
+  // had scrolled off; the author asked for it to be primary throughout.
+  const cta = 'btn btn-line is-solid'
   return (
     <header className="site box">
       {onLanding
-        ? <a className="wordmark" href="#top">Who AI Knows</a>
-        : <RouterLink className="wordmark" to="/">Who AI Knows</RouterLink>}
+        ? <a className="wordmark" href="#top"><Logo /></a>
+        : <RouterLink className="wordmark" to="/"><Logo /></RouterLink>}
       <nav aria-label="Main">
         <ul>
           {navLinks.map(([id, label]) => (
@@ -55,10 +56,11 @@ export function SiteHeader({ session, onLanding = false, solid = false }: {
           reached by the hero form and the footer. */}
       {session
         ? <RouterLink className={cta} to="/app" data-nav-cta="">Dashboard</RouterLink>
-        : <>
-            <RouterLink className="site-login" to="/login">Log in</RouterLink>
+        : <div className="site-actions">
+            {/* the secondary: the same button in line, beside the filled primary (author's ask) */}
+            <RouterLink className="btn btn-line" to="/login">Log in</RouterLink>
             <RouterLink className={cta} to="/signup" data-nav-cta="">Get started</RouterLink>
-          </>}
+          </div>}
     </header>
   )
 }
@@ -69,8 +71,8 @@ export function SiteFooter({ onLanding = false }: { onLanding?: boolean }) {
       <div className="foot-grid">
         <div className="foot-brand">
           {onLanding
-            ? <a className="wordmark" href="#top">Who AI Knows</a>
-            : <RouterLink className="wordmark" to="/">Who AI Knows</RouterLink>}
+            ? <a className="wordmark" href="#top"><Logo /></a>
+            : <RouterLink className="wordmark" to="/"><Logo /></RouterLink>}
         </div>
         <nav className="foot-links" aria-label="Footer">
           <ul>

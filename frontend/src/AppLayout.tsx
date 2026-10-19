@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { ApiError, fullHref, getLatest, logout, me as fetchMe, type Latest, type Me } from './api'
 import { lockedScreen, planMeta, type LockedScreen } from './plan'
 import { SiteMark } from './components/ui'
+import { Logo } from './components/Logo'
 import ScreenEmpty from './components/app/ScreenEmpty'
 import { useThemeMode } from './theme'
 
@@ -249,7 +250,19 @@ function RailBands({ me, onNavigate, inSheet }: { me: Me; onNavigate?: () => voi
       {/* In the sheet, Radix's own close button is absolutely placed at
           top-4 right-4 and sat on top of the switcher's chevron. The band
           gives it room rather than the switcher losing its affordance. */}
+      {/* The product's own logo, in the rail's top band on every /app screen.
+          The app had no brand of its own once a site was attached: the band
+          held the customer's site and nothing said whose product this is. It
+          takes the 56px band so its bottom border stays the seam the page head
+          lines up with, and the switcher moves to a band of its own below.
+          It links to the Overview, the app's home. */}
       <div className={cn('flex h-14 min-w-0 flex-none items-center border-b border-rule px-3', inSheet && 'pr-12')}>
+        <RouterLink to="/app" onClick={onNavigate} aria-label="Who AI Knows, overview" className="flex min-w-0 items-center rounded-md px-2 py-1 text-foreground hover:bg-sunken">
+          <Logo className="h-6 w-auto flex-none" title="" />
+        </RouterLink>
+      </div>
+      {me.site && (
+      <div className="flex h-14 min-w-0 flex-none items-center border-b border-rule px-3">
         {/* The switcher's menu is non-modal — see the note on the account
             menu below, which is the same problem and the same reason. */}
         {me.site ? (
@@ -287,10 +300,9 @@ function RailBands({ me, onNavigate, inSheet }: { me: Me; onNavigate?: () => voi
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        ) : (
-          <span className="min-w-0 truncate px-2 font-medium text-muted-foreground">Who AI Knows</span>
-        )}
+        ) : null}
       </div>
+      )}
 
       {/* Nav. The band that scrolls when the list outgrows the viewport. */}
       <nav aria-label="Sections" className="min-w-0 flex-1 overflow-y-auto p-3">
@@ -518,8 +530,9 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
             >
               <MenuIcon className="size-5" />
             </button>
-            {me.site && <SiteMark domain={me.site.domain} size={20} />}
-            <span className="min-w-0 truncate font-medium">{me.site?.domain ?? 'Who AI Knows'}</span>
+            {me.site
+              ? <><SiteMark domain={me.site.domain} size={20} /><span className="min-w-0 truncate font-medium">{me.site.domain}</span></>
+              : <Logo className="h-6 w-auto flex-none" />}
           </header>
           {/* The page itself. It was a plain div, so no /app route had a main
               landmark at all: axe read every route as `landmark-one-main` plus

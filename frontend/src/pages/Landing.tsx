@@ -3,7 +3,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { ApiError, createRating } from '../api'
 import { COUNTRIES, LANGUAGES } from '../markets'
 import { op } from '../analytics'
-import { PLANS, PICK, amount, period } from '../plan'
+import { PLANS, PICK, amount, period, rememberPlan } from '../plan'
 import { allEngines, engineLabel } from '../api'
 import { useSession } from '../session'
 import { SiteFooter, SiteHeader } from '../components/PublicChrome'
@@ -438,20 +438,12 @@ export default function Landing() {
   // 10 · closing: the result card takes the visitor's own website as they type it
   const [host, setHost] = useState('')
   const [ready, setReady] = useState(false)
-  // header: the line button fills with ink once no rate action is on screen
-  const root = useRef<HTMLDivElement>(null)
-  const [solid, setSolid] = useState(false)
-  useEffect(() => {
-    const el = root.current
-    if (!el || !('IntersectionObserver' in window)) return
-    const seen = new Set<Element>()
-    const io = new IntersectionObserver((es) => {
-      es.forEach((e) => (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)))
-      setSolid(seen.size === 0)
-    })
-    el.querySelectorAll('[data-rate], [data-primary]').forEach((n) => io.observe(n))
-    return () => io.disconnect()
-  }, [])
+  // Where a plan button goes. Signed out it is the sign-up form, carrying the
+  // pick in the URL as before. Signed in, that form is the wrong screen: the
+  // account exists, so the pick goes straight to their Billing page (which
+  // reads it back through pickedPlan). It used to send a signed-in customer to
+  // /signup, which showed them the sign-in form as if they were a stranger.
+  const planHref = (key: string) => (session ? '/app/billing' : `/signup?plan=${key}`)
 
   const typed = (v: string) => {
     const t = v.trim()
@@ -483,10 +475,10 @@ export default function Landing() {
   const shown = host || 'yoursite.com'
 
   return (
-    <div className="wk-landing" ref={root}>
+    <div className="wk-landing">
       <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false" dangerouslySetInnerHTML={{ __html: SPRITE }} />
 
-      <SiteHeader session={session} onLanding solid={solid} />
+      <SiteHeader session={session} onLanding />
 
       <main>
 
@@ -728,7 +720,7 @@ export default function Landing() {
               <li><span className="inc-k">AI assistants</span><span className="inc-v">{allEngines}</span></li>
               <li><span className="inc-k">Answers a week</span><span className="inc-v">{weekly(INDIE.queries)}, with sources</span></li>
             </ul>
-            <RouterLink className={`btn btn-${INDIE.key === PICK ? 'ink' : 'line'}`} to={`/signup?plan=${INDIE.key}`}>Start at {amount(INDIE.price)}</RouterLink>
+            <RouterLink className={`btn btn-${INDIE.key === PICK ? 'ink' : 'line'}`} to={planHref(INDIE.key)} onClick={() => rememberPlan(INDIE.key)}>Start at {amount(INDIE.price)}</RouterLink>
           </div>
           {/* The emphasised tier carries the field, the ink hairline and the
               ink button (PRODUCT.md, 2026-09-20, second entry). No badge: the
@@ -748,7 +740,7 @@ export default function Landing() {
               <li><span className="inc-k">AI assistants</span><span className="inc-v">{allEngines}</span></li>
               <li><span className="inc-k">Answers a week</span><span className="inc-v">{weekly(STARTER.queries)}, with sources</span></li>
             </ul>
-            <RouterLink className={`btn btn-${STARTER.key === PICK ? 'ink' : 'line'}`} to={`/signup?plan=${STARTER.key}`}>Start at {amount(STARTER.price)}</RouterLink>
+            <RouterLink className={`btn btn-${STARTER.key === PICK ? 'ink' : 'line'}`} to={planHref(STARTER.key)} onClick={() => rememberPlan(STARTER.key)}>Start at {amount(STARTER.price)}</RouterLink>
           </div>
           <div className="price">
             <h3 className="price-lbl"><span className="lbl">{COMPANY.name}</span></h3>
@@ -764,7 +756,7 @@ export default function Landing() {
               <li><span className="inc-k">AI assistants</span><span className="inc-v">{allEngines}</span></li>
               <li><span className="inc-k">Answers a week</span><span className="inc-v">Up to {weekly(COMPANY.queries)}, with sources</span></li>
             </ul>
-            <RouterLink className={`btn btn-${COMPANY.key === PICK ? 'ink' : 'line'}`} to={`/signup?plan=${COMPANY.key}`}>Start at {amount(COMPANY.price)}</RouterLink>
+            <RouterLink className={`btn btn-${COMPANY.key === PICK ? 'ink' : 'line'}`} to={planHref(COMPANY.key)} onClick={() => rememberPlan(COMPANY.key)}>Start at {amount(COMPANY.price)}</RouterLink>
           </div>
         </div>
       </section>
