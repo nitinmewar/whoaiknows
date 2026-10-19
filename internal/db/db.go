@@ -151,7 +151,7 @@ func (d *DB) CreateRating(ctx context.Context, r RatingReq, lim *Limits) (slug s
 		}{
 			{"email", "SELECT count(*) FROM free_ratings WHERE email = $1 AND created_at > now() - interval '30 days'", email, lim.PerEmail},
 			{"ip", "SELECT count(*) FROM free_ratings WHERE ip_hash = $1 AND created_at > now() - interval '1 day'", r.IPHash, lim.PerIPPerDay},
-			{"daily", "SELECT count(*) FROM free_ratings WHERE created_at > now() - interval '1 day' AND $1::text IS NOT NULL", "", lim.DailyCap},
+			{"daily", "SELECT count(*) FROM free_ratings WHERE created_at > now() - interval '1 day' AND source <> 'outreach' AND $1::text IS NOT NULL", "", lim.DailyCap},
 		}
 		for _, c := range checks {
 			var n int

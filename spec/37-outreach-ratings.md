@@ -27,6 +27,10 @@ point. The per-domain reuse stays (a second ask for the same domain in 30
 days returns the existing slug), so a lead's link does not change under
 them. The reply is `{slug}` and the admin page shows the link.
 
+Amended 2026-10-20: the public daily cap (`GEO_DAILY_CAP`, 20) and the
+admin's `free_today` count organic rows only. Outreach is 20 a day by
+plan, and counting it would leave strangers no free rating at all.
+
 Outreach ratings get **no lead mails**: the address on the row is the
 owner's. `ScheduleLeadMail` is skipped when `source = 'outreach'`, checked
 by the worker from the row, not the payload.

@@ -298,3 +298,23 @@ func TestAHeartbeatHoldsTheLockAndSilenceReleasesIt(t *testing.T) {
 		t.Fatalf("a done job stays unlocked, got %v", locked)
 	}
 }
+
+// The owner's outreach ratings are paid for apart (spec/37): twenty of them
+// must not spend the strangers' daily cap.
+func TestOutreachDoesNotSpendThePublicDailyCap(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	for _, dom := range []string{"a.com", "b.com", "c.com"} {
+		if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: dom, Email: "me@x.co", IPHash: "ip", Source: "outreach"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lim := Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 1}
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "d.com", Email: "s@x.co", IPHash: "ip2"}, &lim); err != nil {
+		t.Fatalf("public rating refused after outreach rows: %v", err)
+	}
+	var lim1 *ErrLimited
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "e.com", Email: "t@x.co", IPHash: "ip3"}, &lim); !errors.As(err, &lim1) || lim1.Reason != "daily" {
+		t.Fatalf("want daily cap on the second public rating, got %v", err)
+	}
+}
