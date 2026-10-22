@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"testing"
 	"time"
 )
@@ -275,5 +276,49 @@ func TestAHeartbeatHoldsTheLockAndSilenceReleasesIt(t *testing.T) {
 	}
 	if locked != nil {
 		t.Fatalf("a done job stays unlocked, got %v", locked)
+	}
+}
+
+// Several workers claim from one queue (GEO_WORKERS): each job goes to
+// exactly one of them, however the claims interleave.
+func TestConcurrentClaimsNeverShareAJob(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	const jobs, workers = 12, 4
+	for i := 0; i < jobs; i++ {
+		if _, err := d.Exec(ctx, "INSERT INTO jobs (kind, payload) VALUES ('free_rating', '{}')"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var mu sync.Mutex
+	seen := map[int64]int{}
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				j, err := d.ClaimJob(ctx)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if j == nil {
+					return
+				}
+				mu.Lock()
+				seen[j.ID]++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if len(seen) != jobs {
+		t.Fatalf("claimed %d distinct jobs, want %d", len(seen), jobs)
+	}
+	for id, n := range seen {
+		if n != 1 {
+			t.Fatalf("job %d claimed %d times", id, n)
+		}
 	}
 }
