@@ -57,7 +57,9 @@ func serve() error {
 		Secure:           os.Getenv("GEO_SECURE") == "1",
 		Featured:         strings.Split(os.Getenv("GEO_FEATURED_RATINGS"), ","),
 	}
-	go worker(ctx, d, dp, s.Mail, s.BaseURL, salt)
+	for range envInt("GEO_WORKERS", 3) {
+		go worker(ctx, d, dp, s.Mail, s.BaseURL, salt)
+	}
 
 	srv := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
 	go func() {
@@ -73,8 +75,9 @@ func serve() error {
 	return nil
 }
 
-// worker runs queued free ratings one at a time in this process.
-// ponytail: single in-process worker; split into its own Cloud Run service if runs queue up.
+// worker runs queued jobs one at a time; serve starts GEO_WORKERS of them so a
+// tracked run or a burst of free ratings does not queue everyone else for
+// minutes. ClaimJob's SKIP LOCKED gives each job to exactly one worker.
 func worker(ctx context.Context, d *db.DB, deps rating.Deps, mailer *mail.Mailer, baseURL, salt string) {
 	for ctx.Err() == nil {
 		job, err := d.ClaimJob(ctx)
@@ -580,6 +583,9 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	// The day's spend is checked before a cent goes out. Over the cap the
 	// run is done, not retried: next Monday's enqueue tries again, and a
 	// manual run can be started tomorrow.
+	// ponytail: runs in flight on other workers have not spent yet, so the cap
+	// can be overshot by GEO_WORKERS-1 runs (each bounded by runMaxUSD);
+	// reserve spend at claim time if that ever matters.
 	if spent, err := d.SpendToday(jctx); err != nil {
 		fail(err)
 		return
