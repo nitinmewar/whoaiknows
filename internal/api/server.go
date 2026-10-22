@@ -263,8 +263,10 @@ func (s *Server) csrf(next http.Handler) http.Handler {
 }
 
 type rateReq struct {
-	Domain string `json:"domain"`
-	Email  string `json:"email"`
+	Domain   string `json:"domain"`
+	Email    string `json:"email"`
+	Country  string `json:"country"`
+	Language string `json:"language"`
 }
 
 func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
@@ -283,9 +285,21 @@ func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Enter a valid email address.", "field": "email"})
 		return
 	}
+	// The market ends up in every engine prompt, so it is checked by shape.
+	switch {
+	case req.Country != "" && !countryRe.MatchString(req.Country):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Pick a country from the list.", "field": "country"})
+		return
+	case req.Language != "" && req.Country == "":
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Pick a country first.", "field": "language"})
+		return
+	case req.Language != "" && !langRe.MatchString(req.Language):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "Pick a language from the list.", "field": "language"})
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	slug, existing, shared, err := s.DB.CreateRating(ctx, domain, email, s.hashIP(r), s.Limits)
+	slug, existing, shared, err := s.DB.CreateRating(ctx, domain, email, s.hashIP(r), req.Country, req.Language, s.Limits)
 	var lim *db.ErrLimited
 	switch {
 	case errors.As(err, &lim):

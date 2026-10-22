@@ -9,7 +9,7 @@ import (
 func TestProgressLivesOnTheRatingUntilItFinishes(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
-	slug, _, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip", Limits{PerEmail: 3, PerIPPerDay: 3, DailyCap: 9})
+	slug, _, _, err := d.CreateRating(ctx, "acme.com", "a@x.com", "ip", "", "", Limits{PerEmail: 3, PerIPPerDay: 3, DailyCap: 9})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestProgressLivesOnTheRatingUntilItFinishes(t *testing.T) {
 func TestClaimableIncludesAPendingRating(t *testing.T) {
 	d := testDB(t)
 	ctx := context.Background()
-	slug, _, _, err := d.CreateRating(ctx, "acme.com", "owner@b.co", "ip", Limits{PerEmail: 3, PerIPPerDay: 3, DailyCap: 9})
+	slug, _, _, err := d.CreateRating(ctx, "acme.com", "owner@b.co", "ip", "", "", Limits{PerEmail: 3, PerIPPerDay: 3, DailyCap: 9})
 	if err != nil {
 		t.Fatal(err)
 	}

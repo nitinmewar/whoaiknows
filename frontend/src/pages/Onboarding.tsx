@@ -9,7 +9,7 @@ import EditRoundedIcon from '@mui/icons-material/EditRounded'
 import { limitsFor, planFor } from '../plan'
 import { useApp } from '../AppLayout'
 import { Card, Group, IconButtonSquare, PageHead, Row, Tag, tabular } from '../components/ui'
-import { COUNTRIES, LANGUAGES } from './Account'
+import { COUNTRIES, LANGUAGES } from '../markets'
 import { losses, wins } from '../overview'
 import {
   ApiError, finishOnboarding, getCompetitors, getLatest, getQueries,
