@@ -301,6 +301,7 @@ func paywallRoutes() []gated {
 		{"POST /api/billing/checkout", nil, open, open, open},
 		{"POST /api/billing/portal", nil, open, open, open},
 		{"GET /api/admin/overview", nil, open, open, open}, // 404 to a non-admin, in every state
+		{"POST /api/admin/rate", nil, open, open, open},    // the same: 404 to a non-admin
 		{"GET /api/r/{slug}", nil, open, open, open},       // the public rating page
 
 		// The dashboard. A plan has to have existed.

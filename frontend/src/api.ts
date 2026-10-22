@@ -234,7 +234,10 @@ const post = <T,>(path: string, body?: unknown) =>
 // country and language are sent only when the visitor picked them; the
 // worker infers the market from the site otherwise.
 export const createRating = (domain: string, email: string, country = '', language = '') =>
-  post<{ slug: string; existing: boolean; shared: boolean }>('/api/rate', { domain, email, ...(country ? { country, language } : null) })
+  post<{ slug: string; existing: boolean; shared: boolean }>('/api/rate', {
+    domain, email, ...(country ? { country, language } : null),
+    referrer: typeof document !== 'undefined' ? document.referrer : '',
+  })
 
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.
@@ -579,7 +582,14 @@ export type AdminOverview = {
     spend: number; spend_all: number; created_at: string
   }[]
   runs: { id: number; domain: string; kind: string; status: string; created_at: string; finished_at: string | null; cost_usd: number; score: number | null; error: string }[]
-  free: { count: number; done: number; failed: number; cost_usd: number; claimed: number }
+  free: {
+    count: number; done: number; failed: number; cost_usd: number; claimed: number
+    outreach: number; referrers: { host: string; count: number }[]
+  }
   billing: { id: string; type: string; received_at: string }[]
 }
 export const getAdminOverview = (days: number) => call<AdminOverview>(`/api/admin/overview?days=${days}`)
+
+// An outreach rating: no limits, no lead mail, the admin's email on the row.
+export const adminRate = (domain: string, country: string, language: string) =>
+  post<{ slug: string; existing: boolean }>('/api/admin/rate', { domain, country, language })

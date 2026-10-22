@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -66,4 +67,73 @@ func TestLeadSuppressedOnOptOutClaimOrConversion(t *testing.T) {
 	}
 	check(converted, true, "an account with a site")
 	check(fresh, false, "the fresh lead is still a lead")
+}
+
+// The owner's outreach runs skip the stranger limits and earn no lead mail:
+// the address on the row is the owner's.
+func TestOutreachRatingsSkipTheLimitsAndTheLeadMail(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	lim := &Limits{PerEmail: 1, PerIPPerDay: 1, DailyCap: 1}
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "first.com", Email: "me@x.co", IPHash: "ip"}, lim); err != nil {
+		t.Fatal(err)
+	}
+	var limited *ErrLimited
+	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "second.com", Email: "me@x.co", IPHash: "ip"}, lim); !errors.As(err, &limited) {
+		t.Fatalf("an organic second rating is limited, got %v", err)
+	}
+	var slug string
+	for _, dom := range []string{"a.com", "b.com", "c.com"} {
+		s, _, _, err := d.CreateRating(ctx, RatingReq{Domain: dom, Email: "me@x.co", IPHash: "ip", Source: "outreach"}, nil)
+		if err != nil {
+			t.Fatalf("outreach %s: %v", dom, err)
+		}
+		slug = s
+	}
+	var outreach, organic int64
+	var source string
+	d.QueryRow(ctx, `SELECT id, source FROM free_ratings WHERE slug = $1`, slug).Scan(&outreach, &source)
+	d.QueryRow(ctx, `SELECT id FROM free_ratings WHERE domain = 'first.com'`).Scan(&organic)
+	if source != "outreach" {
+		t.Fatalf("source = %q", source)
+	}
+	count := func() (n int) {
+		d.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE kind = 'lead_mail'`).Scan(&n)
+		return n
+	}
+	if err := d.ScheduleLeadMail(ctx, outreach); err != nil || count() != 0 {
+		t.Fatalf("outreach queued %d lead mails, err %v", count(), err)
+	}
+	if err := d.ScheduleLeadMail(ctx, organic); err != nil || count() != 3 {
+		t.Fatalf("organic queued %d lead mails, err %v", count(), err)
+	}
+}
+
+// Referrers are stored, and the admin funnel counts outreach apart and
+// lists organic referrer hosts only.
+func TestReferrerIsStoredAndAdminCountsIt(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	lim := &Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 9}
+	for _, r := range []RatingReq{
+		{Domain: "a.com", Email: "a@x.co", Referrer: "https://news.ycombinator.com/item?id=1"},
+		{Domain: "b.com", Email: "b@x.co", Referrer: "https://news.ycombinator.com/"},
+		{Domain: "c.com", Email: "me@x.co", Referrer: "https://reddit.com/", Source: "outreach"},
+	} {
+		if _, _, _, err := d.CreateRating(ctx, r, lim); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ref string
+	d.QueryRow(ctx, `SELECT referrer FROM free_ratings WHERE domain = 'a.com'`).Scan(&ref)
+	if ref != "https://news.ycombinator.com/item?id=1" {
+		t.Fatalf("referrer = %q", ref)
+	}
+	f, err := d.AdminFree(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Count != 3 || f.Outreach != 1 || len(f.Referrers) != 1 || f.Referrers[0] != (Referrer{"news.ycombinator.com", 2}) {
+		t.Fatalf("%+v", f)
+	}
 }

@@ -97,9 +97,14 @@ type RatingRow struct {
 	Result     []byte
 	Progress   []byte // what a pending run has learned so far; nil once finished
 	Error      string
+	Source     string // organic or outreach
 	CreatedAt  time.Time
 	FinishedAt *time.Time
 }
+
+// RatingReq is one ask for a free rating. Country and Language are the market
+// the visitor stated, empty when none; Source empty means organic.
+type RatingReq struct{ Domain, Email, IPHash, Country, Language, Source, Referrer string }
 
 // PerDomain is how many fresh free ratings one domain gets in 30 days.
 const PerDomain = 3
@@ -107,8 +112,12 @@ const PerDomain = 3
 // CreateRating enforces the free-rating limits and enqueues the job in one
 // transaction. The same email asking for the same domain within 30 days gets
 // its existing slug back; past PerDomain, everyone gets the newest one, shared.
-// country and language are the market the visitor stated, empty when none.
-func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash, country, language string, lim Limits) (slug string, existing, shared bool, err error) {
+// A nil lim skips the email, IP and daily caps (the owner's outreach runs).
+func (d *DB) CreateRating(ctx context.Context, r RatingReq, lim *Limits) (slug string, existing, shared bool, err error) {
+	domain, email := r.Domain, r.Email
+	if r.Source == "" {
+		r.Source = "organic"
+	}
 	tx, err := d.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return "", false, false, err
@@ -134,30 +143,32 @@ func (d *DB) CreateRating(ctx context.Context, domain, email, ipHash, country, l
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", false, false, err
 	}
-	checks := []struct {
-		reason, sql string
-		arg         any
-		max         int
-	}{
-		{"email", "SELECT count(*) FROM free_ratings WHERE email = $1 AND created_at > now() - interval '30 days'", email, lim.PerEmail},
-		{"ip", "SELECT count(*) FROM free_ratings WHERE ip_hash = $1 AND created_at > now() - interval '1 day'", ipHash, lim.PerIPPerDay},
-		{"daily", "SELECT count(*) FROM free_ratings WHERE created_at > now() - interval '1 day' AND $1::text IS NOT NULL", "", lim.DailyCap},
-	}
-	for _, c := range checks {
-		var n int
-		if err := tx.QueryRow(ctx, c.sql, c.arg).Scan(&n); err != nil {
-			return "", false, false, err
+	if lim != nil {
+		checks := []struct {
+			reason, sql string
+			arg         any
+			max         int
+		}{
+			{"email", "SELECT count(*) FROM free_ratings WHERE email = $1 AND created_at > now() - interval '30 days'", email, lim.PerEmail},
+			{"ip", "SELECT count(*) FROM free_ratings WHERE ip_hash = $1 AND created_at > now() - interval '1 day'", r.IPHash, lim.PerIPPerDay},
+			{"daily", "SELECT count(*) FROM free_ratings WHERE created_at > now() - interval '1 day' AND source <> 'outreach' AND $1::text IS NOT NULL", "", lim.DailyCap},
 		}
-		if n >= c.max {
-			return "", false, false, &ErrLimited{c.reason}
+		for _, c := range checks {
+			var n int
+			if err := tx.QueryRow(ctx, c.sql, c.arg).Scan(&n); err != nil {
+				return "", false, false, err
+			}
+			if n >= c.max {
+				return "", false, false, &ErrLimited{c.reason}
+			}
 		}
 	}
 	slug = strings.ReplaceAll(domain, ".", "-") + "-" + randHex(4)
 	var id int64
-	if err := tx.QueryRow(ctx, "INSERT INTO free_ratings (slug, domain, email, ip_hash) VALUES ($1, $2, $3, $4) RETURNING id", slug, domain, email, ipHash).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "INSERT INTO free_ratings (slug, domain, email, ip_hash, source, referrer) VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')) RETURNING id", slug, domain, email, r.IPHash, r.Source, r.Referrer).Scan(&id); err != nil {
 		return "", false, false, err
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO jobs (kind, payload) VALUES ('free_rating', jsonb_build_object('rating_id', $1::bigint, 'domain', $2::text, 'country', $3::text, 'language', $4::text))", id, domain, country, language); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO jobs (kind, payload) VALUES ('free_rating', jsonb_build_object('rating_id', $1::bigint, 'domain', $2::text, 'country', $3::text, 'language', $4::text))", id, domain, r.Country, r.Language); err != nil {
 		return "", false, false, err
 	}
 	return slug, false, false, tx.Commit(ctx)
@@ -177,8 +188,8 @@ func (d *DB) RatingByID(ctx context.Context, id int64) (RatingRow, error) {
 func (d *DB) ratingWhere(ctx context.Context, where string, arg any) (RatingRow, error) {
 	var r RatingRow
 	var errText *string
-	err := d.QueryRow(ctx, "SELECT id, slug, domain, email, status, result, progress, error, created_at, finished_at FROM free_ratings WHERE "+where, arg).
-		Scan(&r.ID, &r.Slug, &r.Domain, &r.Email, &r.Status, &r.Result, &r.Progress, &errText, &r.CreatedAt, &r.FinishedAt)
+	err := d.QueryRow(ctx, "SELECT id, slug, domain, email, status, result, progress, error, source, created_at, finished_at FROM free_ratings WHERE "+where, arg).
+		Scan(&r.ID, &r.Slug, &r.Domain, &r.Email, &r.Status, &r.Result, &r.Progress, &errText, &r.Source, &r.CreatedAt, &r.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
