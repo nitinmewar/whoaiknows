@@ -16,8 +16,11 @@ func TestResultCarriesProgressWhilePending(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ctx := context.Background()
+	in := newInbox(t, s)
 	_, out := c.post("/api/rate", map[string]string{"domain": "acme.com", "email": "a@b.co"}, true)
 	slug, _ := out["slug"].(string)
+	_, token := in.confirmLink(t)
+	c.post("/api/rate/confirm", map[string]string{"token": token}, true)
 	job, _ := s.DB.ClaimJob(ctx)
 
 	if _, out := c.get("/api/r/" + slug); out["status"] != "pending" || out["progress"] != nil {

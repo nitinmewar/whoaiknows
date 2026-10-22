@@ -16,6 +16,7 @@ import (
 
 	"geo/internal/db"
 	"geo/internal/engine"
+	"geo/internal/mail"
 	"geo/internal/rating"
 	"geo/internal/score"
 )
@@ -37,7 +38,8 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
-	s := &Server{DB: d, Limits: db.Limits{PerEmail: 3, PerIPPerDay: 5, DailyCap: 50}, HashSalt: "test"}
+	// An unconfigured mailer logs instead of sending; newInbox swaps in a fake.
+	s := &Server{DB: d, Mail: mail.New("", ""), Limits: db.Limits{PerEmail: 3, PerIPPerDay: 5, DailyCap: 50}, HashSalt: "test"}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	return s, srv
@@ -155,6 +157,7 @@ func (c *client) get(path string) (int, map[string]any) {
 
 func TestRateFlow(t *testing.T) {
 	s, srv := testServer(t)
+	in := newInbox(t, s)
 	c := newClient(t, srv)
 	good := map[string]string{"domain": "Example.com", "email": "Me@Example.org"}
 
@@ -169,11 +172,19 @@ func TestRateFlow(t *testing.T) {
 	}
 	st, out := c.post("/api/rate", good, true)
 	slug, _ := out["slug"].(string)
-	if st != 201 || !strings.HasPrefix(slug, "example-com-") || out["existing"] != false || out["shared"] != false {
+	if st != 201 || !strings.HasPrefix(slug, "example-com-") || out["confirm"] != true {
 		t.Fatalf("good: %d %v", st, out)
 	}
-	if st, out2 := c.post("/api/rate", good, true); st != 201 || out2["slug"] != slug || out2["existing"] != true || out2["shared"] != false {
-		t.Fatalf("dup domain: %d %v", st, out2)
+	// Asking again before the link is opened sends a fresh link to the same rating.
+	if st, out2 := c.post("/api/rate", good, true); st != 201 || out2["slug"] != slug || out2["confirm"] != true || in.count() != 2 {
+		t.Fatalf("dup domain: %d %v, emails %d", st, out2, in.count())
+	}
+	_, token := in.confirmLink(t)
+	if st, _ := c.post("/api/rate/confirm", map[string]string{"token": token}, true); st != 200 {
+		t.Fatalf("confirm: %d", st)
+	}
+	if st, out2 := c.post("/api/rate", good, true); st != 201 || out2["slug"] != slug || out2["existing"] != true || out2["confirm"] != nil || in.count() != 2 {
+		t.Fatalf("dup of a confirmed rating: %d %v, emails %d", st, out2, in.count())
 	}
 	if st, out := c.get("/api/r/" + slug); st != 200 || out["status"] != "pending" || out["rating"] != nil {
 		t.Fatalf("pending: %d %v", st, out)
@@ -192,6 +203,10 @@ func TestRateFlow(t *testing.T) {
 	}
 	if st, out := c.post("/api/rate", map[string]string{"domain": "bandi.pl", "email": "m@b.co", "country": "PL", "language": "pl"}, true); st != 201 {
 		t.Fatalf("stated market: %d %v", st, out)
+	}
+	_, token = in.confirmLink(t)
+	if st, _ := c.post("/api/rate/confirm", map[string]string{"token": token}, true); st != 200 {
+		t.Fatalf("confirm bandi.pl: %d", st)
 	}
 	for {
 		j, err := s.DB.ClaimJob(context.Background())

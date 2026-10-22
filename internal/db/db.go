@@ -103,16 +103,23 @@ type RatingRow struct {
 }
 
 // RatingReq is one ask for a free rating. Country and Language are the market
-// the visitor stated, empty when none; Source empty means organic.
-type RatingReq struct{ Domain, Email, IPHash, Country, Language, Source, Referrer string }
+// the visitor stated, empty when none; Source empty means organic. With a
+// ConfirmHash the row waits, unqueued, for its emailed link (spec/38);
+// without one it is confirmed and queued at once (the owner's outreach runs).
+type RatingReq struct{ Domain, Email, IPHash, Country, Language, Source, Referrer, ConfirmHash string }
 
 // PerDomain is how many fresh free ratings one domain gets in 30 days.
 const PerDomain = 3
 
-// CreateRating enforces the free-rating limits and enqueues the job in one
+// ConfirmTTL is how long an emailed rating link works.
+const ConfirmTTL = time.Hour
+
+// CreateRating enforces the free-rating limits and stores the row in one
 // transaction. The same email asking for the same domain within 30 days gets
-// its existing slug back; past PerDomain, everyone gets the newest one, shared.
-// A nil lim skips the email, IP and daily caps (the owner's outreach runs).
+// its existing slug back, with its token rotated when it is still unconfirmed;
+// past PerDomain, everyone gets the newest confirmed one, shared. A nil lim
+// skips the email and IP caps (the owner's outreach runs). The daily cap is
+// ConfirmRating's.
 func (d *DB) CreateRating(ctx context.Context, r RatingReq, lim *Limits) (slug string, existing, shared bool, err error) {
 	domain, email := r.Domain, r.Email
 	if r.Source == "" {
@@ -125,17 +132,25 @@ func (d *DB) CreateRating(ctx context.Context, r RatingReq, lim *Limits) (slug s
 	defer tx.Rollback(ctx)
 
 	// Reuse is checked before the limits, so getting a rating back spends none.
-	err = tx.QueryRow(ctx, "SELECT slug FROM free_ratings WHERE domain = $1 AND email = $2 AND created_at > now() - interval '30 days' AND status <> 'failed' ORDER BY created_at DESC LIMIT 1", domain, email).Scan(&slug)
+	var status string
+	err = tx.QueryRow(ctx, "SELECT slug, status FROM free_ratings WHERE domain = $1 AND email = $2 AND created_at > now() - interval '30 days' AND status <> 'failed' ORDER BY created_at DESC LIMIT 1", domain, email).Scan(&slug, &status)
 	if err == nil {
-		return slug, true, false, nil
+		if status != "unconfirmed" || r.ConfirmHash == "" {
+			return slug, true, false, nil
+		}
+		// A fresh link replaces the old one, which stops working.
+		if _, err := tx.Exec(ctx, "UPDATE free_ratings SET confirm_hash = $2, confirm_expires = now() + $3::interval WHERE slug = $1", slug, r.ConfirmHash, ConfirmTTL.String()); err != nil {
+			return "", false, false, err
+		}
+		return slug, true, false, tx.Commit(ctx)
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", false, false, err
 	}
 	// Past the per-domain cap the newest done rating is shared; while every
-	// live one is still pending, the newest of those.
-	err = tx.QueryRow(ctx, `SELECT slug FROM free_ratings WHERE domain = $1 AND created_at > now() - interval '30 days' AND status <> 'failed'
-		AND (SELECT count(*) FROM free_ratings WHERE domain = $1 AND created_at > now() - interval '30 days' AND status <> 'failed') >= $2
+	// live one is still pending, the newest of those. Unconfirmed rows never ran.
+	err = tx.QueryRow(ctx, `SELECT slug FROM free_ratings WHERE domain = $1 AND created_at > now() - interval '30 days' AND status NOT IN ('failed', 'unconfirmed')
+		AND (SELECT count(*) FROM free_ratings WHERE domain = $1 AND created_at > now() - interval '30 days' AND status NOT IN ('failed', 'unconfirmed')) >= $2
 		ORDER BY status = 'done' DESC, created_at DESC LIMIT 1`, domain, PerDomain).Scan(&slug)
 	if err == nil {
 		return slug, true, true, nil
@@ -151,7 +166,6 @@ func (d *DB) CreateRating(ctx context.Context, r RatingReq, lim *Limits) (slug s
 		}{
 			{"email", "SELECT count(*) FROM free_ratings WHERE email = $1 AND created_at > now() - interval '30 days'", email, lim.PerEmail},
 			{"ip", "SELECT count(*) FROM free_ratings WHERE ip_hash = $1 AND created_at > now() - interval '1 day'", r.IPHash, lim.PerIPPerDay},
-			{"daily", "SELECT count(*) FROM free_ratings WHERE created_at > now() - interval '1 day' AND source <> 'outreach' AND $1::text IS NOT NULL", "", lim.DailyCap},
 		}
 		for _, c := range checks {
 			var n int
@@ -164,14 +178,71 @@ func (d *DB) CreateRating(ctx context.Context, r RatingReq, lim *Limits) (slug s
 		}
 	}
 	slug = strings.ReplaceAll(domain, ".", "-") + "-" + randHex(4)
+	if r.ConfirmHash != "" {
+		_, err := tx.Exec(ctx, `INSERT INTO free_ratings (slug, domain, email, ip_hash, source, referrer, status, confirm_hash, confirm_expires, country, language)
+			VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), 'unconfirmed', $7, now() + $8::interval, NULLIF($9, ''), NULLIF($10, ''))`,
+			slug, domain, email, r.IPHash, r.Source, r.Referrer, r.ConfirmHash, ConfirmTTL.String(), r.Country, r.Language)
+		if err != nil {
+			return "", false, false, err
+		}
+		return slug, false, false, tx.Commit(ctx)
+	}
 	var id int64
-	if err := tx.QueryRow(ctx, "INSERT INTO free_ratings (slug, domain, email, ip_hash, source, referrer) VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')) RETURNING id", slug, domain, email, r.IPHash, r.Source, r.Referrer).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "INSERT INTO free_ratings (slug, domain, email, ip_hash, source, referrer, confirmed_at) VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), now()) RETURNING id", slug, domain, email, r.IPHash, r.Source, r.Referrer).Scan(&id); err != nil {
 		return "", false, false, err
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO jobs (kind, payload) VALUES ('free_rating', jsonb_build_object('rating_id', $1::bigint, 'domain', $2::text, 'country', $3::text, 'language', $4::text))", id, domain, r.Country, r.Language); err != nil {
+	if err := queueRating(ctx, tx, id, domain, r.Country, r.Language); err != nil {
 		return "", false, false, err
 	}
 	return slug, false, false, tx.Commit(ctx)
+}
+
+func queueRating(ctx context.Context, tx pgx.Tx, id int64, domain, country, language string) error {
+	_, err := tx.Exec(ctx, "INSERT INTO jobs (kind, payload) VALUES ('free_rating', jsonb_build_object('rating_id', $1::bigint, 'domain', $2::text, 'country', $3::text, 'language', $4::text))", id, domain, country, language)
+	return err
+}
+
+// ConfirmRating starts the rating whose emailed link carries this token
+// hash. An unknown or expired link is ErrNotFound; a confirmed one returns
+// its slug and queues nothing, since a second click is normal. The daily cap
+// counts organic ratings confirmed in the last day, so unopened requests
+// spend none of it; over it, the row stays unconfirmed.
+func (d *DB) ConfirmRating(ctx context.Context, hash string, dailyCap int) (string, error) {
+	tx, err := d.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+	var id int64
+	var slug, domain, country, language string
+	var confirmed, expired bool
+	err = tx.QueryRow(ctx, `SELECT id, slug, domain, coalesce(country, ''), coalesce(language, ''), confirmed_at IS NOT NULL, coalesce(confirm_expires < now(), false)
+		FROM free_ratings WHERE confirm_hash = $1 FOR UPDATE`, hash).Scan(&id, &slug, &domain, &country, &language, &confirmed, &expired)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", ErrNotFound
+	case err != nil:
+		return "", err
+	case confirmed:
+		return slug, nil
+	case expired:
+		return "", ErrNotFound
+	}
+	var n int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM free_ratings WHERE confirmed_at > now() - interval '1 day' AND source <> 'outreach'").Scan(&n); err != nil {
+		return "", err
+	}
+	if n >= dailyCap {
+		return "", &ErrLimited{"daily"}
+	}
+	// The hash stays so a second click still finds the row; only the expiry goes.
+	if _, err := tx.Exec(ctx, "UPDATE free_ratings SET status = 'pending', confirmed_at = now(), confirm_expires = NULL WHERE id = $1", id); err != nil {
+		return "", err
+	}
+	if err := queueRating(ctx, tx, id, domain, country, language); err != nil {
+		return "", err
+	}
+	return slug, tx.Commit(ctx)
 }
 
 func (d *DB) Rating(ctx context.Context, slug string) (RatingRow, error) {

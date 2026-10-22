@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -68,13 +69,8 @@ func TestCreateRatingLimits(t *testing.T) {
 	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "four.com", Email: "d@x.com", IPHash: "ip1"}, &lim); !errors.As(err, &lim1) || lim1.Reason != "ip" {
 		t.Fatalf("want ip limit, got %v", err)
 	}
-	// Global daily cap (3 created so far, cap 4).
-	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "four.com", Email: "d@x.com", IPHash: "ip5"}, &lim); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "five.com", Email: "e@x.com", IPHash: "ip6"}, &lim); !errors.As(err, &lim1) || lim1.Reason != "daily" {
-		t.Fatalf("want daily cap, got %v", err)
-	}
+	// The daily cap is checked when the email link is opened (spec/38), not
+	// here: TestTheDailyCapCountsConfirmedRatings.
 }
 
 // A rating is yours (spec/34 §2): the dedupe key is domain and email, and a
@@ -310,11 +306,158 @@ func TestOutreachDoesNotSpendThePublicDailyCap(t *testing.T) {
 		}
 	}
 	lim := Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 1}
-	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "d.com", Email: "s@x.co", IPHash: "ip2"}, &lim); err != nil {
+	for _, r := range []RatingReq{{Domain: "d.com", Email: "s@x.co", IPHash: "ip2", ConfirmHash: "hd"}, {Domain: "e.com", Email: "t@x.co", IPHash: "ip3", ConfirmHash: "he"}} {
+		if _, _, _, err := d.CreateRating(ctx, r, &lim); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.ConfirmRating(ctx, "hd", lim.DailyCap); err != nil {
 		t.Fatalf("public rating refused after outreach rows: %v", err)
 	}
 	var lim1 *ErrLimited
-	if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "e.com", Email: "t@x.co", IPHash: "ip3"}, &lim); !errors.As(err, &lim1) || lim1.Reason != "daily" {
+	if _, err := d.ConfirmRating(ctx, "he", lim.DailyCap); !errors.As(err, &lim1) || lim1.Reason != "daily" {
 		t.Fatalf("want daily cap on the second public rating, got %v", err)
+	}
+}
+
+func jobCount(t *testing.T, d *DB) int {
+	t.Helper()
+	var n int
+	if err := d.QueryRow(context.Background(), "SELECT count(*) FROM jobs").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func statusOf(t *testing.T, d *DB, slug string) string {
+	t.Helper()
+	r, err := d.Rating(context.Background(), slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.Status
+}
+
+// A free rating runs only once the link mailed to its address is opened
+// (spec/38): nothing is spent on an address nobody reads.
+func TestAnOrganicRatingWaitsForItsEmail(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	lim := Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 20}
+	slug, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "bandi.pl", Email: "a@x.com", IPHash: "ip1", Country: "PL", Language: "pl", ConfirmHash: "h1"}, &lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := statusOf(t, d, slug); st != "unconfirmed" || jobCount(t, d) != 0 {
+		t.Fatalf("before the link: status %s, jobs %d", st, jobCount(t, d))
+	}
+	if _, err := d.ConfirmRating(ctx, "wrong", lim.DailyCap); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a wrong token: %v", err)
+	}
+	got, err := d.ConfirmRating(ctx, "h1", lim.DailyCap)
+	if err != nil || got != slug {
+		t.Fatalf("confirm: %s %v", got, err)
+	}
+	if st := statusOf(t, d, slug); st != "pending" || jobCount(t, d) != 1 {
+		t.Fatalf("after the link: status %s, jobs %d", st, jobCount(t, d))
+	}
+	// Clicking the link twice is normal: same slug, no second job.
+	if got, err := d.ConfirmRating(ctx, "h1", lim.DailyCap); err != nil || got != slug || jobCount(t, d) != 1 {
+		t.Fatalf("second click: %s %v, jobs %d", got, err, jobCount(t, d))
+	}
+	// The stated market waits on the row and travels on the job.
+	j, err := d.ClaimJob(ctx)
+	if err != nil || j == nil || j.Payload.Domain != "bandi.pl" || j.Payload.Country != "PL" || j.Payload.Language != "pl" {
+		t.Fatalf("job: %+v %v", j, err)
+	}
+
+	// An expired link is refused and the row stays unconfirmed.
+	old, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "old.com", Email: "b@x.com", IPHash: "ip2", ConfirmHash: "h2"}, &lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Exec(ctx, "UPDATE free_ratings SET confirm_expires = now() - interval '1 minute' WHERE slug = $1", old)
+	if _, err := d.ConfirmRating(ctx, "h2", lim.DailyCap); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an expired token: %v", err)
+	}
+	// Asking again rotates the token: the same slug, the old link dead, the
+	// new one live.
+	again, existing, _, err := d.CreateRating(ctx, RatingReq{Domain: "old.com", Email: "b@x.com", IPHash: "ip2", ConfirmHash: "h3"}, &lim)
+	if err != nil || again != old || !existing {
+		t.Fatalf("resubmit: %s %v %v", again, existing, err)
+	}
+	d.Exec(ctx, "UPDATE free_ratings SET confirm_expires = now() + interval '1 hour' WHERE confirm_hash = 'h2'")
+	if _, err := d.ConfirmRating(ctx, "h2", lim.DailyCap); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the rotated-out token still works: %v", err)
+	}
+	if got, err := d.ConfirmRating(ctx, "h3", lim.DailyCap); err != nil || got != old {
+		t.Fatalf("the new token: %s %v", got, err)
+	}
+}
+
+// The cap is a budget for runs, so it counts ratings whose link was opened:
+// unopened requests cost nothing and must not lock strangers out.
+func TestTheDailyCapCountsConfirmedRatings(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	lim := Limits{PerEmail: 99, PerIPPerDay: 99, DailyCap: 20}
+	create := func(i int, hash string) {
+		t.Helper()
+		r := RatingReq{Domain: fmt.Sprintf("s%d.com", i), Email: fmt.Sprintf("u%d@x.co", i), IPHash: "ip", ConfirmHash: hash}
+		if _, _, _, err := d.CreateRating(ctx, r, &lim); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 25 {
+		create(i, fmt.Sprintf("u%d", i))
+	}
+	if _, err := d.ConfirmRating(ctx, "u0", lim.DailyCap); err != nil {
+		t.Fatalf("25 unconfirmed rows blocked a confirm: %v", err)
+	}
+	for i := 1; i < 20; i++ {
+		if _, err := d.ConfirmRating(ctx, fmt.Sprintf("u%d", i), lim.DailyCap); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	var lim1 *ErrLimited
+	if _, err := d.ConfirmRating(ctx, "u20", lim.DailyCap); !errors.As(err, &lim1) || lim1.Reason != "daily" {
+		t.Fatalf("20 confirmed rows: want the daily cap, got %v", err)
+	}
+	var st string
+	d.QueryRow(ctx, "SELECT status FROM free_ratings WHERE confirm_hash = 'u20'").Scan(&st)
+	if st != "unconfirmed" || jobCount(t, d) != 20 {
+		t.Fatalf("over the cap: status %s, jobs %d", st, jobCount(t, d))
+	}
+}
+
+// Past the per-domain cap a visitor is handed someone else's rating; one
+// nobody confirmed is not a rating, so it neither counts nor comes back.
+func TestTheSharedPathSkipsUnconfirmedRows(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	lim := Limits{PerEmail: 9, PerIPPerDay: 9, DailyCap: 9}
+	for _, e := range []string{"a", "b", "c"} {
+		if _, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "acme.com", Email: e + "@x.co", IPHash: "ip-" + e, ConfirmHash: "h" + e}, &lim); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slug, existing, shared, err := d.CreateRating(ctx, RatingReq{Domain: "acme.com", Email: "d@x.co", IPHash: "ip-d", ConfirmHash: "hd"}, &lim)
+	if err != nil || existing || shared {
+		t.Fatalf("three unconfirmed rows: want a fresh rating, got %s %v %v %v", slug, existing, shared, err)
+	}
+}
+
+// Outreach ratings are the owner's (spec/37): stored confirmed and queued at once.
+func TestAnOutreachRatingIsQueuedAtInsert(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	slug, _, _, err := d.CreateRating(ctx, RatingReq{Domain: "lead.com", Email: "me@x.co", IPHash: "ip", Source: "outreach"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var confirmed bool
+	d.QueryRow(ctx, "SELECT confirmed_at IS NOT NULL FROM free_ratings WHERE slug = $1", slug).Scan(&confirmed)
+	if st := statusOf(t, d, slug); st != "pending" || !confirmed || jobCount(t, d) != 1 {
+		t.Fatalf("outreach: status %s, confirmed %v, jobs %d", st, confirmed, jobCount(t, d))
 	}
 }
