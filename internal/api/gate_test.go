@@ -272,6 +272,7 @@ func paywallRoutes() []gated {
 	return []gated{
 		// No session gate. Their rules live in their own tests.
 		{pattern: "POST /api/rate"},
+		{pattern: "POST /api/rate/confirm"},
 		{pattern: "POST /api/auth/signup"},
 		{pattern: "POST /api/auth/login"},
 		{pattern: "POST /api/auth/logout"},

@@ -190,7 +190,7 @@ export type Progress = {
 export type Lost = { Query: string; Engine: string; Winner: string; Excerpt: string; Page: string }
 
 export type RatingRow = {
-  slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress
+  slug: string; domain: string; status: 'unconfirmed' | 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress
   // Absent when the run lost no question, or was stored without its answers.
   lost?: Lost | null
   // How many pages to earn a mention on the run found; the public page shows
@@ -233,11 +233,15 @@ const post = <T,>(path: string, body?: unknown) =>
 
 // country and language are sent only when the visitor picked them; the
 // worker infers the market from the site otherwise.
+// confirm: a link went to the address and the rating starts when it is
+// opened (spec/38); existing and shared come back only when it did not.
 export const createRating = (domain: string, email: string, country = '', language = '') =>
-  post<{ slug: string; existing: boolean; shared: boolean }>('/api/rate', {
+  post<{ slug: string; existing?: boolean; shared?: boolean; confirm?: boolean }>('/api/rate', {
     domain, email, ...(country ? { country, language } : null),
     referrer: typeof document !== 'undefined' ? document.referrer : '',
   })
+
+export const confirmRating = (token: string) => post<{ slug: string }>('/api/rate/confirm', { token })
 
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.

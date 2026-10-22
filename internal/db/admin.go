@@ -114,7 +114,7 @@ func (d *DB) AdminNow(ctx context.Context) (AdminNow, error) {
 		       (SELECT min(run_after) FROM jobs WHERE `+runnable+`),
 		       (SELECT count(*) FROM jobs WHERE done_at IS NULL AND attempts >= $1),
 		       (SELECT count(*) FROM runs WHERE status = 'failed' AND finished_at > now() - interval '1 day'),
-		       (SELECT count(*) FROM free_ratings WHERE created_at > now() - interval '1 day' AND source <> 'outreach'),
+		       (SELECT count(*) FROM free_ratings WHERE confirmed_at > now() - interval '1 day' AND source <> 'outreach'),
 		       (SELECT coalesce(sum(cost_usd), 0)::float8 FROM runs WHERE finished_at >= date_trunc('month', now()))
 		     + (SELECT coalesce(sum(cost_usd), 0)::float8 FROM free_ratings WHERE finished_at >= date_trunc('month', now()))`,
 		maxAttempts, LockTTL.Seconds()).Scan(&n.Sites, &n.PendingJobs, &n.OldestPending, &n.FailedOutJobs, &n.FailedRuns24h, &n.FreeToday, &n.SpentMonth)

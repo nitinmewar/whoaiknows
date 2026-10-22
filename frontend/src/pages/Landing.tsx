@@ -167,7 +167,7 @@ function RateForm({ formId, ids, preview, terms, onHost, onRate }: {
   preview?: boolean
   terms: ReactNode
   onHost?: (v: string) => void
-  onRate: (domain: string, email: string, country: string, language: string) => Promise<Err | null>
+  onRate: (domain: string, email: string, country: string, language: string) => Promise<Err | 'sent' | null>
 }) {
   const session = useSession()
   const [siteId, mailId] = ids
@@ -180,6 +180,7 @@ function RateForm({ formId, ids, preview, terms, onHost, onRate }: {
   const [bad, setBad] = useState<{ site?: boolean; mail?: boolean }>({})
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<Err | null>(null)
+  const [sent, setSent] = useState(false)
   const siteRef = useRef<HTMLInputElement>(null)
   const mailRef = useRef<HTMLInputElement>(null)
 
@@ -204,7 +205,8 @@ function RateForm({ formId, ids, preview, terms, onHost, onRate }: {
     setBusy(true)
     setErr(null)
     const bad2 = await onRate(site, mail, pick ? country : '', pick ? language : '')
-    if (bad2) {
+    if (bad2 === 'sent') setSent(true)
+    else if (bad2) {
       setErr(bad2)
       setBusy(false)
     }
@@ -212,6 +214,15 @@ function RateForm({ formId, ids, preview, terms, onHost, onRate }: {
 
   const siteMsg = bad.site ? 'Enter a website address, like yoursite.com.' : err?.field === 'domain' ? err.msg : null
   const mailMsg = bad.mail ? 'Enter an email address, like you@yoursite.com.' : err?.field === 'email' ? err.msg : null
+
+  if (sent) {
+    const domain = site.trim().replace(/^https?:\/\//i, '').split(/[/?#]/)[0].toLowerCase()
+    return (
+      <p className="sent" role="status">
+        Check your inbox. We sent a link to {mail.trim()}. Open it to start your rating of {domain}. The rating takes about a minute after that.
+      </p>
+    )
+  }
 
   return (
     <>
@@ -452,15 +463,17 @@ export default function Landing() {
     setReady(!!m)
   }
 
-  async function rate(domain: string, email: string, country: string, language: string): Promise<Err | null> {
+  async function rate(domain: string, email: string, country: string, language: string): Promise<Err | 'sent' | null> {
     try {
-      const { slug, existing, shared } = await createRating(domain, email, country, language)
+      const { slug, existing, shared, confirm } = await createRating(domain, email, country, language)
       // The one number the landing is for: a visitor who arrived and left with
       // a rating running. Neither the website nor the address they typed goes
       // with it — the two flags are about the submission, not the person:
       // whether it produced a new rating or resurfaced one already run, and
       // whether it came from a signed-in customer or a first-time visitor.
       op.track('rating_started', { existing, signed_in: !!session })
+      // The rating waits for the emailed link, so the visitor stays here.
+      if (confirm) return 'sent'
       // A signed-in customer rating with their own address watches it in the
       // app, where the finished rating attaches itself. Anyone else gets the
       // public page.

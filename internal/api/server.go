@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"geo/internal/auth"
 	"geo/internal/billing"
 	"geo/internal/crawl"
 	"geo/internal/db"
@@ -83,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	s.initLimits()
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/rate", s.rate)
+	mux.HandleFunc("POST /api/rate/confirm", s.rateConfirm)
 	mux.HandleFunc("POST /api/auth/signup", s.signup)
 	mux.HandleFunc("POST /api/auth/login", s.login)
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
@@ -308,10 +311,19 @@ func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
 	if rs := []rune(req.Referrer); len(rs) > 300 {
 		req.Referrer = string(rs[:300])
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	slug, existing, shared, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: domain, Email: email, IPHash: s.hashIP(r),
-		Country: req.Country, Language: req.Language, Referrer: req.Referrer}, &s.Limits)
+	raw, hash := auth.NewToken()
+	ip := s.hashIP(r)
+	// The sign-in limiters bound how much mail the form can send. Checked
+	// before CreateRating, which rotates an unconfirmed row's token: refusing
+	// after the rotation would kill the link already in the inbox.
+	if !s.magicIP.allow(ip) || !s.magicEmail.allow(email) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "We already sent a link. Check your inbox, or try again in a few minutes."})
+		return
+	}
+	slug, existing, shared, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: domain, Email: email, IPHash: ip,
+		Country: req.Country, Language: req.Language, Referrer: req.Referrer, ConfirmHash: hash}, &s.Limits)
 	var lim *db.ErrLimited
 	switch {
 	case errors.As(err, &lim):
@@ -327,13 +339,58 @@ func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"slug": slug, "existing": existing, "shared": shared})
+	row, err := s.DB.Rating(ctx, slug)
+	if err != nil {
+		log.Printf("rate: read %s: %v", slug, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+		return
+	}
+	if row.Status != "unconfirmed" {
+		writeJSON(w, http.StatusCreated, map[string]any{"slug": slug, "existing": existing, "shared": shared})
+		return
+	}
+	// Still unconfirmed: CreateRating stored this hash, so the link goes out.
+	link := s.BaseURL + "/r/" + slug + "?confirm=" + raw
+	body := fmt.Sprintf("Open this link to start your free rating of %s:\n\n%s\n\nIt works for one hour. The rating takes about a minute once it starts.\nIf you did not ask for this, ignore this email and nothing will run.\n", row.Domain, link)
+	if err := s.Mail.Send(ctx, email, "Start your AI rating for "+row.Domain, body); err != nil {
+		log.Printf("rate: send %s: %v", slug, err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "we could not send the email, please try again"})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"slug": slug, "confirm": true})
+}
+
+// rateConfirm starts the rating the emailed link names (spec/38).
+func (s *Server) rateConfirm(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Token string }
+	if !decode(w, r, &req) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	slug, err := s.DB.ConfirmRating(ctx, auth.Hash(req.Token), s.Limits.DailyCap)
+	var lim *db.ErrLimited
+	switch {
+	case errors.Is(err, db.ErrNotFound):
+		writeJSON(w, http.StatusGone, map[string]string{"error": "That link has expired. Enter your website again for a new one."})
+	case errors.As(err, &lim):
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "We have hit today's free rating limit. Please try again tomorrow."})
+	case err != nil:
+		log.Printf("rate confirm: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "something went wrong, please try again"})
+	default:
+		writeJSON(w, http.StatusOK, map[string]string{"slug": slug})
+	}
 }
 
 // result returns the rating row; the stored rating JSON is passed through as-is.
 func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 	row, ok := s.load(w, r)
 	if !ok {
+		return
+	}
+	if row.Status == "unconfirmed" {
+		writeJSON(w, http.StatusOK, map[string]any{"slug": row.Slug, "domain": row.Domain, "status": row.Status})
 		return
 	}
 	out := map[string]any{"slug": row.Slug, "domain": row.Domain, "status": row.Status, "created_at": row.CreatedAt}
