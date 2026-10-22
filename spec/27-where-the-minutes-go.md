@@ -85,3 +85,13 @@ two is not a fluke: the paste-ready deliverables are failing in production
 and the Go fallbacks hide it. That is its own fix (repair control
 characters and strip a non-JSON preamble before parsing in `jsonTaskOn`),
 filed beside this spec.
+
+## Amendment 2026-10-20: ten per engine
+
+At 4 per engine, ChatGPT's ten answers ran in three rounds and set the
+engines stage at 56 to 64 seconds on every free rating (logs, 2026-10-19:
+scytale 58s, deskpro 61s, trengo 56s, usersnap 64s; Gemini 18 to 27s).
+The default is now 10, so a ten-question run is one round per engine.
+Cost is unchanged: the same calls, earlier. The dollar cap's overshoot is
+still one call per slot in flight, now up to ten per engine on a tracked
+run, about $1.50 at most against its $15 cap.
