@@ -211,3 +211,22 @@ Findings that changed the code:
   flash-lite model halves the per-call cost. Its citations are Google redirect
   URLs with the real host only in the annotation title.
 - ChatGPT appends utm_source=openai to cited URLs; Claude repeats citations.
+
+### The free rating, faster and smaller (2026-10-20)
+
+Free ratings took 124 to 157 seconds alone (production logs, 2026-10-19).
+Two cuts, measured on stored scytale.ai and deskpro.com ratings:
+
+| analyst setting | seconds | diagnoses kept | cost |
+|---|---|---|---|
+| Opus 5.5, with fix copy (before) | 51, 53 | 10, 10 | $0.16 |
+| Sonnet 5, with fix copy | 30, 31 | 8, 7 | $0.05 |
+| Opus 5.5, no fix copy (shipped) | 34, 35 | 10, 10 | $0.12 |
+
+Sonnet dropped the diagnoses for questions some engines won, which are the
+whys the free page shows, and proposed a listing on a competitor's site.
+Fix copy is behind the lock (`Public`), so a lite run no longer asks for it.
+
+The free rating asks 6 questions instead of 10 (`freeOptions`). Engine fees
+per question across the four free engines are about $0.023 + $0.029 +
+$0.006 + $0.001 = $0.06, so 6 questions cost about $0.36 against $0.60.

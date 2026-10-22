@@ -458,10 +458,16 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	var rivalCost float64
 	var aErr, wErr, rErr error
 	analyzeCalls := 1
+	in := analysisInput(r, m)
+	if o.Lite {
+		// Fix details are behind the lock (Public); not asking for them cuts
+		// the free rating's analysis from about 50s to 35s (2026-10-20).
+		in.FixCandidates = nil
+	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		analysis, aErr = d.LLM.Analyze(ctx, r.Profile, analysisInput(r, m))
+		analysis, aErr = d.LLM.Analyze(ctx, r.Profile, in)
 	}()
 	if !o.Lite {
 		analyzeCalls += 2

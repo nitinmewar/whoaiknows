@@ -1128,6 +1128,7 @@ func TestALiteRunPaysForNoHiddenWriter(t *testing.T) {
 	base := router(t)
 	defer base.Close()
 	var artifacts, rivals, analyses atomic.Int32
+	var fixCopy atomic.Bool
 	or := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var body struct{ Messages []llm.Msg }
@@ -1141,6 +1142,7 @@ func TestALiteRunPaysForNoHiddenWriter(t *testing.T) {
 				rivals.Add(1)
 			case strings.Contains(sys, "GEO (generative engine optimization) analyst"):
 				analyses.Add(1)
+				fixCopy.Store(!strings.Contains(body.Messages[1].Content, `"fix_candidates":null`))
 			}
 		}
 		req, _ := http.NewRequest(r.Method, base.URL+r.URL.Path, bytes.NewReader(raw))
@@ -1173,6 +1175,11 @@ func TestALiteRunPaysForNoHiddenWriter(t *testing.T) {
 	}
 	if analyses.Load() != 1 || !strings.Contains(r.Headline, "Widgetron owns Perplexity") {
 		t.Fatalf("the analysis is shown on the free page and must still run: calls=%d headline=%q", analyses.Load(), r.Headline)
+	}
+	// Each fix's detail is behind the lock (Public), so the analyst is not
+	// asked to write it: about a third of the call's time on a free rating.
+	if fixCopy.Load() {
+		t.Fatal("a lite run asked the analyst for fix copy the free page hides")
 	}
 	// The board is counted in Go, so the rivals and their mentions are intact.
 	if len(r.Rivals) == 0 || r.Rivals[0].Name != "Widgetron" || r.Rivals[0].Mentions == 0 {
