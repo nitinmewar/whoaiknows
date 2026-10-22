@@ -47,9 +47,10 @@ type Options struct {
 	// runs only: zero, the free rating's value, asks none.
 	Scouts int
 
-	// Market is the country and language the buyer is in. Zero is US English,
-	// which is what the free rating always uses.
+	// Market is the country and language the buyer is in. Zero is unlocated.
 	Market engine.Market
+	// InferMarket fills an unstated Market from the homepage and domain.
+	InferMarket bool
 	// OnProgress, when set, gets a snapshot at every stage change and every
 	// engine answer, so a page can show the run as it happens.
 	OnProgress func(Progress)
@@ -231,6 +232,9 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		return nil, fmt.Errorf("crawl: %w", err)
 	}
 	finishStage("crawl", 0)
+	if o.InferMarket && o.Market == (engine.Market{}) && len(site.Pages) > 0 {
+		o.Market = inferMarket(domain, site.Pages[0].Lang)
+	}
 	r.Signals, r.BlockedAIBots = site.Signals, site.BlockedAIBots
 	prog.Stage, prog.Pages, prog.Signals = "profile", len(site.Pages), &r.Signals
 	report()

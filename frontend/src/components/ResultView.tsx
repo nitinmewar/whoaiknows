@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { band, buyerLine, engineShort, pageHost, type Lost, type Rating, type Result, type SOVRow } from '../api'
 import { coverageLine } from '../overview'
 import { PLANS } from '../plan'
+import { COUNTRIES, LANGUAGES, marketName } from '../markets'
 import { ease, mono } from '../theme'
 import { EngineLogo, EngineName } from './EngineLogo'
 import { BarRows, Figure, InsetGroup, Panel } from './app/blocks'
@@ -75,6 +76,7 @@ export function ScoreHeader({ r, compact = false }: { r: Rating; compact?: boole
           Named in {r.Overall.Mentioned} of {r.Overall.Attempted} AI answers.
         </Typography>
         {guess && <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: '62ch' }}>{guess}</Typography>}
+        {measuredFor(r) && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{measuredFor(r)}</Typography>}
       </Box>
     </Stack>
   )
@@ -382,6 +384,7 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0, 
               </p>
               {r.Headline && <p className="mt-2 max-w-[72ch] text-sm text-muted-foreground">{r.Headline}</p>}
               {guess && <p className="mt-2 max-w-[72ch] text-sm text-muted-foreground">{guess}</p>}
+              {measuredFor(r) && <p className="mt-2 text-sm text-muted-foreground">{measuredFor(r)}</p>}
             </div>
           </div>
           <InsetGroup min={210} className="lg:auto-rows-fr lg:[&>*]:content-center">
@@ -664,4 +667,12 @@ export function TableSkeleton({ rows }: { rows: number }) {
       ))}
     </div>
   )
+}
+
+// measuredFor names the market the rating asked in, so a wrong inference is
+// visible and the visitor can rate again with the right one. Null when none.
+function measuredFor(r: Rating): string | null {
+  const { country, language } = r.Profile
+  if (!country) return null
+  return `Measured for buyers in ${marketName(COUNTRIES, country)}` + (language ? `, in ${marketName(LANGUAGES, language)}` : '')
 }

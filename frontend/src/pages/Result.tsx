@@ -1,14 +1,30 @@
+import { useEffect, useRef, useState } from 'react'
 import { Link as RouterLink, useLocation, useParams } from 'react-router-dom'
 import { Button, Stack, Typography } from '@mui/material'
 import { CopyButton } from '../components/ui'
 import ResultView, { ResultSkeleton } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
+import { ApiError, confirmRating } from '../api'
 import { useSession } from '../session'
 import { usePageTitle } from '../title'
 
 export default function ResultPage() {
   const { slug = '' } = useParams()
-  const { row, err } = useRatingPoll(slug)
+  // ?confirm= is the emailed link (spec/38): spend it once, drop it from the
+  // URL, and only then poll, so the first poll already sees the run.
+  const [token] = useState(() => new URLSearchParams(location.search).get('confirm'))
+  const [confirming, setConfirming] = useState(!!token)
+  const [refused, setRefused] = useState<string | null>(null)
+  const sent = useRef(false)
+  useEffect(() => {
+    if (!token || sent.current) return
+    sent.current = true
+    history.replaceState(history.state, '', location.pathname)
+    confirmRating(token)
+      .catch((x) => setRefused(x instanceof ApiError && (x.status === 410 || x.status === 429) ? x.message : 'Something went wrong, please try again.'))
+      .finally(() => setConfirming(false))
+  }, [token])
+  const { row, err } = useRatingPoll(confirming || refused ? '' : slug)
   const session = useSession()
   // The full report is linked only for an account that can open it. Anyone
   // else is shown the plans in a dialog on this page (PlansDialog), which is
@@ -21,6 +37,14 @@ export default function ResultPage() {
 
   usePageTitle(row?.rating ? `${row.domain} scores ${row.rating.Overall.Score} of 100` : null)
 
+  if (refused) {
+    return (
+      <Stack spacing={2}>
+        <Typography variant="h2" component="h1">{refused}</Typography>
+        <Button component={RouterLink} to="/" variant="outlined" sx={{ alignSelf: 'flex-start' }}>Go to the homepage</Button>
+      </Stack>
+    )
+  }
   if (err && !row) {
     return (
       <Stack spacing={2}>
@@ -31,6 +55,9 @@ export default function ResultPage() {
   }
   if (!row) return <ResultSkeleton />
   if (row.status === 'pending') return <LiveRun row={row} />
+  if (row.status === 'unconfirmed') {
+    return <Typography variant="h2" component="h1">This rating starts when the email link is opened.</Typography>
+  }
   if (row.status === 'failed' || !row.rating) {
     return (
       <Stack spacing={2}>

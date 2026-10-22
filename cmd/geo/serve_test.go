@@ -14,6 +14,7 @@ import (
 	"geo/internal/billing"
 	"geo/internal/crawl"
 	"geo/internal/db"
+	"geo/internal/engine"
 	"geo/internal/llm"
 	"geo/internal/rating"
 )
@@ -366,7 +367,7 @@ func TestADowngradeCapsTheRunAndKeepsTheList(t *testing.T) {
 // about $0.36 of engine fees against $0.60 at 10 (2026-10-20). Pinned so the
 // default cannot drift back to the paid run's 10.
 func TestTheFreeRatingAsksSixQuestions(t *testing.T) {
-	o := freeOptions(nil)
+	o := freeOptions(nil, engine.Market{})
 	if !o.Lite || o.Queries != 6 {
 		t.Fatalf("free options: lite=%v queries=%d", o.Lite, o.Queries)
 	}

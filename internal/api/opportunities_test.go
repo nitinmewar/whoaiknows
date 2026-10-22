@@ -42,7 +42,7 @@ func TestPublicResultShowsThreeOpportunitiesAndTheLockedCount(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ctx := context.Background()
-	slug, _, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: "acme.com", Email: "a@b.co", IPHash: "ip"}, &s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}

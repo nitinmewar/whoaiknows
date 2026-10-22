@@ -56,8 +56,49 @@ Two CSVs and a read-only API token, all behind a live plan.
 ## 3. Markets
 
 One country and one language per site, both ISO codes, both empty by default,
-which is today's behaviour. The free rating stays US English; the market
-applies to tracked runs.
+which is today's behaviour. ~~The free rating stays US English; the market
+applies to tracked runs.~~ Amended 2026-10-09: the free rating ran with no
+market for every visitor, so a Polish cosmetics brand got ten English
+questions for an unlocated buyer and AI Overviews from US Google. The first
+outreach replies are from outside the US, and the free rating is the hook
+they are sent. From this date:
+
+- **The free rating infers its market from the site** when the visitor
+  states none. After the crawl, `rating.Run` with `Options.InferMarket`
+  derives the market from the homepage's `<html lang>` (primary subtag is
+  the language, region subtag is the country) and the domain's country-code
+  TLD, in that order of trust: `bandi.pl` with `lang="pl"` is PL/pl;
+  `acme.com` with `lang="pl-PL"` is PL/pl; `acme.com` with `lang="pl"` is
+  PL/pl through a language-to-home-country table; `acme.com` with
+  `lang="en"` or no lang stays empty, which is today's behaviour. A ccTLD
+  whose language is ambiguous (`.ch`, `.be`, `.ca`, `.in`) gives the
+  country alone. Both tables live in `rating/market.go` and are short;
+  a TLD not listed infers nothing. The CLI (`geo rate`) infers when no
+  flag is given.
+- **The visitor may state the market.** The landing form gets two
+  optional selects, country and language, behind one "Measured for" line
+  that reads "detected from your site" until changed; the API validates
+  them by shape (`countryRe`, `langRe`) and refuses anything else with
+  422, and the job payload carries them to the worker, which passes them
+  as `Options.Market`. A stated market is never overridden by inference.
+- **The result says which market it measured.** The profile already stores
+  the market; the public result page shows "Measured for buyers in
+  {country}, in {language}" when one is set, so a wrong inference is
+  visible and the visitor can rate again with the right one.
+- Lead mails and the Go-rendered `/r/{slug}` page are unchanged.
+- **What the customer reads is written in the market's language** (added
+  2026-10-09, shipped as its own PR). Today only the queries follow the
+  market; the fix titles and details, the reasons a rival won, the rival
+  board, the winning-page notes, the artifacts, the rewrites and the
+  outreach messages are English whatever the market, because those prompts
+  never see the language. One `Profile.languageLine()` ("Write everything
+  the reader sees in the language with ISO 639-1 code xx. Keep brand names,
+  URLs and JSON keys as they are.") is appended to the system prompt of
+  every writer call (`Analyze`, `Rivals`, `Pages`, `WriteArtifacts`,
+  `Rewrite`, `Outreach`) when the language is set. The judge and the
+  profile stay English: nobody reads them. A test per writer routes on the
+  prompt text and asserts the line is present with a language and absent
+  without one.
 
 - `engine.Market{Country, Language}` reaches every engine through `Ask`.
 - An OpenRouter engine gets one extra system message naming the ISO codes.

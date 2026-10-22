@@ -16,6 +16,7 @@ import (
 
 	"geo/internal/db"
 	"geo/internal/engine"
+	"geo/internal/mail"
 	"geo/internal/rating"
 	"geo/internal/score"
 )
@@ -37,7 +38,8 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
-	s := &Server{DB: d, Limits: db.Limits{PerEmail: 3, PerIPPerDay: 5, DailyCap: 50}, HashSalt: "test"}
+	// An unconfigured mailer logs instead of sending; newInbox swaps in a fake.
+	s := &Server{DB: d, Mail: mail.New("", ""), Limits: db.Limits{PerEmail: 3, PerIPPerDay: 5, DailyCap: 50}, HashSalt: "test"}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	return s, srv
@@ -154,7 +156,8 @@ func (c *client) get(path string) (int, map[string]any) {
 }
 
 func TestRateFlow(t *testing.T) {
-	_, srv := testServer(t)
+	s, srv := testServer(t)
+	in := newInbox(t, s)
 	c := newClient(t, srv)
 	good := map[string]string{"domain": "Example.com", "email": "Me@Example.org"}
 
@@ -169,11 +172,19 @@ func TestRateFlow(t *testing.T) {
 	}
 	st, out := c.post("/api/rate", good, true)
 	slug, _ := out["slug"].(string)
-	if st != 201 || !strings.HasPrefix(slug, "example-com-") || out["existing"] != false || out["shared"] != false {
+	if st != 201 || !strings.HasPrefix(slug, "example-com-") || out["confirm"] != true {
 		t.Fatalf("good: %d %v", st, out)
 	}
-	if st, out2 := c.post("/api/rate", good, true); st != 201 || out2["slug"] != slug || out2["existing"] != true || out2["shared"] != false {
-		t.Fatalf("dup domain: %d %v", st, out2)
+	// Asking again before the link is opened sends a fresh link to the same rating.
+	if st, out2 := c.post("/api/rate", good, true); st != 201 || out2["slug"] != slug || out2["confirm"] != true || in.count() != 2 {
+		t.Fatalf("dup domain: %d %v, emails %d", st, out2, in.count())
+	}
+	_, token := in.confirmLink(t)
+	if st, _ := c.post("/api/rate/confirm", map[string]string{"token": token}, true); st != 200 {
+		t.Fatalf("confirm: %d", st)
+	}
+	if st, out2 := c.post("/api/rate", good, true); st != 201 || out2["slug"] != slug || out2["existing"] != true || out2["confirm"] != nil || in.count() != 2 {
+		t.Fatalf("dup of a confirmed rating: %d %v, emails %d", st, out2, in.count())
 	}
 	if st, out := c.get("/api/r/" + slug); st != 200 || out["status"] != "pending" || out["rating"] != nil {
 		t.Fatalf("pending: %d %v", st, out)
@@ -181,13 +192,52 @@ func TestRateFlow(t *testing.T) {
 	if st, _ := c.get("/api/r/nope"); st != 404 {
 		t.Fatalf("not found: %d", st)
 	}
+	// A stated market is checked by shape and carried to the worker.
+	for _, m := range []struct{ country, lang, field string }{
+		{"pl", "", "country"}, {"PL", "PL", "language"}, {"", "pl", "language"},
+	} {
+		body := map[string]string{"domain": "bandi.pl", "email": "m@b.co", "country": m.country, "language": m.lang}
+		if st, out := c.post("/api/rate", body, true); st != 422 || out["field"] != m.field {
+			t.Fatalf("market %q/%q: %d %v", m.country, m.lang, st, out)
+		}
+	}
+	if st, out := c.post("/api/rate", map[string]string{"domain": "bandi.pl", "email": "m@b.co", "country": "PL", "language": "pl"}, true); st != 201 {
+		t.Fatalf("stated market: %d %v", st, out)
+	}
+	_, token = in.confirmLink(t)
+	if st, _ := c.post("/api/rate/confirm", map[string]string{"token": token}, true); st != 200 {
+		t.Fatalf("confirm bandi.pl: %d", st)
+	}
+	for {
+		j, err := s.DB.ClaimJob(context.Background())
+		if err != nil || j == nil {
+			t.Fatalf("no job for bandi.pl: %v", err)
+		}
+		if j.Payload.Domain == "bandi.pl" {
+			if j.Payload.Country != "PL" || j.Payload.Language != "pl" {
+				t.Fatalf("payload market: %+v", j.Payload)
+			}
+			break
+		}
+	}
+	// The landing posts document.referrer; it is stored, cut to 300 characters.
+	long := "https://news.ycombinator.com/" + strings.Repeat("a", 371)
+	st, out = c.post("/api/rate", map[string]string{"domain": "ref.com", "email": "r@b.co", "referrer": long}, true)
+	if st != 201 {
+		t.Fatalf("with referrer: %d %v", st, out)
+	}
+	var ref string
+	s.DB.QueryRow(context.Background(), `SELECT referrer FROM free_ratings WHERE domain = 'ref.com'`).Scan(&ref)
+	if ref != long[:300] {
+		t.Fatalf("referrer stored as %d chars", len(ref))
+	}
 }
 
 func TestResultPayloadAndSPAFallback(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ctx := context.Background()
-	slug, _, _, err := s.DB.CreateRating(ctx, "acme.com", "a@b.co", "ip", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: "acme.com", Email: "a@b.co", IPHash: "ip"}, &s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}
