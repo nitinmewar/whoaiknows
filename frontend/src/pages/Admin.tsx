@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Alert, Box, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Link as RouterLink } from 'react-router-dom'
+import { Alert, Box, Button, Link, MenuItem, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
 import Chart, { Legend, type Line } from '../components/Chart'
 import { Card, CardHead, MetricTabs, Stat, StatRow, Tag, ago, tabular } from '../components/ui'
-import { engineShort, getAdminOverview, type AdminOverview } from '../api'
+import { ApiError, adminRate, engineShort, getAdminOverview, type AdminOverview } from '../api'
+import { COUNTRIES, LANGUAGES } from '../markets'
 import { useTokens, type Tone } from '../theme'
 import { planBadge } from '../plan'
 
@@ -29,6 +31,62 @@ function spendLines(o: AdminOverview): { lines: Line[]; labels: string[] } {
     values: o.spend.map((d) => (d.tracked[name] ?? 0) + (d.free[name] ?? 0)),
   }))
   return { lines, labels: o.spend.map((d) => d.day.slice(5)) }
+}
+
+// The owner's outreach test: one domain, an optional market, and the link to
+// send the lead by hand.
+function RateDomain() {
+  const [domain, setDomain] = useState('')
+  const [country, setCountry] = useState('')
+  const [language, setLanguage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [done, setDone] = useState<{ slug: string; existing: boolean } | null>(null)
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setErr(null)
+    setDone(null)
+    try {
+      setDone(await adminRate(domain, country, country ? language : ''))
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : 'Could not start the rating. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card sx={{ p: 2.5 }}>
+      <CardHead title="Rate a domain" sub="An outreach rating: no limits, no lead mail, your email on the row" />
+      <Stack component="form" onSubmit={submit} direction="row" sx={{ gap: 1.5, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+        <TextField size="small" label="Domain" value={domain} onChange={(e) => setDomain(e.target.value)} sx={{ width: 240, flex: 'none' }} />
+        <TextField
+          select size="small" label="Country" value={country}
+          onChange={(e) => { setCountry(e.target.value); if (!e.target.value) setLanguage('') }}
+          sx={{ width: 200, flex: 'none' }}
+        >
+          <MenuItem value="">Inferred from the site</MenuItem>
+          {COUNTRIES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
+        </TextField>
+        <TextField
+          select size="small" label="Language" value={language} disabled={!country}
+          onChange={(e) => setLanguage(e.target.value)}
+          sx={{ width: 200, flex: 'none' }}
+        >
+          <MenuItem value="">Inferred from the site</MenuItem>
+          {LANGUAGES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
+        </TextField>
+        <Button type="submit" variant="contained" disabled={busy || !domain.trim()} sx={{ height: 40, flex: 'none' }}>Rate</Button>
+      </Stack>
+      {err && <Typography color="error" variant="body2" sx={{ mt: 1.5 }}>{err}</Typography>}
+      {done && (
+        <Typography variant="body2" sx={{ mt: 1.5 }}>
+          <Link component={RouterLink} to={`/r/${done.slug}`}>/r/{done.slug}</Link>
+          {done.existing ? ', already rated this month' : ''}
+        </Typography>
+      )}
+    </Card>
+  )
 }
 
 export default function AdminPage() {
@@ -185,6 +243,8 @@ export default function AdminPage() {
         </Box>
       </Card>
 
+      <RateDomain />
+
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '1fr 1fr' }, gap: 1.5 }}>
         <Card sx={{ p: 2.5 }}>
           <CardHead title="Free ratings, 7 days" sub="The top of the funnel" />
@@ -193,8 +253,12 @@ export default function AdminPage() {
             <Stat label="Finished" value={o.free.done} />
             <Stat label="Failed" value={o.free.failed} tone={o.free.failed ? 'error.main' : undefined} />
             <Stat label="Became a site" value={o.free.claimed} />
+            <Stat label="Outreach" value={o.free.outreach} />
           </StatRow>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>Cost {usd(o.free.cost_usd)}{o.free.count ? `, ${usd(o.free.cost_usd / o.free.count)} each` : ''}.</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {o.free.referrers?.length ? `Referrers: ${o.free.referrers.map((r) => `${r.host} (${r.count})`).join(', ')}` : 'No referrers yet'}
+          </Typography>
         </Card>
         <Card sx={{ p: 2.5 }}>
           <CardHead title="Billing events" sub="The last twenty from Polar" />

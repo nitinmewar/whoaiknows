@@ -69,11 +69,19 @@ type AdminRun struct {
 }
 
 type AdminFree struct {
-	Count   int     `json:"count"`
-	Done    int     `json:"done"`
-	Failed  int     `json:"failed"`
-	CostUSD float64 `json:"cost_usd"`
-	Claimed int     `json:"claimed"` // of Count, ratings that became a site
+	Count     int        `json:"count"`
+	Done      int        `json:"done"`
+	Failed    int        `json:"failed"`
+	CostUSD   float64    `json:"cost_usd"`
+	Claimed   int        `json:"claimed"`  // of Count, ratings that became a site
+	Outreach  int        `json:"outreach"` // of Count, the owner's own runs
+	Referrers []Referrer `json:"referrers"`
+}
+
+// Referrer is a host organic ratings came from, with how many.
+type Referrer struct {
+	Host  string `json:"host"`
+	Count int    `json:"count"`
 }
 
 type AdminBilling struct {
@@ -106,7 +114,7 @@ func (d *DB) AdminNow(ctx context.Context) (AdminNow, error) {
 		       (SELECT min(run_after) FROM jobs WHERE `+runnable+`),
 		       (SELECT count(*) FROM jobs WHERE done_at IS NULL AND attempts >= $1),
 		       (SELECT count(*) FROM runs WHERE status = 'failed' AND finished_at > now() - interval '1 day'),
-		       (SELECT count(*) FROM free_ratings WHERE created_at > now() - interval '1 day'),
+		       (SELECT count(*) FROM free_ratings WHERE confirmed_at > now() - interval '1 day' AND source <> 'outreach'),
 		       (SELECT coalesce(sum(cost_usd), 0)::float8 FROM runs WHERE finished_at >= date_trunc('month', now()))
 		     + (SELECT coalesce(sum(cost_usd), 0)::float8 FROM free_ratings WHERE finished_at >= date_trunc('month', now()))`,
 		maxAttempts, LockTTL.Seconds()).Scan(&n.Sites, &n.PendingJobs, &n.OldestPending, &n.FailedOutJobs, &n.FailedRuns24h, &n.FreeToday, &n.SpentMonth)
@@ -231,10 +239,30 @@ func (d *DB) AdminFree(ctx context.Context, days int) (AdminFree, error) {
 	err := d.QueryRow(ctx, `
 		SELECT count(*), count(*) FILTER (WHERE status = 'done'), count(*) FILTER (WHERE status = 'failed'),
 		       coalesce(sum(cost_usd), 0)::float8,
-		       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM sites s WHERE s.free_rating_id = f.id))
+		       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM sites s WHERE s.free_rating_id = f.id)),
+		       count(*) FILTER (WHERE source = 'outreach')
 		FROM free_ratings f WHERE created_at > now() - make_interval(days => $1)`, days).
-		Scan(&f.Count, &f.Done, &f.Failed, &f.CostUSD, &f.Claimed)
-	return f, err
+		Scan(&f.Count, &f.Done, &f.Failed, &f.CostUSD, &f.Claimed, &f.Outreach)
+	if err != nil {
+		return f, err
+	}
+	rows, err := d.Query(ctx, `SELECT h, count(*) FROM (
+		SELECT substring(referrer from '^[a-z]+://([^/]+)') AS h FROM free_ratings
+		WHERE source = 'organic' AND created_at > now() - make_interval(days => $1)) r
+		WHERE h IS NOT NULL AND h <> '' GROUP BY h ORDER BY 2 DESC, h LIMIT 5`, days)
+	if err != nil {
+		return f, err
+	}
+	defer rows.Close()
+	f.Referrers = []Referrer{}
+	for rows.Next() {
+		var r Referrer
+		if err := rows.Scan(&r.Host, &r.Count); err != nil {
+			return f, err
+		}
+		f.Referrers = append(f.Referrers, r)
+	}
+	return f, rows.Err()
 }
 
 func (d *DB) AdminBilling(ctx context.Context, limit int) ([]AdminBilling, error) {

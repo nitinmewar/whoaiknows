@@ -149,6 +149,15 @@ func TestExtractHeadingsAndParagraphs(t *testing.T) {
 	}
 }
 
+func TestExtractHTMLLang(t *testing.T) {
+	if l := extract("https://x.example/", []byte(`<html lang=" pl-PL "><body><p>Cześć</p></body></html>`)).Lang; l != "pl-PL" {
+		t.Fatalf("lang: %q", l)
+	}
+	if l := extract("https://x.example/", []byte(`<html><body><p>Hi</p></body></html>`)).Lang; l != "" {
+		t.Fatalf("no lang: %q", l)
+	}
+}
+
 func TestContentSignals(t *testing.T) {
 	long := strings.Repeat("word ", 140)
 	pages := []Page{

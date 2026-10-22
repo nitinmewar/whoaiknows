@@ -15,6 +15,7 @@ type Page struct {
 	Headings                      []string `json:"-"`
 	Paragraphs                    []string `json:"-"`
 	Tables                        int      `json:"-"` // comparison tables: the most cited page shape
+	Lang                          string   `json:"-"` // <html lang>, as written; the free rating infers its market from it
 }
 
 // SignalDetail is the evidence behind the content signals, for the report.

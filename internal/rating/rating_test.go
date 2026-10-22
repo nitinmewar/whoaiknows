@@ -23,10 +23,16 @@ import (
 	"geo/internal/llm"
 )
 
-func site() *httptest.Server {
+// site serves a two-page fake site; lang, when given, goes on the homepage's
+// <html lang>.
+func site(lang ...string) *httptest.Server {
+	open := "<html>"
+	if len(lang) > 0 && lang[0] != "" {
+		open = `<html lang="` + lang[0] + `">`
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `<html><title>Acme Widgets</title><body><a href="/about">About</a><p>Acme Widgets makes widgets in Berlin.</p></body></html>`)
+		fmt.Fprint(w, open+`<title>Acme Widgets</title><body><a href="/about">About</a><p>Acme Widgets makes widgets in Berlin.</p></body></html>`)
 	})
 	mux.HandleFunc("/about", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `<html><title>About</title><p>Founded 2020.</p></html>`)
@@ -712,7 +718,51 @@ func mustURL(raw string) *url.URL {
 // The market is set by the caller, stored on the rating, and reaches the
 // engines. It is never something the profile model decides.
 func TestRunCarriesTheMarketToTheProfileAndTheEngines(t *testing.T) {
-	s := site()
+	r, systems := runMarket(t, "", Options{Market: engine.Market{Country: "IN", Language: "hi"}})
+	// Stored on the rating, so a report can say which market it measured.
+	if r.Profile.Country != "IN" || r.Profile.Language != "hi" {
+		t.Fatalf("the market is recorded on the profile: %+v", r.Profile)
+	}
+	assertSystems(t, systems, "IN", "hi")
+}
+
+// The free rating infers the market from the homepage; a stated market wins,
+// and without InferMarket nothing is inferred.
+func TestRunInfersTheMarketOnlyWhenAskedAndNoneIsStated(t *testing.T) {
+	r, systems := runMarket(t, "pl", Options{InferMarket: true})
+	if r.Profile.Country != "PL" || r.Profile.Language != "pl" {
+		t.Fatalf("inferred market on the profile: %+v", r.Profile)
+	}
+	assertSystems(t, systems, "PL", "pl")
+
+	r, systems = runMarket(t, "pl", Options{InferMarket: true, Market: engine.Market{Country: "IN", Language: "hi"}})
+	if r.Profile.Country != "IN" || r.Profile.Language != "hi" {
+		t.Fatalf("a stated market is never overridden: %+v", r.Profile)
+	}
+	assertSystems(t, systems, "IN", "hi")
+
+	if r, _ = runMarket(t, "pl", Options{}); r.Profile.Country != "" || r.Profile.Language != "" {
+		t.Fatalf("no inference unless asked: %+v", r.Profile)
+	}
+}
+
+func assertSystems(t *testing.T, systems []string, country, lang string) {
+	t.Helper()
+	if len(systems) == 0 {
+		t.Fatal("no engine call carried a system message")
+	}
+	for _, sys := range systems {
+		if !strings.Contains(sys, country) || !strings.Contains(sys, lang) {
+			t.Fatalf("every engine call carries the market: %q", sys)
+		}
+	}
+}
+
+// runMarket runs a two-query rating against site(lang) and returns the
+// system messages the engine received.
+func runMarket(t *testing.T, lang string, o Options) (*Rating, []string) {
+	t.Helper()
+	s := site(lang)
 	defer s.Close()
 	var mu sync.Mutex
 	var systems []string
@@ -743,27 +793,14 @@ func TestRunCarriesTheMarketToTheProfileAndTheEngines(t *testing.T) {
 	cr.AllowPrivate = true
 	deps := Deps{Crawler: cr, LLM: c, Concurrency: 2, Engines: []engine.Engine{engine.NewLLM("chatgpt", "m", ec)}}
 
-	r, err := Run(context.Background(), deps, "acmewidgets.com", Options{
-		BaseURL: s.URL, Queries: 2, Pages: 5, Fixed: []string{"one", "two"},
-		Market: engine.Market{Country: "IN", Language: "hi"},
-	})
+	o.BaseURL, o.Queries, o.Pages, o.Fixed = s.URL, 2, 5, []string{"one", "two"}
+	r, err := Run(context.Background(), deps, "acmewidgets.com", o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Stored on the rating, so a report can say which market it measured.
-	if r.Profile.Country != "IN" || r.Profile.Language != "hi" {
-		t.Fatalf("the market is recorded on the profile: %+v", r.Profile)
-	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(systems) == 0 {
-		t.Fatal("no engine call carried a system message")
-	}
-	for _, sys := range systems {
-		if !strings.Contains(sys, "IN") || !strings.Contains(sys, "hi") {
-			t.Fatalf("every engine call carries the market: %q", sys)
-		}
-	}
+	return r, systems
 }
 
 // citing answers every query with a competitor's name and our own page in

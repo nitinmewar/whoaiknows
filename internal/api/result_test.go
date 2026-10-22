@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"geo/internal/auth"
+	"geo/internal/db"
 	"geo/internal/engine"
 	"geo/internal/llm"
 	"geo/internal/rating"
@@ -32,7 +33,7 @@ const (
 func artifactRating(t *testing.T, s *Server, domain, email string) string {
 	t.Helper()
 	ctx := context.Background()
-	slug, _, _, err := s.DB.CreateRating(ctx, domain, email, "ip", s.Limits)
+	slug, _, _, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: domain, Email: email, IPHash: "ip"}, &s.Limits)
 	if err != nil {
 		t.Fatal(err)
 	}
