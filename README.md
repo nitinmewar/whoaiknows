@@ -47,6 +47,7 @@ then drop `GEO_RECORD` (and the key) to replay.
 | `GEO_FEATURED_RATINGS` | | comma-separated rating slugs, opted in by their owners, listed in sitemap.xml and llms.txt |
 | `GEO_ENGINES` | `chatgpt,gemini,perplexity,aio,claude` | overrides `engine.Names`; a name with no model is skipped with a warning |
 | `GEO_FREE_ENGINES` | `chatgpt,gemini,perplexity,aio` | the free rating's engines (`engine.FreeNames`); Claude is off there for cost, see spec/01 |
+| `GEO_WORKERS` | 3 | jobs run at once in one container; each runs its engine calls at `GEO_CONCURRENCY` |
 | `GEO_CONCURRENCY` | 4 | engine call concurrency, per engine: five engines run up to twenty calls together |
 | `DATABASE_URL` | | Postgres DSN for `serve` |
 | `GEO_LIMIT_EMAIL`, `GEO_LIMIT_IP`, `GEO_DAILY_CAP` | 3, 5, 20 | free-rating limits; 20 a day bounds the free spend at about $17 |
