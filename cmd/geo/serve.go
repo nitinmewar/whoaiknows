@@ -154,7 +154,8 @@ func runJob(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, mailer
 	// The free rating asks fewer engines and pays no hidden writer (spec/01).
 	free := deps
 	free.Engines = engine.Free(deps.LLM, os.Getenv("SERPER_API_KEY"))
-	r, err := rating.Run(jctx, free, job.Payload.Domain, rating.Options{OnProgress: progress, Lite: true})
+	r, err := rating.Run(jctx, free, job.Payload.Domain, rating.Options{OnProgress: progress, Lite: true, InferMarket: true,
+		Market: engine.Market{Country: job.Payload.Country, Language: job.Payload.Language}})
 	if err != nil {
 		log.Printf("job %d %s attempt %d: %v", job.ID, job.Payload.Domain, job.Attempts, err)
 		if job.Attempts >= 3 {

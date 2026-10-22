@@ -149,7 +149,7 @@ func (d *DB) ClaimableRating(ctx context.Context, email string) (RatingRow, erro
 	err := d.QueryRow(ctx, `
 		SELECT f.id, f.slug, f.domain, f.status, f.result, f.created_at
 		FROM free_ratings f
-		WHERE f.email = $1 AND f.status <> 'failed'
+		WHERE f.email = $1 AND f.status NOT IN ('failed', 'unconfirmed')
 		  AND NOT EXISTS (SELECT 1 FROM sites s WHERE s.free_rating_id = f.id)
 		ORDER BY f.created_at DESC LIMIT 1`, email).
 		Scan(&r.ID, &r.Slug, &r.Domain, &r.Status, &r.Result, &r.CreatedAt)

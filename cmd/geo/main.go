@@ -15,6 +15,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -155,12 +156,23 @@ func cmdCrawl(args []string) error {
 	return nil
 }
 
+var (
+	countryRe = regexp.MustCompile(`^([A-Z]{2})?$`)
+	langRe    = regexp.MustCompile(`^([a-z]{2})?$`)
+)
+
 func cmdRate(args []string) error {
 	fs := flag.NewFlagSet("rate", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "print full rating as JSON")
+	country := fs.String("country", "", "ISO 3166-1 alpha-2, e.g. PL; empty is the engine's default buyer")
+	lang := fs.String("lang", "", "ISO 639-1, e.g. pl; empty leaves the reply language to the engine")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: geo rate domain")
+		return fmt.Errorf("usage: geo rate [-country XX] [-lang xx] domain")
+	}
+	// The market lands inside every engine prompt, so it is checked by shape here like in the API.
+	if !countryRe.MatchString(*country) || !langRe.MatchString(*lang) {
+		return fmt.Errorf("country is two upper-case letters, lang two lower-case letters")
 	}
 	domain, err := crawl.Normalize(fs.Arg(0))
 	if err != nil {
@@ -168,7 +180,7 @@ func cmdRate(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	r, err := rating.Run(ctx, deps(), domain, rating.Options{})
+	r, err := rating.Run(ctx, deps(), domain, rating.Options{Market: engine.Market{Country: *country, Language: *lang}, InferMarket: *country == ""})
 	if err != nil {
 		return err
 	}

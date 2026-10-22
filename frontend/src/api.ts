@@ -140,6 +140,7 @@ export type Rating = {
     name: string; what: string; audience?: string; category: string; location: string; competitors: string[] | null
     offer?: string; buyer?: string; moment?: string; core?: string[] | null; peripheral?: string[] | null
     buyer_stated?: 'stated' | 'inferred'
+    country?: string; language?: string // the market measured; empty or absent is unlocated
   }
   Queries: string[]
   Results: Result[]
@@ -189,7 +190,7 @@ export type Progress = {
 export type Lost = { Query: string; Engine: string; Winner: string; Excerpt: string; Page: string }
 
 export type RatingRow = {
-  slug: string; domain: string; status: 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress
+  slug: string; domain: string; status: 'unconfirmed' | 'pending' | 'done' | 'failed'; created_at?: string; rating?: Rating; progress?: Progress
   // Absent when the run lost no question, or was stored without its answers.
   lost?: Lost | null
   // How many pages to earn a mention on the run found; the public page shows
@@ -230,8 +231,17 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T,>(path: string, body?: unknown) =>
   call<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) })
 
-export const createRating = (domain: string, email: string) =>
-  post<{ slug: string; existing: boolean; shared: boolean }>('/api/rate', { domain, email })
+// country and language are sent only when the visitor picked them; the
+// worker infers the market from the site otherwise.
+// confirm: a link went to the address and the rating starts when it is
+// opened (spec/38); existing and shared come back only when it did not.
+export const createRating = (domain: string, email: string, country = '', language = '') =>
+  post<{ slug: string; existing?: boolean; shared?: boolean; confirm?: boolean }>('/api/rate', {
+    domain, email, ...(country ? { country, language } : null),
+    referrer: typeof document !== 'undefined' ? document.referrer : '',
+  })
+
+export const confirmRating = (token: string) => post<{ slug: string }>('/api/rate/confirm', { token })
 
 export type Me = {
   // slug is the free rating the site was claimed from; empty for a bare site.
@@ -576,7 +586,14 @@ export type AdminOverview = {
     spend: number; spend_all: number; created_at: string
   }[]
   runs: { id: number; domain: string; kind: string; status: string; created_at: string; finished_at: string | null; cost_usd: number; score: number | null; error: string }[]
-  free: { count: number; done: number; failed: number; cost_usd: number; claimed: number }
+  free: {
+    count: number; done: number; failed: number; cost_usd: number; claimed: number
+    outreach: number; referrers: { host: string; count: number }[]
+  }
   billing: { id: string; type: string; received_at: string }[]
 }
 export const getAdminOverview = (days: number) => call<AdminOverview>(`/api/admin/overview?days=${days}`)
+
+// An outreach rating: no limits, no lead mail, the admin's email on the row.
+export const adminRate = (domain: string, country: string, language: string) =>
+  post<{ slug: string; existing: boolean }>('/api/admin/rate', { domain, country, language })
