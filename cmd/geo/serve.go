@@ -317,7 +317,7 @@ func notifyOwner(ctx context.Context, mailer *mail.Mailer, subject, body string)
 	if to == "" {
 		return
 	}
-	if err := mailer.Send(ctx, to, subject, body); err != nil {
+	if err := mailer.Send(ctx, to, mail.Message{Subject: subject, Text: body}); err != nil {
 		log.Printf("owner mail: %v", err)
 	}
 }
@@ -709,7 +709,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		log.Printf("run %d: fixes done: %v", runID, err)
 	}
 	subject, body := report.Weekly(r, hist, doneFixes, at, baseURL+"/app")
-	if err := mailer.Send(ctx, user.Email, subject, body); err != nil {
+	if err := mailer.Send(ctx, user.Email, mail.Message{Subject: subject, Text: body}); err != nil {
 		log.Printf("run %d: report mail: %v", runID, err)
 	}
 }

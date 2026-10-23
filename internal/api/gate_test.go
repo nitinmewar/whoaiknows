@@ -292,6 +292,8 @@ func paywallRoutes() []gated {
 		// The way out of the lead mails: a signed link a lead clicks from
 		// their inbox, with no account and no session (spec/20 §4).
 		{pattern: "GET /unsubscribe"},
+		// The same way out as a one-click POST from the mail provider (RFC 8058).
+		{pattern: "POST /unsubscribe"},
 		{pattern: "GET /"},
 
 		// Signed in, and open in every state. This is the list that keeps the

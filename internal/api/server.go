@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -177,6 +176,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/r/{slug}/full", s.full)
 	mux.HandleFunc("GET /api/icon/{host}", s.icon)
 	mux.HandleFunc("GET /unsubscribe", s.unsubscribe)
+	mux.HandleFunc("POST /unsubscribe", s.unsubscribe)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	// Ahead of the catch-all, and exact patterns so Go's mux prefers them:
 	// both used to fall through spa() and answer index.html as text/html.
@@ -254,10 +254,11 @@ func (s *Server) csrf(next http.Handler) http.Handler {
 			http.SetCookie(w, &http.Cookie{Name: "csrf", Value: token, Path: "/", Secure: s.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 86400})
 		}
 		// Every state-changing method, not just POST: PUT arrives with the editors.
-		// The billing webhook is exempt: its signature is its authentication,
-		// and Polar cannot carry our cookie.
+		// The billing webhook and the one-click unsubscribe (RFC 8058) are
+		// exempt: a signature or an HMAC token is their authentication, and
+		// neither Polar nor a mail provider can carry our cookie.
 		unsafe := r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions &&
-			r.URL.Path != "/api/billing/webhook"
+			r.URL.Path != "/api/billing/webhook" && !(r.Method == http.MethodPost && r.URL.Path == "/unsubscribe")
 		if unsafe && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(token)) != 1 {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "invalid form token, please reload and try again"})
 			return
@@ -351,8 +352,7 @@ func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
 	}
 	// Still unconfirmed: CreateRating stored this hash, so the link goes out.
 	link := s.BaseURL + "/r/" + slug + "?confirm=" + raw
-	body := fmt.Sprintf("Open this link to start your free rating of %s:\n\n%s\n\nIt works for one hour. The rating takes about a minute once it starts.\nIf you did not ask for this, ignore this email and nothing will run.\n", row.Domain, link)
-	if err := s.Mail.Send(ctx, email, "Start your AI rating for "+row.Domain, body); err != nil {
+	if err := s.Mail.Send(ctx, email, mail.StartRating(row.Domain, link)); err != nil {
 		log.Printf("rate: send %s: %v", slug, err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "we could not send the email, please try again"})
 		return
