@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
+import { POSTS } from './blog.gen'
 
 // The tab said "Who AI Knows — AI Search Visibility & GEO Tool" on every screen
 // of the signed-in app, because index.html's title was the only one most routes
@@ -45,6 +46,7 @@ const PUBLIC: Record<string, string> = {
   '/privacy': 'Privacy',
   '/terms': 'Terms',
   '/about': 'About',
+  '/blog': 'Blog',
 }
 
 // The landing is the brand itself: it keeps index.html's full title, which is
@@ -63,9 +65,14 @@ const PUBLIC_PATHS = new Set(['/', ...Object.keys(PUBLIC)])
 // the paths above plus /r/{slug}, which names itself once it loads.
 const withID = ['/app/runs/', '/app/drafts/']
 
+// An article is a known path only if the build wrote it; any other
+// /blog/<slug> is the not-found screen, as Go's 404 says.
+export const postAt = (pathname: string) => POSTS.find((p) => pathname === `/blog/${p.slug}`)
+
 export function knownPath(pathname: string): boolean {
   if (PUBLIC_PATHS.has(pathname) || APP_PATHS.has(pathname)) return true
   if (pathname.startsWith('/r/')) return true
+  if (postAt(pathname)) return true
   // The dev fixture is deliberately absent. Naming its path here put the
   // string in the production bundle and scripts/no-fixture.mjs failed the
   // build for it, which is exactly its job — that guard exists because the
@@ -78,6 +85,9 @@ export function titleFor(pathname: string): string {
   if (!knownPath(pathname)) return inApp(pathname) ? 'Page not found' : `Page not found · ${BRAND}`
   if (pathname === '/') return LANDING_TITLE
   if (PUBLIC[pathname]) return `${PUBLIC[pathname]} · ${BRAND}`
+  // The spec's form for an article, which is also what prerender.mjs writes.
+  const post = postAt(pathname)
+  if (post) return `${post.title} — ${BRAND}`
   if (pathname === '/app' || pathname.startsWith('/app/')) {
     const rest = pathname.replace(/^\/app\/?/, '')
     // Deepest-first, so /app/runs/12/report is the report and not Runs. A page

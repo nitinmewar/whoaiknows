@@ -47,6 +47,7 @@ for (const [, raw] of app.matchAll(/<Route path="([^"]+)"/g)) {
   if (path.includes(':')) {
     const stem = path.slice(0, path.indexOf(':'))
     if (stem.startsWith('/r/')) continue // titled by the page once it loads
+    if (stem === '/blog/') continue // titled from blog.gen.ts by postAt
     if (!withID.some((at) => stem === at)) {
       fail(`${path} takes an id and title.ts does not list "${stem}" — its tab would say "Page not found"`)
     }

@@ -38,7 +38,7 @@ var engineLabel = map[string]string{
 }
 
 // prerendered maps a marketing path to the file the build wrote for it.
-var prerendered = map[string]string{"/": "pre/index.html", "/privacy": "pre/privacy.html", "/terms": "pre/terms.html", "/about": "pre/about.html"}
+var prerendered = map[string]string{"/": "pre/index.html", "/privacy": "pre/privacy.html", "/terms": "pre/terms.html", "/about": "pre/about.html", "/blog": "pre/blog.html"}
 
 // spa serves the built frontend; a path with no file behind it falls back to
 // index.html so client-side routes like /r/{slug} load. A path that is no
@@ -55,6 +55,13 @@ func (s *Server) spa() http.Handler {
 	for path, name := range prerendered {
 		if b, err := fs.ReadFile(sub, name); err == nil {
 			pre[path] = b
+		}
+	}
+	// An article not in this map is not a route: clientRoute leaves
+	// /blog/<slug> out, so an unknown slug is a 404 with noindex.
+	for _, p := range blogPosts() {
+		if b, err := fs.ReadFile(sub, "pre/blog/"+p.Slug+".html"); err == nil {
+			pre["/blog/"+p.Slug] = b
 		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -243,11 +250,18 @@ func (s *Server) llms(w http.ResponseWriter, r *http.Request) {
 ## Pages
 - [Home](%[1]s/): what a rating measures, how the score is built, pricing
 - [About](%[1]s/about): who runs this and how a rating is made
+- [Blog](%[1]s/blog): what we measured while building it, written up in full
 - [Privacy](%[1]s/privacy)
 - [Terms](%[1]s/terms)
 `, s.BaseURL)
 	for _, slug := range s.featured() {
 		fmt.Fprintf(w, "- [Sample rating](%s/r/%s): a real, published rating\n", s.BaseURL, slug)
+	}
+	if ps := blogPosts(); len(ps) > 0 {
+		fmt.Fprint(w, "\n## Articles\n")
+		for _, p := range ps {
+			fmt.Fprintf(w, "- [%s](%s/blog/%s): %s\n", p.Title, s.BaseURL, p.Slug, p.Dek)
+		}
 	}
 }
 

@@ -202,7 +202,7 @@ func (s *Server) Handler() http.Handler {
 // rendering fine, which is a visible break rather than a silent one.
 func clientRoute(p string) bool {
 	switch p {
-	case "/", "/login", "/signup", "/auth/magic", "/privacy", "/terms", "/about":
+	case "/", "/login", "/signup", "/auth/magic", "/privacy", "/terms", "/about", "/blog":
 		return true
 	}
 	if p == "/app" || strings.HasPrefix(p, "/app/") {

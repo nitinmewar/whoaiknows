@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url'
 const DIST = resolve('../internal/api/dist')
 // Inside node_modules so the bundle's bare imports resolve; gitignored.
 const OUT = resolve('node_modules/.prerender')
-const PAGES = { '/': 'index', '/about': 'about', '/privacy': 'privacy', '/terms': 'terms' }
+const PAGES = { '/': 'index', '/about': 'about', '/privacy': 'privacy', '/terms': 'terms', '/blog': 'blog' }
 // One description per page; the homepage keeps index.html's. Without these,
 // every page shipped the homepage's description and og tags, so a shared
 // /privacy unfurled as the homepage and Google was told they were duplicates.
@@ -23,10 +23,15 @@ const DESC = {
   '/about': 'Who runs Who AI Knows and how a rating is made: five AI assistants, your buyers’ questions, every answer read the same three ways.',
   '/privacy': 'The privacy policy for Who AI Knows: what we store when you rate a site or open an account, who we share it with, and how to have it deleted.',
   '/terms': 'The terms of service for Who AI Knows: what a free rating and a paid plan include, how billing works, and how to cancel.',
+  '/blog': 'Long notes from building Who AI Knows: what AI assistants name, read and skip, with the numbers and how we measured them.',
 }
 
 execFileSync('npx', ['vite', 'build', '--ssr', 'src/prerender.tsx', '--outDir', OUT, '--logLevel', 'warn'], { stdio: 'inherit' })
-const { render, titleFor, PLANS, amount } = await import(pathToFileURL(join(OUT, 'prerender.js')))
+const { render, titleFor, PLANS, POSTS, amount } = await import(pathToFileURL(join(OUT, 'prerender.js')))
+for (const p of POSTS) {
+  PAGES[`/blog/${p.slug}`] = `blog/${p.slug}`
+  DESC[`/blog/${p.slug}`] = p.dek
+}
 
 const shell = readFileSync(join(DIST, 'index.html'), 'utf8')
 const origin = shell.match(/<link rel="canonical" href="(https:\/\/[^/"]+)\/" \/>/)?.[1]
@@ -56,11 +61,65 @@ function landingSchema(body) {
   return ld(app) + ld({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq })
 }
 
-mkdirSync(join(DIST, 'pre'), { recursive: true })
+// The blog's schema (spec/39). The publisher is the homepage's Organization,
+// so the article and the site are one entity to a search engine.
+const publisher = { '@type': 'Organization', name: brand, url: origin, logo: `${origin}/favicon-180.png` }
+const crumb = (i, name, path) => ({ '@type': 'ListItem', position: i, name, item: origin + path })
+
+function postSchema(p) {
+  const url = `${origin}/blog/${p.slug}`
+  return ld({
+    '@context': 'https://schema.org', '@type': 'BlogPosting', headline: p.title, description: p.dek,
+    datePublished: p.date, dateModified: p.updated ?? p.date, author: p.author ? { '@type': 'Person', name: p.author } : publisher,
+    publisher, ...(p.image && { image: origin + p.image.src }), mainEntityOfPage: url, url,
+  }) + ld({
+    '@context': 'https://schema.org', '@type': 'BreadcrumbList',
+    itemListElement: [crumb(1, 'Home', '/'), crumb(2, 'Blog', '/blog'), crumb(3, p.title, `/blog/${p.slug}`)],
+  })
+}
+
+const blogSchema = () => ld({
+  '@context': 'https://schema.org', '@type': 'Blog', name: `${brand} blog`, url: `${origin}/blog`, publisher,
+  blogPost: POSTS.map((p) => ({ '@type': 'BlogPosting', headline: p.title, url: `${origin}/blog/${p.slug}`, datePublished: p.date })),
+})
+
+// og:type, the bare headline for the unfurl (og:site_name carries the brand),
+// the article's own image, and its dates. Without an image the site's og.png
+// stays, so summary_large_image is still true.
+function articleHead(page, p) {
+  const title = esc(p.title)
+  page = page
+    .replace('<meta property="og:type" content="website" />', '<meta property="og:type" content="article" />')
+    .replace(/(<meta property="og:title" content=")[^"]*/, (_, p1) => p1 + title)
+    .replace(/(<meta name="twitter:title" content=")[^"]*/, (_, p1) => p1 + title)
+  if (p.image) {
+    const src = esc(origin + p.image.src)
+    page = page
+      .replace(/(<meta property="og:image" content=")[^"]*/, (_, p1) => p1 + src)
+      .replace(/(<meta name="twitter:image" content=")[^"]*/, (_, p1) => p1 + src)
+      .replace(/(<meta property="og:image:width" content=")[^"]*/, (_, p1) => p1 + p.image.width)
+      .replace(/(<meta property="og:image:height" content=")[^"]*/, (_, p1) => p1 + p.image.height)
+      .replace(/(<meta property="og:image:alt" content=")[^"]*/, (_, p1) => p1 + esc(p.image.alt))
+  }
+  const dates = `<meta property="article:published_time" content="${p.date}" />` +
+    (p.updated ? `<meta property="article:modified_time" content="${p.updated}" />` : '')
+  return page.replace('</head>', dates + postSchema(p) + '\n  </head>')
+}
+
+// Cleared first: an article removed from content/blog must not stay servable.
+rmSync(join(DIST, 'pre', 'blog'), { recursive: true, force: true })
+mkdirSync(join(DIST, 'pre', 'blog'), { recursive: true })
 for (const [path, name] of Object.entries(PAGES)) {
   const body = render(path)
   const words = text(body).split(' ').length
-  if (words < 300 || !body.includes('<h1')) throw new Error(`prerender: ${path} rendered ${words} words — the shell must never ship as a page`)
+  if (!body.includes('<h1')) throw new Error(`prerender: ${path} has no <h1> — the shell must never ship as a page`)
+  if (path === '/blog') {
+    // The index is a list, so it is short by nature: with no articles yet it
+    // is a heading and a sentence, and with one it is about a hundred words.
+    // Its gate is that it links every article, not a word count.
+    const missing = POSTS.find((p) => !body.includes(`href="/blog/${p.slug}"`))
+    if (missing) throw new Error(`prerender: /blog does not link ${missing.slug}`)
+  } else if (words < 300) throw new Error(`prerender: ${path} rendered ${words} words — the shell must never ship as a page`)
   let page = shell
     .replace(`<link rel="canonical" href="${origin}/" />`, `<link rel="canonical" href="${origin}${path === '/' ? '/' : path}" />`)
     .replace('<div id="root"></div>', `<div id="root">${body}</div>`)
@@ -79,7 +138,12 @@ for (const [path, name] of Object.entries(PAGES)) {
       .replace(`<meta property="og:url" content="${origin}/" />`, `<meta property="og:url" content="${origin}${path}" />`)
   }
   if (path === '/') page = page.replace('</head>', landingSchema(body) + '\n  </head>')
+  if (path === '/blog') page = page.replace('</head>', blogSchema() + '\n  </head>')
+  const post = POSTS.find((p) => path === `/blog/${p.slug}`)
+  if (post) page = articleHead(page, post)
   writeFileSync(join(DIST, 'pre', name + '.html'), page)
   console.log(`prerender: ${path} → pre/${name}.html, ${words} words`)
 }
+// Go's list of articles, for serving, the sitemap and llms.txt (api/blog.go).
+writeFileSync(join(DIST, 'pre', 'blog.json'), JSON.stringify(POSTS.map((p) => ({ slug: p.slug, title: p.title, dek: p.dek, date: p.date, updated: p.updated, author: p.author, image: p.image }))))
 rmSync(OUT, { recursive: true, force: true })

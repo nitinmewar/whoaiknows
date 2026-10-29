@@ -4,15 +4,16 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && node scripts/one-price.mjs && node scripts/engines.mjs && node scripts/busy-ctas.mjs && node scripts/routes.mjs && rm -rf ../internal/api/dist/assets && vite build && node scripts/prerender.mjs && node scripts/no-fixture.mjs",
+    "dev": "node scripts/blog.mjs && vite",
+    "build": "node scripts/blog.mjs && node scripts/blog-check.mjs && tsc -b && node scripts/one-price.mjs && node scripts/engines.mjs && node scripts/busy-ctas.mjs && node scripts/routes.mjs && rm -rf ../internal/api/dist/assets && vite build && node scripts/prerender.mjs && node scripts/no-fixture.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "check:contrast": "node scripts/contrast.mjs",
     "check:fixture": "node scripts/no-fixture.mjs",
     "check:price": "node scripts/one-price.mjs",
     "check:busy": "node scripts/busy-ctas.mjs",
-    "check:routes": "node scripts/routes.mjs"
+    "check:routes": "node scripts/routes.mjs",
+    "check:blog": "node scripts/blog-check.mjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -41,6 +42,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",
+    "marked": "^16.4.2",
     "oxlint": "^1.79.0",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.2",

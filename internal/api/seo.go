@@ -46,7 +46,7 @@ var disallowed = []string{
 //
 // /login and /signup are left out as utility pages with no search intent.
 // /auth/magic is left out because it is a credential.
-var sitemapPaths = []string{"/", "/about", "/privacy", "/terms"}
+var sitemapPaths = []string{"/", "/about", "/privacy", "/terms", "/blog"}
 
 // slugRe is the shape db.CreateRating produces (domain with dots swapped for
 // dashes, plus a hex suffix). Featured comes from an env var, so anything
@@ -115,6 +115,10 @@ func (s *Server) sitemap(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, slug := range s.featured() {
 		fmt.Fprintf(&b, "  <url><loc>%s/r/%s</loc></url>\n", s.BaseURL, slug)
+	}
+	// Slugs are ^[a-z0-9-]+$ and dates YYYY-MM-DD, checked by scripts/blog.mjs.
+	for _, p := range blogPosts() {
+		fmt.Fprintf(&b, "  <url><loc>%s/blog/%s</loc><lastmod>%s</lastmod></url>\n", s.BaseURL, p.Slug, p.lastmod())
 	}
 	b.WriteString("</urlset>\n")
 
