@@ -112,7 +112,7 @@ func TestWebhookAppliesSubscriptionStateOnce(t *testing.T) {
 
 	sub := func(typ, status string, cancel bool) []byte {
 		return []byte(fmt.Sprintf(`{"type":%q,"timestamp":"2026-09-09T10:00:00Z","api_version":"2026-04","data":{
-			"id":"sub_1","status":%q,"current_period_end":"2026-10-09T10:00:00Z","cancel_at_period_end":%v,
+			"id":"sub_1","status":%q,"current_period_end":"2126-10-09T10:00:00Z","cancel_at_period_end":%v,
 			"customer_id":"cus_1","customer":{"id":"cus_1","email":"a@b.co","external_id":"%d"},"product_id":"prod_1"}}`, typ, status, cancel, u.ID))
 	}
 	sign := func(id string, body []byte) string { return billing.Sign(whsec, id, time.Now(), body) }
@@ -141,7 +141,7 @@ func TestWebhookAppliesSubscriptionStateOnce(t *testing.T) {
 	}
 	got := mustUser(t, s, "a@b.co")
 	if got.PlanStatus != "active" || got.CustomerID != "cus_1" || got.SubID != "sub_1" || got.PeriodEnd == nil ||
-		got.PeriodEnd.UTC().Format(time.RFC3339) != "2026-10-09T10:00:00Z" || got.CancelAtPeriodEnd {
+		got.PeriodEnd.UTC().Format(time.RFC3339) != "2126-10-09T10:00:00Z" || got.CancelAtPeriodEnd {
 		t.Fatalf("plan after activation: %+v", got)
 	}
 
