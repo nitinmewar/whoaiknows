@@ -47,6 +47,7 @@ export function SiteHeader({ session, onLanding = false }: {
           {navLinks.map(([id, label]) => (
             <li key={id}><Anchor onLanding={onLanding} to={id}>{label}</Anchor></li>
           ))}
+          <li><RouterLink to="/blog">Blog</RouterLink></li>
         </ul>
       </nav>
       {/* A signed-in customer is offered their dashboard. Anyone else sees the
@@ -88,7 +89,7 @@ export function SiteFooter({ onLanding = false }: { onLanding?: boolean }) {
               /r/<their-domain> hands document.referrer — that customer's
               domain — to the analytics service. The redaction is fixed at its
               root in analytics.ts; this stops making the navigation as well. */}
-          <ul><li><a href="mailto:hello@whoaiknows.com">hello@whoaiknows.com</a></li><li><RouterLink to="/privacy">Privacy</RouterLink></li><li><RouterLink to="/terms">Terms</RouterLink></li></ul>
+          <ul><li><a href="mailto:hello@whoaiknows.com">hello@whoaiknows.com</a></li><li><RouterLink to="/privacy">Privacy</RouterLink></li><li><RouterLink to="/terms">Terms</RouterLink></li><li><RouterLink to="/blog">Blog</RouterLink></li></ul>
         </nav>
       </div>
       <div className="legal">

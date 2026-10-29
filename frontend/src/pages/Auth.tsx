@@ -44,7 +44,7 @@ export function Note({ children, tone }: { children: ReactNode; tone?: 'error' }
 // grey — which is how every headline on the landing carries two clauses without
 // a second weight. Below `md` the margin column folds on top.
 export function AuthHead({ label, head, lead, note, children }: {
-  label: string; head: string; lead: string; note?: ReactNode; children?: ReactNode
+  label: string; head: string; lead?: string; note?: ReactNode; children?: ReactNode
 }) {
   const t = useTokens()
   return (
@@ -63,7 +63,7 @@ export function AuthHead({ label, head, lead, note, children }: {
           variant="h1" component="h1"
           sx={{ fontSize: 'clamp(1.875rem, 1.2rem + 2.2vw, 2.875rem)', lineHeight: 1.1, letterSpacing: '-0.022em', textWrap: 'balance', maxWidth: '22ch' }}
         >
-          {head}<Box component="span" sx={{ color: t.faint }}> {lead}</Box>
+          {head}{lead && <Box component="span" sx={{ color: t.faint }}> {lead}</Box>}
         </Typography>
         {note && <Box sx={{ mt: 2.5, display: { xs: 'block', md: 'none' } }}>{note}</Box>}
         {children}

@@ -3,6 +3,7 @@
 internal/api/dist/*
 !internal/api/dist/.gitkeep
 frontend/node_modules
+frontend/src/blog.gen.ts
 .gstack/
 
 # Agent worktrees live here; they are checkouts of this repo, not content of it.
