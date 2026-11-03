@@ -1,8 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { Link as RouterLink, useNavigate } from 'react-router-dom'
-import { ApiError, createRating } from '../api'
-import { COUNTRIES, LANGUAGES } from '../markets'
-import { op } from '../analytics'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Link as RouterLink } from 'react-router-dom'
 import { PLANS, PICK, amount, period, rememberPlan } from '../plan'
 import { allEngines, engineLabel } from '../api'
 import { useSession } from '../session'
@@ -77,14 +74,11 @@ const [INDIE, STARTER, COMPANY] = PLANS
 // Answers a plan reads each Monday: every question, asked on every engine.
 const weekly = (queries: number) => queries * Object.keys(engineLabel).length
 
-const SITE = /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#].*)?$/i
-const MAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 // Prerendered in Node at build time (scripts/prerender.mjs), where there is
 // no window: a media query nobody can answer is answered "no".
 const mq = (q: string) => typeof matchMedia !== 'undefined' && matchMedia(q).matches
 const reduced = () => mq('(prefers-reduced-motion: reduce)')
 
-type Err = { msg: string; field?: string }
 
 // The fold's example rating. The dwell is the index segment's own CSS fill
 // animation, exactly as on the static page, so hovering the card still pauses
@@ -153,103 +147,6 @@ function QuestionRecord() {
           <div className="stat"><dd><span className="stat-n">51</span> <span className="ui-mono of">of 100</span></dd><dt className="ui-lbl">Your score</dt><dd className="stat-bar"><svg viewBox="0 0 100 6" preserveAspectRatio="none" role="img" aria-labelledby="fold-sc" data-drawn="§7.8 score 51 of 100: the whole card’s width is the 100, the ink fill is the 51"><title id="fold-sc">51 of 100</title><line className="track" x1="0" x2="100" y1="3" y2="3" vectorEffect="non-scaling-stroke" /><rect className="fill" x="0" y="0" width="51" height="6" /></svg></dd></div>
         </dl>
     </figure>
-  )
-}
-
-// The rate form, in the fold and in the closing. Errors in words, focus to the
-// first invalid field, a submitting state — then the app's own createRating.
-// A field error the API returns lands in that field's own .err line, which the
-// design already has; an error with no field takes the place of the reassurance
-// line under the form, which is the only other room the design leaves.
-function RateForm({ formId, ids, preview, terms, onHost, onRate }: {
-  formId?: string
-  ids: [string, string]
-  preview?: boolean
-  terms: ReactNode
-  onHost?: (v: string) => void
-  onRate: (domain: string, email: string, country: string, language: string) => Promise<Err | 'sent' | null>
-}) {
-  const session = useSession()
-  const [siteId, mailId] = ids
-  const [site, setSite] = useState('')
-  const [mail, setMail] = useState('')
-  // The market is inferred from the site unless the visitor opens the picker.
-  const [pick, setPick] = useState(false)
-  const [country, setCountry] = useState('')
-  const [language, setLanguage] = useState('')
-  const [bad, setBad] = useState<{ site?: boolean; mail?: boolean }>({})
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<Err | null>(null)
-  const [sent, setSent] = useState(false)
-  const siteRef = useRef<HTMLInputElement>(null)
-  const mailRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (session) setMail((m) => m || session.user.email)
-  }, [session])
-
-  const ok = (which: 'site' | 'mail', v: string) => (which === 'site' ? SITE : MAIL).test(v.trim())
-  const blur = (which: 'site' | 'mail', v: string) => {
-    if (v.trim()) setBad((b) => ({ ...b, [which]: !ok(which, v) }))
-  }
-
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    const bs = !ok('site', site)
-    const bm = !ok('mail', mail)
-    setBad({ site: bs, mail: bm })
-    if (bs || bm) {
-      ;(bs ? siteRef : mailRef).current?.focus()
-      return
-    }
-    setBusy(true)
-    setErr(null)
-    const bad2 = await onRate(site, mail, pick ? country : '', pick ? language : '')
-    if (bad2 === 'sent') setSent(true)
-    else if (bad2) {
-      setErr(bad2)
-      setBusy(false)
-    }
-  }
-
-  const siteMsg = bad.site ? 'Enter a website address, like yoursite.com.' : err?.field === 'domain' ? err.msg : null
-  const mailMsg = bad.mail ? 'Enter an email address, like you@yoursite.com.' : err?.field === 'email' ? err.msg : null
-
-  if (sent) {
-    const domain = site.trim().replace(/^https?:\/\//i, '').split(/[/?#]/)[0].toLowerCase()
-    return (
-      <p className="sent" role="status">
-        Check your inbox. We sent a link to {mail.trim()}. Open it to start your rating of {domain}. The rating takes about a minute after that.
-      </p>
-    )
-  }
-
-  return (
-    <>
-      <form id={formId} className="rate" action="/r" method="post" noValidate data-rate="" {...(preview ? { 'data-preview-form': '' } : null)} onSubmit={submit}>
-        <div className="field"><label className="lbl" htmlFor={siteId}>Your website</label><input ref={siteRef} id={siteId} name="website" type="text" inputMode="url" autoComplete="url" autoCapitalize="off" spellCheck="false" placeholder="yoursite.com" required aria-describedby={`${siteId}-err`} aria-invalid={siteMsg ? true : undefined} {...(preview ? { 'aria-controls': 'yours' } : null)} value={site} onChange={(e) => { setSite(e.target.value); onHost?.(e.target.value) }} onBlur={(e) => blur('site', e.target.value)} /><p className="err" id={`${siteId}-err`} hidden={!siteMsg}>{siteMsg ?? 'Enter a website address, like yoursite.com.'}</p></div>
-        <div className="field"><label className="lbl" htmlFor={mailId}>Your email</label><input ref={mailRef} id={mailId} name="email" type="email" autoComplete="email" placeholder="you@yoursite.com" required aria-describedby={`${mailId}-err`} aria-invalid={mailMsg ? true : undefined} value={mail} onChange={(e) => setMail(e.target.value)} onBlur={(e) => blur('mail', e.target.value)} /><p className="err" id={`${mailId}-err`} hidden={!mailMsg}>{mailMsg ?? 'Enter an email address, like you@yoursite.com.'}</p></div>
-        <div className="market">
-          {pick
-            ? <>
-                <span>Measured for</span>
-                <select aria-label="Country" value={country} onChange={(e) => { setCountry(e.target.value); if (!e.target.value) setLanguage('') }}>
-                  <option value="">Detected from your site</option>
-                  {COUNTRIES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-                </select>
-                <select aria-label="Language" value={language} disabled={!country} onChange={(e) => setLanguage(e.target.value)}>
-                  <option value="">Site language</option>
-                  {LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-                </select>
-              </>
-            : <span>Measured for: detected from your site · <button type="button" className="chg" onClick={() => setPick(true)}>change</button></span>}
-        </div>
-        <button className="btn btn-ink" type="submit" data-primary="" disabled={busy} aria-busy={busy || undefined}>{busy ? 'Rating…' : 'Rate my site'}</button>
-      </form>
-      {err && err.field !== 'domain' && err.field !== 'email'
-        ? <p className="terms is-err" role="alert">{err.msg}</p>
-        : <p className="terms">{terms}</p>}
-    </>
   )
 }
 
@@ -441,14 +338,8 @@ function Stairs() {
   )
 }
 
-const HOST = /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#].*)?$/i
-
 export default function Landing() {
-  const nav = useNavigate()
   const session = useSession()
-  // 10 · closing: the result card takes the visitor's own website as they type it
-  const [host, setHost] = useState('')
-  const [ready, setReady] = useState(false)
   // Where a plan button goes. Signed out it is the sign-up form, carrying the
   // pick in the URL as before. Signed in, that form is the wrong screen: the
   // account exists, so the pick goes straight to their Billing page (which
@@ -456,35 +347,10 @@ export default function Landing() {
   // /signup, which showed them the sign-in form as if they were a stranger.
   const planHref = (key: string) => (session ? '/app/billing' : `/signup?plan=${key}`)
 
-  const typed = (v: string) => {
-    const t = v.trim()
-    const m = t.match(HOST)
-    setHost(m ? m[1].toLowerCase() : t ? t.replace(/^(?:https?:\/\/)?(?:www\.)?/i, '').split(/[/?#]/)[0].toLowerCase().slice(0, 40) : '')
-    setReady(!!m)
-  }
-
-  async function rate(domain: string, email: string, country: string, language: string): Promise<Err | 'sent' | null> {
-    try {
-      const { slug, existing, shared, confirm } = await createRating(domain, email, country, language)
-      // The one number the landing is for: a visitor who arrived and left with
-      // a rating running. Neither the website nor the address they typed goes
-      // with it — the two flags are about the submission, not the person:
-      // whether it produced a new rating or resurfaced one already run, and
-      // whether it came from a signed-in customer or a first-time visitor.
-      op.track('rating_started', { existing, signed_in: !!session })
-      // The rating waits for the emailed link, so the visitor stays here.
-      if (confirm) return 'sent'
-      // A signed-in customer rating with their own address watches it in the
-      // app, where the finished rating attaches itself. Anyone else gets the
-      // public page.
-      const own = session && !existing && email.trim().toLowerCase() === session.user.email
-      nav(own ? '/app' : `/r/${slug}`, { state: { shared } })
-      return null
-    } catch (x) {
-      return x instanceof ApiError ? { msg: x.message, field: x.field } : { msg: 'Network error, please try again.' }
-    }
-  }
-
+  // The closing figure no longer follows a typed website: the public free
+  // rating closed on 2026-11-03 (spec/40 §5), so it is a fixed illustration.
+  const host = ''
+  const ready = false
   const shown = host || 'yoursite.com'
 
   return (
@@ -498,8 +364,10 @@ export default function Landing() {
       <section id="top" className="fold box" aria-labelledby="fold-h">
         <h1 id="fold-h"><span>When a buyer asks AI who to choose,</span> <span className="meaning">is your business in the answer?</span></h1>
         <p className="lede">Buyers now ask AI who to choose, and the answer names someone. We ask ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews <span data-placeholder="free-rating-questions">ten</span> of your buyers’ questions and show you all <span data-placeholder="free-rating-questions">fifty</span> answers, with their sources.</p>
-        <div className="fold-form">
-          <RateForm formId="rate" ids={['site', 'email']} terms="Free, no card, about a minute." onRate={rate} />
+        <div className="fold-form fold-cta">
+          <a className="btn btn-ink" href="#pricing" data-primary="">See plans, from {amount(INDIE.price)} a month</a>
+          <RouterLink className="btn btn-line" to="/r/usersnap-com-9ff6426c">See a real report</RouterLink>
+          <p className="terms">Every plan asks the five assistants again every Monday. Cancel any time.</p>
         </div>
 
         <QuestionRecord />
@@ -519,7 +387,7 @@ export default function Landing() {
       <section id="how" className="sec box" aria-labelledby="how-h">
         <div className="frame">
           <p className="label">How a rating works</p>
-          <h2 id="how-h"><span>Give us your website.</span> <span className="meaning">In about a minute, you see all fifty answers.</span></h2>
+          <h2 id="how-h"><span>Add your website.</span> <span className="meaning">In about a minute, you see all fifty answers.</span></h2>
         </div>
         <HowItWorks />
       </section>
@@ -795,8 +663,11 @@ export default function Landing() {
       <section id="closing" className="sec box closing" aria-labelledby="closing-h">
         <div className="close-grid">
           <div className="close-act">
-            <h2 id="closing-h"><span>Is your business in the answer?</span> <span className="meaning">Find out in about a minute.</span></h2>
-            <RateForm ids={['site-2', 'email-2']} preview terms={<>Free, no card. One per website every 30&nbsp;days.</>} onHost={typed} onRate={rate} />
+            <h2 id="closing-h"><span>Is your business in the answer?</span> <span className="meaning">Pick a plan and find out in about a minute.</span></h2>
+            <div className="fold-cta">
+              <a className="btn btn-ink" href="#pricing" data-primary="">See plans, from {amount(INDIE.price)} a month</a>
+              <RouterLink className="btn btn-line" to="/r/usersnap-com-9ff6426c">See a real report</RouterLink>
+            </div>
           </div>
           <figure className="yours sheet" id="yours" aria-labelledby="yours-cap">
             <figcaption className="qrec-cap" id="yours-cap"><span className="ui-lbl brand-l">Your rating · <span className="mg you" aria-hidden="true">{(host || 'y')[0].toUpperCase()}</span><span className="you" data-host="">{shown}</span></span><span className="ui-lbl" data-state="">{ready ? 'Ready to ask' : 'Not asked yet'}</span></figcaption>

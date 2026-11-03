@@ -82,7 +82,7 @@ export function SiteFooter({ onLanding = false }: { onLanding?: boolean }) {
             <li><Anchor onLanding={onLanding} to="pricing">Pricing</Anchor></li>
             <li><Anchor onLanding={onLanding} to="questions">Questions</Anchor></li>
           </ul>
-          <ul><li><Anchor onLanding={onLanding} to="rate">Rate my site</Anchor></li><li><RouterLink to="/login">Log in</RouterLink></li><li><RouterLink to="/signup">Start a plan</RouterLink></li></ul>
+          <ul><li><RouterLink to="/login">Log in</RouterLink></li><li><RouterLink to="/signup">Start a plan</RouterLink></li></ul>
           {/* mailto is the design's, unchanged. Privacy and Terms are router
               links now that both have routes: as plain anchors they were the
               only full page loads left in the app, and a full load out of

@@ -39,7 +39,7 @@ func testServer(t *testing.T) (*Server, *httptest.Server) {
 	}
 	t.Cleanup(d.Close)
 	// An unconfigured mailer logs instead of sending; newInbox swaps in a fake.
-	s := &Server{DB: d, Mail: mail.New("", ""), Limits: db.Limits{PerEmail: 3, PerIPPerDay: 5, DailyCap: 50}, HashSalt: "test"}
+	s := &Server{DB: d, Mail: mail.New("", ""), Limits: db.Limits{PerEmail: 3, PerIPPerDay: 5, DailyCap: 50}, HashSalt: "test", FreeRating: true}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	return s, srv

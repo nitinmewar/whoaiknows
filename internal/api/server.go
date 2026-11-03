@@ -57,6 +57,10 @@ type Server struct {
 	// header freely.
 	BehindCloudflare bool
 	Secure           bool // set Secure cookies (prod)
+	// FreeRating opens the public free rating (POST /api/rate and its
+	// confirmation). Off since 2026-11-03 (spec/40 §5): there is no freemium,
+	// samples are made from the admin outreach card. Tests set it on.
+	FreeRating bool
 	// AdminEmails may open /api/admin; everyone else gets 404 there.
 	AdminEmails []string
 	// LLM is the OpenRouter client, for the key's own meter on the admin view.
@@ -288,7 +292,13 @@ func marketError(country, language string) (msg, field string) {
 	return "", ""
 }
 
+const freeRatingClosed = "The free rating has closed. Plans start at $29 a month."
+
 func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
+	if !s.FreeRating {
+		writeJSON(w, http.StatusGone, map[string]string{"error": freeRatingClosed})
+		return
+	}
 	var req rateReq
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad request"})
@@ -362,6 +372,10 @@ func (s *Server) rate(w http.ResponseWriter, r *http.Request) {
 
 // rateConfirm starts the rating the emailed link names (spec/38).
 func (s *Server) rateConfirm(w http.ResponseWriter, r *http.Request) {
+	if !s.FreeRating {
+		writeJSON(w, http.StatusGone, map[string]string{"error": freeRatingClosed})
+		return
+	}
 	var req struct{ Token string }
 	if !decode(w, r, &req) {
 		return
