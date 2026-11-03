@@ -291,6 +291,9 @@
 .wk-landing .market select:disabled{opacity:.5}
 .wk-landing .market .chg{padding:0;border:0;background:none;font:inherit;color:var(--ink);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 .wk-landing .terms{margin-top:var(--ds-spacing-4);font-size:var(--t-detail);line-height:1.4;color:var(--label)}
+.wk-landing .fold-cta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-spacing-3)}
+.wk-landing .fold-cta .terms{flex-basis:100%;margin-top:0}
+.wk-landing .close-act .fold-cta{margin-top:var(--ds-spacing-10)}
 
 /* the product-fragment scale (DESIGN.md → Visual language → Product fragments): small interface type inside visuals, so a fragment is looked at before it is read; never below 11px, small text in label or ink, never meaning */
 .wk-landing .ui-lbl{font:400 var(--t-ui-label)/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--label)}

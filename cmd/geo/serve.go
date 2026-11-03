@@ -54,6 +54,7 @@ func serve() error {
 		HashSalt:         salt,
 		TrustedProxies:   trustedProxies(),
 		BehindCloudflare: os.Getenv("GEO_BEHIND_CLOUDFLARE") == "1",
+		FreeRating:       os.Getenv("GEO_FREE_RATING") == "1",
 		Secure:           os.Getenv("GEO_SECURE") == "1",
 		Featured:         strings.Split(os.Getenv("GEO_FEATURED_RATINGS"), ","),
 	}
