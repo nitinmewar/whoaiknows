@@ -5,6 +5,6 @@
 export const RIVAL_PRICE = {
   otterly: '$29, or $189 for 100 prompts',
   peec: '$95 / mo',
-  profound: '$99 annual, or a quote',
+  profound: '$99 / mo, or a quote',
   athenahq: '$295 / mo',
 } as const
