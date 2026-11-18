@@ -1,23 +1,22 @@
 import { useEffect, useState } from 'react'
-import { Box, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography, Alert } from '@mui/material'
+import { Box, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { motion, useMotionValue, useTransform, animate, useReducedMotion } from 'motion/react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { band, buyerLine, engineShort, pageHost, type Lost, type Rating, type Result, type SOVRow } from '../api'
+import { band, buyerLine, citedIn, engineShort, kindLabel, pageHost, type Lost, type Rating, type Result, type SOVRow } from '../api'
 import { coverageLine } from '../overview'
 import { PLANS } from '../plan'
 import { COUNTRIES, LANGUAGES, marketName } from '../markets'
 import { ease, mono } from '../theme'
 import { EngineLogo, EngineName } from './EngineLogo'
-import { BarRows, Figure, InsetGroup, Panel } from './app/blocks'
-import { BrandRow, Card, MetricCell, PageLink, SiteMark, Stat, StatRow, Tag, tabular } from './ui'
-import { EarnTeaser } from './Earn'
+import { BrandMark, MetricCell, PageLink, SiteMark, Stat, StatRow, Tag, tabular } from './ui'
 import { PlansDialog } from './PlansDialog'
 import type { Tone } from '../theme'
+import '../pages/fonts.css'
+import '../pages/landing.css'
+import '../pages/report.css'
 
 export const bandTone: Record<string, Tone> = { success: 'good', warning: 'warn', error: 'bad' }
 
@@ -318,6 +317,36 @@ export function ratedAgo(created: string, now = Date.now()): string {
   return new Date(created).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 }
 
+const tagTone: Record<string, string> = { success: 'win', warning: 'amber', error: 'lose' }
+const effortLabel: Record<string, string> = { S: 'Small job', M: 'Medium job', L: 'Large job' }
+
+// An engine's answer is Markdown; the excerpt is a slice of it, so it can open
+// mid-table. The marks are dropped and the words kept, in their order.
+function plain(text: string): string {
+  return text
+    .replace(/\|\s*:?-{2,}:?\s*(?=\|)/g, '')
+    .replace(/\*\*|__|`|#{1,6}\s/g, '')
+    .replace(/\s*\|\s*(\|\s*)*/g, ' · ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s*\(\[[^\]]*$/, '')
+    .replace(/^[a-z]\S*\s/, '')
+    .replace(/^[\s·]+|[\s·]+$/g, '')
+}
+
+function CopyLink() {
+  const [ok, setOk] = useState(false)
+  return (
+    <button type="button" className="btn btn-line btn-sm" onClick={() => {
+      navigator.clipboard.writeText(window.location.href).then(() => {
+        setOk(true)
+        setTimeout(() => setOk(false), 1500)
+      })
+    }}>
+      {ok ? 'Copied' : 'Copy link'}
+    </button>
+  )
+}
+
 // `fullHref` is set for a reader who can open the full report, and only then.
 // Everyone else gets the plans in a dialog, on this page: the CTA used to
 // send them to /r/:slug/full to be told there, a page later, that it costs
@@ -325,6 +354,10 @@ export function ratedAgo(created: string, now = Date.now()): string {
 // arrival, for a reader the full report's 402 sent back here.
 // `created` is the run date for the head row; `shared` is set when the rate
 // call handed back someone else's rating (spec/34 §3).
+//
+// Drawn in the landing's system (2026-11-19), so it sits inside a
+// `.wk-landing` element: the page a visitor reaches from "See a real report"
+// used to be the dashboard's panels under the landing's header.
 export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0, paywall = false, created, shared = false }: {
   r: Rating; lost?: Lost | null; fullHref?: string; opportunitiesTotal?: number; paywall?: boolean; created?: string; shared?: boolean
 }) {
@@ -337,6 +370,7 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0, 
   const recommended = r.Overall.Recommended ?? answered.filter((x) => x.Recommended).length
   const cited = r.Overall.Cited ?? answered.filter((x) => x.Cited).length
   const rivals = rivalAnswers(answered)
+  const pct = (n: number) => `${attempted ? (100 * n) / attempted : 0}%`
 
   // The sentence for when the three counts disagree.
   const disagree =
@@ -356,199 +390,266 @@ export default function ResultView({ r, lost, fullHref, opportunitiesTotal = 0, 
   const moveWinner = move?.Displaces || (moveQuery ? r.Diagnoses?.find((d) => d.Query === moveQuery)?.Winners?.[0] : '')
   const moreQueries = (move?.Queries?.length ?? 0) - 1
 
-  return (
-    <Stack sx={{ gap: 5 }}>
-      {/* 1 · the verdict, and 2 · the three counts under it. */}
-      <div className="flex min-w-0 flex-col gap-3">
-        {/* From `lg` the three counts stand beside the verdict instead of
-            under it. Under it, the verdict's 62ch measure ended halfway across
-            an 84rem card and the right half was bare paper; the counts are
-            the verdict's evidence, so they take that half. The InsetGroup is
-            auto-fit, so a 300px column stacks it with no second layout. */}
-        <div className="grid min-w-0 overflow-hidden rounded-md border border-rule bg-card lg:grid-cols-[minmax(0,1fr)_300px]">
-          <div className="grid min-w-0 content-start gap-5 p-5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-10">
-            <div className="min-w-0">
-              <Figure label="Score" value={r.Overall.Score} unit="/100" size={64} />
-              <div className="mt-3"><Badge tone={bandTone[b.color]}>{b.label}</Badge></div>
-              {created && <p className="mt-2 text-sm text-muted-foreground">Rated {ratedAgo(created)}</p>}
-            </div>
-            <div className="min-w-0">
-              {/* The verdict line, spec/26 §2.1. The domain is said once: it is
-                  the subject of the sentence, not a label above it. */}
-              <h1 className="flex min-w-0 items-center gap-2.5 text-[22px] font-normal leading-tight tracking-[-0.018em] sm:text-[26px]">
-                <SiteMark domain={r.Domain} size={26} />
-                <span className="min-w-0 break-words">{r.Domain} scores {r.Overall.Score} of 100</span>
-              </h1>
-              <p className="mt-2 max-w-[62ch] text-[17px] leading-relaxed">
-                Named in {named} of {attempted} answers; competitors appear in {rivals}.
-              </p>
-              {r.Headline && <p className="mt-2 max-w-[72ch] text-sm text-muted-foreground">{r.Headline}</p>}
-              {guess && <p className="mt-2 max-w-[72ch] text-sm text-muted-foreground">{guess}</p>}
-              {measuredFor(r) && <p className="mt-2 text-sm text-muted-foreground">{measuredFor(r)}</p>}
-            </div>
-          </div>
-          <InsetGroup min={210} className="lg:auto-rows-fr lg:[&>*]:content-center">
-            <Figure label="Recommended" value={recommended} unit={`of ${attempted}`} size={24}
-              note="Named first in the answer" />
-            <Figure label="Named" value={named} unit={`of ${attempted}`} size={24}
-              note="Named anywhere in the text" />
-            <Figure label="Cited" value={cited} unit={`of ${attempted}`} size={24}
-              note="Your site read as a source" />
-          </InsetGroup>
-        </div>
-        {shared && created && (
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <p className="text-sm">Someone rated this site {ratedAgo(created)}; this is that rating.</p>
-            {!fullHref && <Button onClick={() => setPlans(true)}>Rate it fresh and track it every Monday</Button>}
-          </div>
-        )}
-        {disagree && <p className="text-sm text-muted-foreground">{disagree}</p>}
-        {/* Coverage on every report (spec/26 §0). A free rating promises no
-            next run, so it does not mention one. */}
-        <p className="text-sm text-muted-foreground">{coverageLine(r)}</p>
-      </div>
+  const engines = r.PerEngine.map((e) => e.Engine)
+  const rows = grid(r)
+  const sources = (r.Sources ?? []).slice(0, 5)
+  const srcMax = Math.max(1, ...sources.map((s) => s.Count))
+  const opps = r.Opportunities ?? []
+  const moreOpps = opportunitiesTotal - opps.length
+  const market = measuredFor(r)
 
+  const cta = fullHref
+    ? <RouterLink className="btn btn-ink" to={fullHref}>Open the full report</RouterLink>
+    : <button type="button" className="btn btn-ink" onClick={() => setPlans(true)}>Track {r.Domain}</button>
+
+  return (
+    <div className="wk-landing rp">
+      {/* 1 · the verdict, and 2 · the three counts beside the score. */}
+      <header className="rp-head">
+        <p className="kicker">AI visibility report{created ? ` · Rated ${ratedAgo(created)}` : ''}</p>
+        {/* The verdict line, spec/26 §2.1. The domain is said once: it is the
+            subject of the sentence, not a label above it. */}
+        <h1><SiteMark domain={r.Domain} size={44} /><span>{r.Domain} scores {r.Overall.Score} of 100</span></h1>
+        <p className="rp-lead">Named in {named} of {attempted} answers; competitors appear in {rivals}.</p>
+      </header>
+
+      {shared && created && (
+        <div className="rp-note rp-shared">
+          <p>Someone rated this site {ratedAgo(created)}; this is that rating.</p>
+          {!fullHref && <button type="button" className="btn btn-ink btn-sm" onClick={() => setPlans(true)}>Rate it fresh and track it every Monday</button>}
+        </div>
+      )}
       {r.Overall.Unreliable && (
-        <Alert severity="warning">Fewer than half the engine calls succeeded, so treat this score as indicative.</Alert>
+        <p className="rp-note rp-warn" role="alert">Fewer than half the engine calls succeeded, so treat this score as indicative.</p>
       )}
 
-      {/* 3 · the rival who wins, then the table. */}
-      <Panel
-        titleAs="h2"
-        title="Who wins instead"
-        sub={top ? `${top.Brand} is named in ${top.Total} of ${attempted} answers.` : undefined}
-      >
-        {five.length ? (
-          <BarRows
-            label="Share of voice"
-            rows={five.map((row, i) => ({
-              key: row.Brand,
-              pct: (100 * row.Total) / sovMax,
-              own: row.Own,
-              label: (
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="w-4 flex-none text-right font-mono tabular-nums text-faint">{i + 1}</span>
-                  <BrandRow name={row.Brand} own={row.Own} bold={row.Own} mark={brandMark(row, r)} suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
-                </span>
-              ),
-              value: <span className="text-muted-foreground">{row.Total}</span>,
-            }))}
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">No brands were named in these answers.</p>
-        )}
-      </Panel>
+      <div className="sc-card rp-score">
+        <div className="sc-total">
+          <p className="sc-big">{r.Overall.Score}<small>/100</small></p>
+          <p><em className={`tag ${tagTone[b.color]}`}>{b.label}</em></p>
+        </div>
+        <div className="rp-right">
+        {r.Headline && <p className="rp-headline">{r.Headline}</p>}
+        <ol className="sc-parts">
+          <li><p className="sc-n">{recommended}<small>of {attempted}</small></p><span className="meter" aria-hidden="true"><i style={{ width: pct(recommended) }}></i></span><h2>Recommended</h2><p>Named first in the answer</p></li>
+          <li><p className="sc-n">{named}<small>of {attempted}</small></p><span className="meter" aria-hidden="true"><i style={{ width: pct(named) }}></i></span><h2>Named</h2><p>Named anywhere in the text</p></li>
+          <li><p className="sc-n">{cited}<small>of {attempted}</small></p><span className="meter" aria-hidden="true"><i style={{ width: pct(cited) }}></i></span><h2>Cited</h2><p>Your site read as a source</p></li>
+        </ol>
+        </div>
+      </div>
+      <div className="rp-fine">
+        {disagree && <p>{disagree}</p>}
+        {guess && <p>{guess}</p>}
+        {market && <p>{market}</p>}
+        {/* Coverage on every report (spec/26 §0). A free rating promises no
+            next run, so it does not mention one. */}
+        <p>{coverageLine(r)}</p>
+      </div>
 
-      {/* 4 · one question you lose, in full. */}
-      <Panel titleAs="h2" title="One question you lose" sub={lost ? `${engineShort[lost.Engine] ?? lost.Engine} answered this one` : undefined}>
-        {lost ? (
-          <div className="min-w-0">
-            <p className="max-w-[62ch] text-[17px] leading-snug">&ldquo;{lost.Query}&rdquo;</p>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              <span className="text-ink">{lost.Winner}</span> is named here. You are not.
+      <div className="rp-duo">
+        {/* 3 · the rival who wins, then the table. */}
+        <section className="cell st-amber rp-rivals" aria-labelledby="rp-rivals-h">
+          <h2 id="rp-rivals-h" className="cell-k">Who wins instead</h2>
+          {top && <p className="rp-cell-sub">{top.Brand} is named in {top.Total} of {attempted} answers.</p>}
+          {five.length ? (
+            <ol className="bars" aria-label="Share of voice">
+              {five.map((row, i) => (
+                <li key={row.Brand} className={row.Own ? 'you' : undefined}>
+                  <span className="rp-brand">
+                    <i>{i + 1}</i>
+                    {brandMark(row, r, 24) ?? <BrandMark name={row.Brand} size={24} own={row.Own} />}
+                    <span className="rp-name">{row.Brand}</span>
+                    {row.Own && <em className="tag">you</em>}
+                  </span>
+                  <span className="meter" aria-hidden="true"><i style={{ width: `${(100 * row.Total) / sovMax}%` }}></i></span>
+                  <b>{row.Total}</b>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="rp-cell-sub">No brands were named in these answers.</p>
+          )}
+        </section>
+
+        {/* 4 · one question you lose, in full. */}
+        <section className="cell st-ink rp-lost" aria-labelledby="rp-lost-h">
+          <h2 id="rp-lost-h" className="cell-k">One question you lose</h2>
+          {lost ? (
+            <>
+              <article className="chat" aria-label={`${engineShort[lost.Engine] ?? lost.Engine}'s answer`}>
+                <header><EngineLogo engine={lost.Engine} size={22} />{engineShort[lost.Engine] ?? lost.Engine}</header>
+                <p className="ask">{lost.Query}</p>
+                <blockquote className="rp-excerpt">&hellip;<Marked text={plain(lost.Excerpt)} name={lost.Winner} />&hellip;</blockquote>
+                {lost.Page && (
+                  <p className="rp-cited">
+                    It cited <SiteMark domain={pageHost(lost.Page)} size={16} own={false} />
+                    <PageLink url={lost.Page} host={pageHost(lost.Page)} />
+                  </p>
+                )}
+              </article>
+              <p className="pin"><em className="tag lose">Not named</em></p>
+              <p className="cell-foot"><b>{lost.Winner}</b> is named here. You are not.</p>
+            </>
+          ) : (
+            <p className="cell-s">
+              {named === attempted && attempted > 0
+                ? 'Every answer in this run named you, so there is no lost question to quote.'
+                : 'This rating was stored without the answer text, so there is no passage to quote.'}
             </p>
-            <blockquote className="mt-3 min-w-0 border-l-2 border-rule pl-3 text-sm leading-relaxed text-muted-foreground">
-              &hellip;<Marked text={lost.Excerpt} name={lost.Winner} />&hellip;
-            </blockquote>
-            {lost.Page && (
-              <p className="mt-3 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
-                It cited <SiteMark domain={pageHost(lost.Page)} size={16} own={false} />
-                <PageLink url={lost.Page} host={pageHost(lost.Page)} />
-              </p>
-            )}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {named === attempted && attempted > 0
-              ? 'Every answer in this run named you, so there is no lost question to quote.'
-              : 'This rating was stored without the answer text, so there is no passage to quote.'}
+          )}
+        </section>
+      </div>
+
+      {/* 5 · the move, locked, and 6 · the offer beside it. */}
+      <div className="stage st-sand rp-move">
+        <section className="fixcard" aria-labelledby="rp-move-h">
+          <p className="fx-top">
+            <span id="rp-move-h" role="heading" aria-level={2} className="rp-k">This week&rsquo;s move</span>
+            {move?.Effort && <em className="tag amber">{effortLabel[move.Effort] ?? move.Effort}</em>}
           </p>
-        )}
-      </Panel>
-
-      {/* 5 · the move, locked. */}
-      <Panel titleAs="h2" title="This week&rsquo;s move">
-        {move ? (
-          <div className="min-w-0">
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1.5">
-              <h3 className="min-w-0 text-base font-medium leading-snug">{move.Title}</h3>
-              {move.Effort && <Badge tone="outline">{move.Effort}</Badge>}
-            </div>
-            {moveQuery && (
-              <p className="mt-2 max-w-[75ch] text-sm text-muted-foreground">
-                <span className="text-ink">&ldquo;{moveQuery}&rdquo;</span>
-                {moveWinner ? ` · ${moveWinner} is named there` : ' · no engine named you there'}
-                {moreQueries > 0 ? `, and ${moreQueries} more ${moreQueries === 1 ? 'question' : 'questions'} like it` : ''}.
+          {move ? (
+            <>
+              <h3>{move.Title}</h3>
+              {moveQuery && (
+                <p className="fx-q">
+                  &ldquo;{moveQuery}&rdquo;
+                  <span>
+                    {moveWinner ? `${moveWinner} is named there` : 'No engine named you there'}
+                    {moreQueries > 0 ? `, and ${moreQueries} more ${moreQueries === 1 ? 'question' : 'questions'} like it` : ''}.
+                  </span>
+                </p>
+              )}
+              {!moveQuery && moveWinner && <p className="fx-q">{moveWinner} is named where you are not.</p>}
+              <p className="rp-lock">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+                The full fix, the page to change and the text to paste come with the plan.
               </p>
-            )}
-            {!moveQuery && moveWinner && (
-              <p className="mt-2 max-w-[75ch] text-sm text-muted-foreground">{moveWinner} is named where you are not.</p>
-            )}
-            <p className="mt-3 max-w-[75ch] text-sm">
-              The full fix, the page to change and the text to paste come with the plan.
-            </p>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">Nothing obvious to fix. Track it weekly to keep it that way.</p>
-        )}
-      </Panel>
-
-      {/* 6 · the offer. */}
-      <Panel titleAs="h2" title={`Track ${r.Domain}`}>
-        <div className="min-w-0">
-          <p className="max-w-[62ch] text-[17px] leading-relaxed">
+            </>
+          ) : (
+            <h3>Nothing obvious to fix. Track it weekly to keep it that way.</h3>
+          )}
+        </section>
+        <section className="rp-offer" aria-labelledby="rp-offer-h">
+          <h2 id="rp-offer-h">Track {r.Domain}</h2>
+          <p className="sub">
             Track the questions your buyers actually ask, see why rivals win them, get every fix with
             the text to paste, then see whether it moved.
           </p>
-          <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
-            {fullHref ? (
-              <Button asChild size="lg"><RouterLink to={fullHref}>Open the full report</RouterLink></Button>
-            ) : (
-              <Button size="lg" onClick={() => setPlans(true)}>Track {r.Domain}</Button>
-            )}
-            <p className="text-sm text-muted-foreground">
-              Plans start at {PLANS[0].price}. The first run starts as soon as you approve your questions.
-            </p>
-          </div>
-        </div>
-      </Panel>
+          <p className="cta-row">{cta}</p>
+          <p className="fine">Plans start at {PLANS[0].price}. The first run starts as soon as you approve your questions.</p>
+        </section>
+      </div>
 
       <PlansDialog open={plans} onOpenChange={setPlans} domain={r.Domain} />
 
-      {/* Below the fold, as today. */}
-      <Card sx={{ p: 0, overflow: 'hidden' }}><EngineStrip r={r} /></Card>
+      {/* Below the fold: the run in full. */}
+      <section className="rp-sec" aria-labelledby="rp-eng-h">
+        <h2 id="rp-eng-h">Score by assistant</h2>
+        <ul className="rp-engines">
+          {r.PerEngine.map((e) => (
+            <li key={e.Engine}>
+              <p className="rp-eng"><EngineLogo engine={e.Engine} size={26} />{engineShort[e.Engine] ?? e.Engine}</p>
+              {e.Attempted === 0 ? (
+                <p className="rp-none">No result</p>
+              ) : (
+                <>
+                  <p className="sc-n">{e.Score}<small>/100</small></p>
+                  <span className="meter" aria-hidden="true"><i style={{ width: `${e.Score}%` }}></i></span>
+                  <p className="rp-vis">Visible in {e.Mentioned} of {e.Attempted} answers</p>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
 
-      <Box>
-        <Typography variant="h3" component="h2" sx={{ mb: 1.5 }}>What buyers ask, and who gets named</Typography>
-        <Card sx={{ p: 0, overflow: 'hidden' }}><QueryGrid r={r} /></Card>
-      </Box>
-
-      <Box>
-        <Card>
-          <Typography variant="h4" component="h2" sx={{ mb: 1.5 }}>Where engines get their answers</Typography>
-          {r.Sources?.length ? (
-            <Stack sx={{ gap: 0 }}>
-              {r.Sources.slice(0, 5).map((s, i) => (
-                <Stack key={s.Host} direction="row" sx={{
-                  alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1,
-                  borderBottom: i < Math.min(r.Sources!.length, 5) - 1 ? 1 : 0, borderColor: 'divider',
-                }}>
-                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
-                    <SiteMark domain={s.Host} size={16} own={s.Own} />
-                    <Typography noWrap>{s.Host}</Typography>
-                    {s.Own && <Tag tone="you">yours</Tag>}
-                  </Stack>
-                  <Typography variant="body2" color="text.secondary" sx={tabular}>{s.Count}</Typography>
-                </Stack>
+      <section className="rp-sec" aria-labelledby="rp-grid-h">
+        <h2 id="rp-grid-h">What buyers ask, and who gets named</h2>
+        <div className="cmp-card">
+          <table className="rp-grid">
+            <thead>
+              <tr>
+                <th scope="col">Question</th>
+                {engines.map((e) => (
+                  <th key={e} scope="col"><span className="rp-th"><EngineLogo engine={e} size={18} />{engineShort[e] ?? e}</span></th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((cells, i) => (
+                <tr key={i}>
+                  <th scope="row">{r.Queries[i]}</th>
+                  {cells.map((c) => (
+                    <td key={c.Engine}>
+                      <span className="rp-td-l" aria-hidden="true"><EngineLogo engine={c.Engine} size={16} />{engineShort[c.Engine] ?? c.Engine}</span>
+                      {/* The tick means NAMED, which is what the heading says. */}
+                      {c.Missing ? <span className="rp-miss">No answer</span>
+                        : (c.Named ?? c.Mentioned) ? <em className="tag win">Named #{c.Position}</em>
+                          : <span className="rp-miss">Not named</span>}
+                    </td>
+                  ))}
+                </tr>
               ))}
-            </Stack>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div className="rp-pair">
+        <section className="ab-card" aria-labelledby="rp-src-h">
+          <h2 id="rp-src-h">Where engines get their answers</h2>
+          {sources.length ? (
+            <ul className="rp-list">
+              {sources.map((s) => (
+                <li key={s.Host} className={s.Own ? 'you' : undefined}>
+                  <span className="rp-host"><SiteMark domain={s.Host} size={20} own={s.Own} /><span className="rp-name">{s.Host}</span>{s.Own && <em className="tag">yours</em>}</span>
+                  <span className="meter" aria-hidden="true"><i style={{ width: `${(100 * s.Count) / srcMax}%` }}></i></span>
+                  <b>{s.Count}</b>
+                </li>
+              ))}
+            </ul>
           ) : (
-            <Typography color="text.secondary">No sources were cited.</Typography>
+            <p>No sources were cited.</p>
           )}
-        </Card>
-        <EarnTeaser list={r.Opportunities ?? []} total={opportunitiesTotal} />
-      </Box>
-    </Stack>
+        </section>
+        {/* The free rating shows the first three pages and says how many it is
+            holding back (spec/22 0). */}
+        {opps.length > 0 && (
+          <section className="ab-card" aria-labelledby="rp-earn-h">
+            <h2 id="rp-earn-h">Pages to earn a mention on</h2>
+            <ul className="rp-list rp-earn">
+              {opps.map((o) => (
+                <li key={o.URL}>
+                  <span className="rp-host"><SiteMark domain={o.Host} size={20} own={false} /><PageLink url={o.URL} host={o.Host} /></span>
+                  <span className="rp-why">{o.Kind !== 'other' && `${kindLabel[o.Kind] ?? o.Kind} · `}{citedIn(o.Answers)}</span>
+                </li>
+              ))}
+            </ul>
+            {moreOpps > 0 && <p className="rp-more">and {moreOpps} more with the plan</p>}
+          </section>
+        )}
+      </div>
+
+      <div className="close-stage rp-close">
+        <h2>See whether <em>{r.Domain}</em> moves.</h2>
+        <p className="cta-row">
+          {fullHref
+            ? <RouterLink className="btn btn-paper" to={fullHref}>Open the full report</RouterLink>
+            : <button type="button" className="btn btn-paper" onClick={() => setPlans(true)}>Track {r.Domain}</button>}
+        </p>
+        <ul className="assure">
+          <li>Asked again every Monday</li>
+          <li>Every fix with the text to paste</li>
+          <li>Cancel any time</li>
+        </ul>
+      </div>
+
+      {/* spec/26 §2: what the page says about itself, and the way to send it. */}
+      <div className="rp-share">
+        <p>Public page. Shows the domain and the score, never your email.</p>
+        <CopyLink />
+      </div>
+    </div>
   )
 }
 
@@ -574,80 +675,28 @@ export function PanelSkeleton({ children, sub = true }: { children: React.ReactN
   )
 }
 
-function FigureSkeleton({ size }: { size: number }) {
-  return (
-    <div className="min-w-0">
-      <Skeleton className="h-3 w-24" />
-      <Skeleton className="mt-1.5" style={{ height: size, width: size * 1.6 }} />
-      {size < 40 && <Skeleton className="mt-2 h-4 w-40 max-w-full" />}
-    </div>
-  )
-}
-
 export function ResultSkeleton() {
   return (
-    <div className="flex min-w-0 flex-col gap-10">
-      <span className="sr-only" role="status">Loading the rating</span>
-      <div className="flex min-w-0 flex-col gap-3">
-        <div className="grid min-w-0 overflow-hidden rounded-md border border-rule bg-card lg:grid-cols-[minmax(0,1fr)_300px]">
-          <div className="grid min-w-0 content-start gap-5 p-5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-10">
-            <div className="min-w-0">
-              <FigureSkeleton size={64} />
-              <Skeleton className="mt-3 h-[22px] w-24" />
-            </div>
-            <div className="min-w-0">
-              <Skeleton className="h-8 w-80 max-w-full" />
-              <Skeleton className="mt-3 h-5 w-[28rem] max-w-full" />
-              <Skeleton className="mt-3 h-4 w-full max-w-[72ch]" />
-              <Skeleton className="mt-2 h-4 w-3/4 max-w-[60ch]" />
-            </div>
-          </div>
-          <InsetGroup min={210} className="lg:auto-rows-fr lg:[&>*]:content-center">
-            <FigureSkeleton size={24} />
-            <FigureSkeleton size={24} />
-            <FigureSkeleton size={24} />
-          </InsetGroup>
-        </div>
-        <Skeleton className="h-4 w-96 max-w-full" />
+    <div className="wk-landing rp">
+      <span className="sr" role="status">Loading the rating</span>
+      <div className="rp-head">
+        <Skeleton className="h-4 w-48" />
+        <Skeleton className="mt-4 h-12 w-[36rem] max-w-full" />
+        <Skeleton className="mt-4 h-6 w-[26rem] max-w-full" />
       </div>
-
-      {/* Who wins instead: five bars, the same 36px rows and 4px gaps. */}
-      <PanelSkeleton>
-        <div className="flex min-w-0 flex-col gap-1">
-          {[100, 78, 78, 62, 18].map((w, i) => (
-            <Skeleton key={i} className="h-9 rounded-sm" style={{ width: `${w}%` }} />
-          ))}
+      <div className="sc-card rp-score">
+        <div className="sc-total">
+          <Skeleton className="h-32 w-44" />
+          <Skeleton className="h-6 w-32" />
         </div>
-      </PanelSkeleton>
-
-      {/* One question you lose: the question, who is named, the passage. */}
-      <PanelSkeleton>
-        <Skeleton className="h-6 w-[32rem] max-w-full" />
-        <Skeleton className="mt-2.5 h-4 w-56 max-w-full" />
-        <div className="mt-3 border-l-2 border-rule pl-3">
-          <Skeleton className="h-4 w-full max-w-[70ch]" />
-          <Skeleton className="mt-2 h-4 w-2/3 max-w-[48ch]" />
+        <div className="sc-parts">
+          {[0, 1, 2].map((i) => <Skeleton key={i} className="h-52 rounded-2xl" />)}
         </div>
-      </PanelSkeleton>
-
-      {/* This week's move. */}
-      <PanelSkeleton sub={false}>
-        <Skeleton className="h-5 w-96 max-w-full" />
-        <Skeleton className="mt-3 h-4 w-full max-w-[75ch]" />
-        <Skeleton className="mt-2 h-4 w-80 max-w-full" />
-      </PanelSkeleton>
-
-      {/* The offer: the pitch, then the button and its line. */}
-      <PanelSkeleton sub={false}>
-        <Skeleton className="h-5 w-full max-w-[62ch]" />
-        <Skeleton className="mt-2 h-5 w-1/2 max-w-[40ch]" />
-        <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
-          <Skeleton className="h-10 w-44" />
-          <Skeleton className="h-4 w-72 max-w-full" />
-        </div>
-      </PanelSkeleton>
-
-      <TableSkeleton rows={5} />
+      </div>
+      <div className="rp-duo">
+        <Skeleton className="h-96 rounded-3xl" />
+        <Skeleton className="h-96 rounded-3xl" />
+      </div>
     </div>
   )
 }

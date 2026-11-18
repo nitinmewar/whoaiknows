@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link as RouterLink, useLocation, useParams } from 'react-router-dom'
 import { Button, Stack, Typography } from '@mui/material'
-import { CopyButton } from '../components/ui'
 import ResultView, { ResultSkeleton } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
 import { ApiError, confirmRating } from '../api'
@@ -68,16 +67,7 @@ export default function ResultPage() {
     )
   }
   return (
-    <Stack spacing={6}>
-      <ResultView r={row.rating} lost={row.lost} fullHref={fullHref} paywall={paywall} opportunitiesTotal={row.opportunities_total ?? 0}
-        created={row.created_at} shared={shared} />
-      {/* spec/26 §2: what the page says about itself, and the way to send it. */}
-      <Stack direction="row" sx={{ gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Typography variant="body2" color="text.secondary">
-          Public page. Shows the domain and the score, never your email.
-        </Typography>
-        <CopyButton text={window.location.href} label="Copy link" />
-      </Stack>
-    </Stack>
+    <ResultView r={row.rating} lost={row.lost} fullHref={fullHref} paywall={paywall} opportunitiesTotal={row.opportunities_total ?? 0}
+      created={row.created_at} shared={shared} />
   )
 }
