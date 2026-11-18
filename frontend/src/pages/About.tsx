@@ -1,3 +1,4 @@
+import { Link as RouterLink } from 'react-router-dom'
 import { engineLabel } from '../api'
 import { EngineLogo } from '../components/EngineLogo'
 import './fonts.css'
@@ -11,9 +12,10 @@ import './landing.css'
 // belong here either.
 //
 // The words are the ones this page has always carried; what changed
-// (2026-11-18) is that they are shown, not only set as paragraphs: the two
-// people as two cards, the five assistants by their marks, the rating as four
-// steps, the three facts about the score as three figures. It is drawn in the
+// (2026-11-18) is that they are shown, not only set as paragraphs: the
+// five assistants by their marks under the opening, the rating as four steps
+// on one band, the three facts about the score as three figures, and the
+// people and the limits side by side. It is drawn in the
 // landing's own system, so it sits inside a `.wk-landing` element.
 
 const OWNERS = [
@@ -45,52 +47,30 @@ export default function AboutPage() {
       <header className="ab-head">
         <p className="kicker">About</p>
         <h1>Who runs this, and how a rating is made.</h1>
-      </header>
-
-      <section className="ab-sec ab-who" aria-labelledby="ab-who-h">
-        <div className="ab-copy">
-          <h2 id="ab-who-h">Who we are</h2>
-          <p>
-            Who AI Knows is an independent product, built and run by two people from India. There
-            is no company behind it; “we” on this site means the two of us, and the two of us are
-            who you reach when you write to <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
-          </p>
-        </div>
-        <ul className="ab-people">
-          {OWNERS.map((o) => (
-            <li key={o.name}>
-              <p className="ab-name">{o.name}</p>
-              <p className="ab-role">Builds and runs Who AI Knows</p>
-              <a href={o.href} rel="noopener">GitHub</a>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="ab-sec" aria-labelledby="ab-what-h">
-        <div className="ab-copy">
-          <h2 id="ab-what-h">What the product does</h2>
-          <p>
-            When a buyer asks an AI assistant who to choose, some businesses are in the answer and
-            most are not. Who AI Knows measures which one you are: we ask the questions your buyers
-            ask, read every answer, and tell you where you were named, where a rival was named
-            instead, and what to change.
-          </p>
-        </div>
+        <p className="ab-lead">
+          When a buyer asks an AI assistant who to choose, some businesses are in the answer and
+          most are not. Who AI Knows measures which one you are: we ask the questions your buyers
+          ask, read every answer, and tell you where you were named, where a rival was named
+          instead, and what to change.
+        </p>
         <ul className="ab-engines" aria-label="The five AI assistants we ask">
           {Object.keys(engineLabel).map((e) => (
-            <li key={e}><EngineLogo engine={e} size={28} /><span>{engineLabel[e]}</span></li>
+            <li key={e}><EngineLogo engine={e} size={22} /><span>{engineLabel[e]}</span></li>
           ))}
         </ul>
-      </section>
+      </header>
 
-      <section className="ab-sec ab-block" aria-labelledby="ab-how-h">
+      <section className="ab-how" aria-labelledby="ab-how-h">
         <h2 id="ab-how-h">How a rating is made</h2>
         <ol className="ab-steps">
           {STEPS.map(([t, d], i) => (
             <li key={t}><span className="ab-n">{i + 1}</span><h3>{t}</h3><p>{d}</p></li>
           ))}
         </ol>
+      </section>
+
+      <section className="ab-score" aria-labelledby="ab-score-h">
+        <h2 id="ab-score-h">What the score means</h2>
         <ul className="ab-facts">
           {FACTS.map(([n, d]) => (
             <li key={n}><p className="ab-fig">{n}</p><p>{d}</p></li>
@@ -98,23 +78,37 @@ export default function AboutPage() {
         </ul>
       </section>
 
-      <section className="ab-sec ab-not" aria-labelledby="ab-not-h">
-        <div className="ab-copy">
-          <h2 id="ab-not-h">What we do not do</h2>
+      <div className="ab-pair">
+        <section className="ab-card" aria-labelledby="ab-who-h">
+          <h2 id="ab-who-h">Who we are</h2>
           <p>
+            Who AI Knows is a product of Nolabs Tech Private Limited, a deep-tech company in India
+            that builds AI products. It is built and run by two people, and the two of us are who
+            you reach when you write to <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
+          </p>
+          <ul className="ab-people">
+            {OWNERS.map((o) => (
+              <li key={o.name}><span>{o.name}</span><a href={o.href} rel="noopener">GitHub</a></li>
+            ))}
+          </ul>
+        </section>
+        <section className="ab-card" aria-labelledby="ab-not-h">
+          <h2 id="ab-not-h">What we do not do</h2>
+          <ul className="ab-nots">
+            {NOT.map((n) => <li key={n}>{n}</li>)}
+          </ul>
+          <p className="ab-after">
             Paying customers get the same questions asked again every Monday, so a change on your
             site shows up as a change in the answers, or it does not, and you see which.
           </p>
-        </div>
-        <ul className="ab-nots">
-          {NOT.map((n) => <li key={n}>{n}</li>)}
-        </ul>
-      </section>
+        </section>
+      </div>
 
-      <section className="ab-contact" aria-labelledby="ab-contact-h">
-        <h2 id="ab-contact-h">Write to the two of us.</h2>
-        <a className="btn btn-paper" href={`mailto:${CONTACT}`}>{CONTACT}</a>
-      </section>
+      <ul className="ab-links">
+        <li><span>Have a question?</span><a href={`mailto:${CONTACT}`}>Write to us</a></li>
+        <li><span>Want to see what you get?</span><RouterLink to="/r/usersnap-com-9ff6426c">Open a real report</RouterLink></li>
+        <li><span>Ready to start?</span><RouterLink to="/#pricing">See plans</RouterLink></li>
+      </ul>
     </div>
   )
 }

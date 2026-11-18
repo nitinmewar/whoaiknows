@@ -184,7 +184,10 @@ export function SiteFooter({ onLanding = false }: { onLanding?: boolean }) {
           <a href="https://x.com/whoaiknows" rel="noopener">X (Twitter)</a>
         </nav>
       </div>
-      <p className="wrap copy">© 2026 Nolabs Tech Pvt Ltd</p>
+      <div className="wrap copy">
+        <p>Who AI Knows is a product of Nolabs Tech Private Limited, a deep-tech company in India that builds AI products.</p>
+        <p>© 2026 Nolabs Tech Pvt Ltd. All rights reserved.</p>
+      </div>
     </footer>
   )
 }

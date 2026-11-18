@@ -132,13 +132,15 @@ export function useTokens(): Tokens & { dark: boolean } {
 // floats a surface — the chart tooltip — does not need editing.
 export const shadow = (_isDark: boolean) => 'none'
 
-// The design's container, and the only one in the product: 84rem between
-// clamped gutters, which is what the landing's `.box` computes to — 1344px of
-// content at 1440. The app sat at 1232 and the public shell at 1072, so the
-// landing's chrome and the page under it did not share an edge.
+// The public pages' container, and the same column the landing's `.wrap` and
+// header compute to (landing.css: --wrap 1440px, --gut 32px, 20px at 700px
+// and under): 1376px of content between 32px gutters. It was 84rem between
+// clamped gutters, the previous landing's column, so the logo sat 16px further
+// in on /blog than on / and jumped on every move between them (2026-11-18).
 export const boxSx = {
-  width: 'min(84rem, 100% - 2 * clamp(1rem, 3.4vw, 3rem))',
+  width: 'min(86rem, 100% - 64px)',
   marginInline: 'auto',
+  '@media (max-width:700px)': { width: 'calc(100% - 40px)' },
 } as const
 
 // The token bridge, and the reason a colour is never typed twice.

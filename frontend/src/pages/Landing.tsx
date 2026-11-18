@@ -435,7 +435,7 @@ export default function Landing() {
             <details><summary>What does one click do?</summary><p>On a fix, one button drafts the work: a rewrite of your page in the blocks assistants quote, an outreach message to a site that cites your rivals, or text that is ready to paste. Each plan has a weekly number of drafts.</p></details>
             <details><summary>Do you change my site for me?</summary><p>No. We write the page, the passage or the message, and you or whoever built your site publishes it. Nothing is published or sent for you.</p></details>
             <details><summary>Can I cancel a plan?</summary><p>Yes, on your billing page, which our payment provider runs. It also shows when your paid period ends.</p></details>
-            <details><summary>Who’s behind this?</summary><p>An independent product, built by a small team. Who runs it and how a rating is made are on the <RouterLink to="/about">about page</RouterLink>.</p></details>
+            <details><summary>Who’s behind this?</summary><p>An independent product of Nolabs Tech Private Limited, built by a small team. Who runs it and how a rating is made are on the <RouterLink to="/about">about page</RouterLink>.</p></details>
           </div>
         </div>
       </section>

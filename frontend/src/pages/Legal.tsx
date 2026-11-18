@@ -17,9 +17,13 @@ import { mono, useTokens } from '../theme'
 // 2026-09-21 and live in the text, not in a config.
 // ---------------------------------------------------------------------------
 
-const UPDATED = '21 September 2026'
+const UPDATED = '18 November 2026'
 const CONTACT = 'hello@whoaiknows.com'
 const BASED_IN = 'India'
+// The legal entity (the author, 2026-11-18): the company is who a customer
+// contracts with and who controls the data, not the two people as individuals.
+// Spec/40 §5 named this change; the footer already carries the short form.
+const COMPANY = 'Nolabs Tech Private Limited'
 
 // The reading measure for a document. The product's own prose sits at 40ch
 // because it is captions and notes; this is a page someone reads end to end.
@@ -63,6 +67,38 @@ function Row({ children }: { children: ReactNode }) {
   )
 }
 
+// A table, for the two places the policy is a list of the same three facts
+// about several things (2026-11-18: what we collect, and who else receives
+// data, were each a column of paragraphs to be read in full to compare two
+// rows). On a phone a row stacks: its first cell is the row's name.
+function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
+  const t = useTokens()
+  const cell = { display: { xs: 'block', md: 'table-cell' }, verticalAlign: 'top', textAlign: 'left', py: { xs: 0.5, md: 1.75 }, pr: { md: 3 } } as const
+  return (
+    <Box component="table" sx={{ mt: 3, width: '100%', maxWidth: '42rem', borderCollapse: 'collapse', fontSize: 16, lineHeight: 1.5 }}>
+      <Box component="thead" sx={{ display: { xs: 'none', md: 'table-header-group' } }}>
+        <tr>
+          {head.map((h) => (
+            <Box component="th" scope="col" key={h} sx={{ ...cell, py: 1.25, fontSize: 13, fontWeight: 500, color: t.muted, borderBottom: 1, borderColor: 'text.primary' }}>{h}</Box>
+          ))}
+        </tr>
+      </Box>
+      <tbody>
+        {rows.map((r, i) => (
+          <Box component="tr" key={i} sx={{ display: { xs: 'block', md: 'table-row' }, py: { xs: 1.5, md: 0 }, borderBottom: 1, borderColor: t.border }}>
+            {r.map((c, j) => (
+              <Box
+                component={j === 0 ? 'th' : 'td'} scope={j === 0 ? 'row' : undefined} key={j}
+                sx={{ ...cell, fontWeight: j === 0 ? 500 : 400, width: { md: j === 0 ? '24%' : '38%' }, color: j === 2 ? t.muted : 'inherit' }}
+              >{c}</Box>
+            ))}
+          </Box>
+        ))}
+      </tbody>
+    </Box>
+  )
+}
+
 // The thing a row is about, named before it is described. 500 is the heaviest
 // weight General Sans ships and the heaviest the system allows.
 function Term({ children }: { children: ReactNode }) {
@@ -80,7 +116,7 @@ function Code({ children }: { children: ReactNode }) {
 // fifteen sections of text with no way to see what is in them or jump to one).
 // Read from the sections the page rendered, so the list cannot drift from the
 // headings; it is navigation only and adds no words to the policy.
-function Contents() {
+function Contents({ other }: { other: { to: string; label: string } }) {
   const t = useTokens()
   const [items, setItems] = useState<{ id: string; n: string; title: string }[]>([])
   useEffect(() => {
@@ -100,6 +136,12 @@ function Contents() {
           {i.title}
         </Link>
       ))}
+      <Link
+        component={RouterLink} to={other.to} underline="none"
+        sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: t.border, fontSize: 14, fontWeight: 500, color: 'text.primary', '&:hover': { color: t.muted } }}
+      >
+        {other.label} →
+      </Link>
     </Box>
   )
 }
@@ -130,13 +172,13 @@ export function Owners() {
 
 export function PrivacyPage() {
   return (
-    <AuthHead label="Privacy" head="What we keep," lead="and who else sees it." note={<Contents />}>
+    <AuthHead label="Privacy" head="What we keep," lead="and who else sees it." note={<Contents other={{ to: '/terms', label: 'Terms' }} />}>
       <Updated />
 
       <Section n={1} title="Who this is about">
         <P>
-          Who AI Knows is an independent product, built and run by <Owners /> in {BASED_IN}. There
-          is no company behind it; &ldquo;we&rdquo; on this page means the two of us. We decide what happens
+          Who AI Knows is a product of {COMPANY}, a company in {BASED_IN}, built and run
+          by <Owners />. &ldquo;We&rdquo; on this page means {COMPANY}. We decide what happens
           to the personal data described here, which makes us its controller. Write to us
           at <Mail /> about anything on this page.
         </P>
@@ -144,40 +186,31 @@ export function PrivacyPage() {
 
       <Section n={2} title="What we collect, and when">
         <P>
-          We collect four things, and each one has a moment it arrives in. Nothing is bought from
+          We collect three things today, and each one has a moment it arrives in. Nothing is bought from
           anyone, and nothing is inferred about you from anywhere else.
         </P>
-        <Rows>
-          <Row>
-            <Term>When you run a free rating.</Term> Your email address, the domain you typed, and
-            a one-way hash of your IP address. The hash is what stops one person spending the
-            day&rsquo;s free ratings; we do not store the address itself and we do not write it to
-            our logs.
-          </Row>
-          <Row>
-            <Term>When you make an account.</Term> Your email address. If you set a password we
-            store it hashed with argon2id, never the password. Sign-in links and session tokens are
-            stored only as hashes, so a copy of our database does not sign anyone in.
-          </Row>
-          <Row>
-            <Term>When you pay.</Term> We never see your card. Polar is the merchant of record and
-            takes the payment; we keep the customer and subscription references Polar gives us,
-            which plan you are on, whether it is live, and when the period ends.
-          </Row>
-          <Row>
-            <Term>When we produce a rating.</Term> We fetch the pages of the domain you gave us and
-            the third-party pages the AI assistants cited in their answers, and we keep that text,
-            the assistants&rsquo; answers and our analysis of them. Those pages are written by other
-            people and can contain personal data — a founder&rsquo;s name on an about page, an author
-            byline on a review. We keep them as they were published, and we do not go looking for
-            the people in them.
-          </Row>
-        </Rows>
+        <Table
+          head={['When', 'What we keep', 'What we do not']}
+          rows={[
+            ['You make an account',
+              'Your email address. If you set a password, its argon2id hash. Sign-in links and session tokens, as hashes.',
+              'The password itself. A copy of our database does not sign anyone in.'],
+            ['You pay',
+              'The customer and subscription references Polar gives us, which plan you are on, whether it is live, and when the period ends.',
+              'Your card. Polar is the merchant of record and takes the payment; we never see it.'],
+            ['We produce a rating',
+              <>The text of the pages on the domain you gave us and of the third-party pages the AI assistants cited, the assistants&rsquo; answers, and our analysis of them. Those pages are written by other people and can contain personal data: a founder&rsquo;s name on an about page, an author byline on a review.</>,
+              'We keep those pages as they were published, and we do not go looking for the people in them.'],
+            ['You ran a free rating before 3 November 2026',
+              'Your email address, the domain you typed, and a one-way hash of your IP address. The free rating is closed; what it collected is kept until you ask us to delete it.',
+              'The IP address itself. We did not store it and did not write it to our logs.'],
+          ]}
+        />
       </Section>
 
       <Section n={3} title="Your rating page is public">
         <P>
-          A finished free rating gets a page at a public address. Anyone with the link can read it.
+          A finished rating can have a page at a public address. Anyone with the link can read it.
           It shows the domain and the score; it never shows the email address that asked for it.
           The address itself contains the domain, so the link is not a secret — treat it as
           something you can share, because that is what it is.
@@ -243,48 +276,26 @@ export function PrivacyPage() {
           them gets. We do not sell personal data to anyone, and there is no advertising network
           anywhere in this product.
         </P>
-        <Rows>
-          <Row>
-            <Term>Polar</Term> — payments, as merchant of record. Your email address and an account
-            reference when you start a checkout. They hold the card, we never do.
-          </Row>
-          <Row>
-            <Term>Resend</Term> — email. Your address and the message: a sign-in link, or your
-            weekly report.
-          </Row>
-          <Row>
-            <Term>OpenRouter</Term> — the language models that produce every rating. The pages we
-            read and the questions we ask. Not your email address, and not your IP address.
-          </Row>
-          <Row>
-            <Term>Serper</Term> — Google AI Overviews. The buying question, a country code and a
-            language code. Nothing about you.
-          </Row>
-          <Row>
-            <Term>OpenPanel</Term> — page-view analytics, and only after you have said yes.
-          </Row>
-          <Row>
-            <Term>DuckDuckGo</Term> — site icons. Our server asks their icon service for the favicon
-            of the domain you track, and of the sites a public rating already names, then serves it
-            from our own domain. Your browser never contacts them, and they are told a hostname and
-            nothing about you. Inside the dashboard your competitors are drawn as monograms, so the
-            set you track is never named to anyone.
-          </Row>
-          <Row>
-            <Term>Our own crawler</Term> — not a third party, but worth saying plainly: producing a
-            rating means fetching the domain you gave us and the third-party pages the assistants
-            cited. Those websites see the request and our user agent in their own logs, as they
-            would any other visitor.
-          </Row>
-          <Row>
-            <Term>Railway</Term> — runs the service and its database.
-          </Row>
-          <Row>
-            <Term>Cloudflare</Term> — the DNS and the proxy every request passes through on its
-            way to Railway. Both keep the IP addresses of requests in their logs, as any web host
-            does.
-          </Row>
-        </Rows>
+        <Table
+          head={['Company', 'What it does for us', 'What it receives']}
+          rows={[
+            ['Polar', 'Payments, as merchant of record. They hold the card, we never do.', 'Your email address and an account reference when you start a checkout.'],
+            ['Resend', 'Email.', 'Your address and the message: a sign-in link, or your weekly report.'],
+            ['OpenRouter', 'The language models that produce every rating.', 'The pages we read and the questions we ask. Not your email address, and not your IP address.'],
+            ['Serper', 'Google AI Overviews.', 'The buying question, a country code and a language code. Nothing about you.'],
+            ['OpenPanel', 'Page-view analytics, and only after you have said yes.', 'Page views, with addresses rewritten as section 5 describes.'],
+            ['DuckDuckGo', 'Site icons. Our server asks their icon service for the favicon of the domain you track, and of the sites a public rating already names, then serves it from our own domain.',
+              'A hostname and nothing about you. Your browser never contacts them. Inside the dashboard your competitors are drawn as monograms, so the set you track is never named to anyone.'],
+            ['Railway', 'Runs the service and its database.', 'Everything the service stores. It keeps the IP addresses of requests in its logs, as any web host does.'],
+            ['Cloudflare', 'The DNS and the proxy every request passes through on its way to Railway.', 'The IP addresses of requests, in its logs.'],
+          ]}
+        />
+        <P>
+          Our own crawler is not a third party, but worth saying plainly: producing a rating means
+          fetching the domain you gave us and the third-party pages the assistants cited. Those
+          websites see the request and our user agent in their own logs, as they would any other
+          visitor.
+        </P>
       </Section>
 
       <Section n={7} title="How long we keep it">
@@ -319,8 +330,8 @@ export function PrivacyPage() {
         </P>
         <P>
           Our lawful bases: performing the contract, for everything the product does for a paying
-          account; legitimate interests, for keeping the free rating from being abused and for
-          keeping the service secure; and consent, for analytics, which you can withdraw in
+          account; legitimate interests, for keeping the service from being abused and for
+          keeping it secure; and consent, for analytics, which you can withdraw in
           section 5 as easily as you gave it.
         </P>
       </Section>
@@ -359,13 +370,13 @@ export function PrivacyPage() {
 
 export function TermsPage() {
   return (
-    <AuthHead label="Terms" head="What you are buying," lead="and what we owe you." note={<Contents />}>
+    <AuthHead label="Terms" head="What you are buying," lead="and what we owe you." note={<Contents other={{ to: '/privacy', label: 'Privacy' }} />}>
       <Updated />
 
       <Section n={1} title="Who you are agreeing with">
         <P>
-          These terms are between you and <Owners />, who build and run Who AI Knows as an
-          independent product from {BASED_IN}. Using Who AI Knows means accepting them. If you
+          These terms are between you and {COMPANY}, the company in {BASED_IN} that builds and
+          runs Who AI Knows. Using Who AI Knows means accepting them. If you
           are agreeing on behalf of a company, you are saying you may.
         </P>
       </Section>
@@ -374,7 +385,7 @@ export function TermsPage() {
         <P>
           We ask AI assistants the questions your buyers ask, and measure whether they recommend
           you. We read your website and the pages those assistants cite, score what we find, and
-          list the changes worth making. A free rating does this once. A plan does it every week
+          list the changes worth making. A plan does it every week
           and keeps the history, so a change means something.
         </P>
       </Section>
@@ -463,7 +474,7 @@ export function TermsPage() {
             behalf.
           </Row>
           <Row>
-            Ask us to crawl a domain you have no legitimate interest in, or use the free rating in
+            Ask us to crawl a domain you have no legitimate interest in, or use the service in
             bulk to build a list of other people&rsquo;s scores.
           </Row>
           <Row>

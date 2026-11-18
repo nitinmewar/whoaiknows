@@ -31,7 +31,7 @@ export function BlogIndex() {
       </P>
       {POSTS.length === 0
         ? <P>No articles yet.</P>
-        : <Box component="ul" sx={{ listStyle: 'none', m: 0, mt: { xs: 4, md: 5 }, p: 0, maxWidth: '68ch' }}>
+        : <Box component="ul" sx={{ listStyle: 'none', m: 0, mt: { xs: 4, md: 5 }, p: 0, maxWidth: '42rem' }}>
             {POSTS.map((p) => (
               <Box component="li" key={p.slug} sx={{ py: 3, borderTop: 1, borderColor: t.border, display: 'grid', gap: 3, alignItems: 'start', gridTemplateColumns: { xs: '1fr', sm: p.image ? 'minmax(0, 1fr) 220px' : '1fr' } }}>
                 <Box sx={{ minWidth: 0 }}>
@@ -64,7 +64,7 @@ function Article({ post }: { post: Post }) {
   const t = useTokens()
   return (
     <AuthHead label="Blog" head={post.title}>
-      <Box component="article" sx={{ maxWidth: '68ch' }}>
+      <Box component="article" sx={{ maxWidth: '42rem' }}>
         <Typography sx={{ fontSize: 'clamp(1.125rem, 1.05rem + 0.3vw, 1.25rem)', lineHeight: 1.45, color: t.muted, mt: 2.5 }}>{post.dek}</Typography>
         <Box sx={{ mt: 2 }}>
           <Meta>{post.author && `${post.author} · `}<time dateTime={post.date}>{longDate(post.date)}</time> · {post.minutes} min read</Meta>
