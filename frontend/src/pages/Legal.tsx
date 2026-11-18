@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Box, Link, Typography } from '@mui/material'
 import { AuthHead } from './Auth'
@@ -32,7 +32,7 @@ export function P({ children }: { children: ReactNode }) {
 export function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   const t = useTokens()
   return (
-    <Box component="section" sx={{ mt: { xs: 5, md: 6 } }}>
+    <Box component="section" id={`s-${n}`} data-title={title} sx={{ mt: { xs: 5, md: 6 }, scrollMarginTop: '96px' }}>
       <Typography
         variant="h2"
         sx={{ fontSize: 'clamp(1.1875rem, 1.05rem + 0.5vw, 1.375rem)', lineHeight: 1.25, letterSpacing: '-0.015em', m: 0 }}
@@ -76,6 +76,34 @@ function Code({ children }: { children: ReactNode }) {
   return <Box component="code" sx={{ fontFamily: mono, fontSize: '0.9em', color: t.muted }}>{children}</Box>
 }
 
+// The page's own sections, listed beside it (2026-11-18: the legal pages were
+// fifteen sections of text with no way to see what is in them or jump to one).
+// Read from the sections the page rendered, so the list cannot drift from the
+// headings; it is navigation only and adds no words to the policy.
+function Contents() {
+  const t = useTokens()
+  const [items, setItems] = useState<{ id: string; n: string; title: string }[]>([])
+  useEffect(() => {
+    setItems(Array.from(document.querySelectorAll<HTMLElement>('section[id^="s-"][data-title]')).map((s) => ({
+      id: s.id, n: s.id.slice(2), title: s.dataset.title ?? '',
+    })))
+  }, [])
+  if (!items.length) return null
+  return (
+    <Box component="nav" aria-label="On this page" sx={{ position: 'sticky', top: 96, mt: 1, display: 'grid', gap: 0.25 }}>
+      {items.map((i) => (
+        <Link
+          key={i.id} href={`#${i.id}`} underline="none"
+          sx={{ display: 'flex', gap: 1.25, py: 0.6, fontSize: 14, lineHeight: 1.35, color: t.muted, '&:hover': { color: 'text.primary' } }}
+        >
+          <Box component="span" sx={{ fontFamily: mono, fontSize: 12, color: t.faint, minWidth: '1.5em' }}>{i.n}</Box>
+          {i.title}
+        </Link>
+      ))}
+    </Box>
+  )
+}
+
 function Updated() {
   const t = useTokens()
   return (
@@ -102,7 +130,7 @@ export function Owners() {
 
 export function PrivacyPage() {
   return (
-    <AuthHead label="Privacy" head="What we keep," lead="and who else sees it.">
+    <AuthHead label="Privacy" head="What we keep," lead="and who else sees it." note={<Contents />}>
       <Updated />
 
       <Section n={1} title="Who this is about">
@@ -331,7 +359,7 @@ export function PrivacyPage() {
 
 export function TermsPage() {
   return (
-    <AuthHead label="Terms" head="What you are buying," lead="and what we owe you.">
+    <AuthHead label="Terms" head="What you are buying," lead="and what we owe you." note={<Contents />}>
       <Updated />
 
       <Section n={1} title="Who you are agreeing with">

@@ -56,7 +56,8 @@ export function AuthHead({ label, head, lead, note, children }: {
     }}>
       <Box>
         <Label>{label}</Label>
-        {note && <Box sx={{ mt: 2, display: { xs: 'none', md: 'block' } }}>{note}</Box>}
+        {/* as tall as the column, so a note that sticks (the legal pages' section list) has room to travel */}
+        {note && <Box sx={{ mt: 2, display: { xs: 'none', md: 'block' }, height: 'calc(100% - 3rem)' }}>{note}</Box>}
       </Box>
       <Box sx={{ minWidth: 0 }}>
         <Typography
