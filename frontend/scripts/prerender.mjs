@@ -21,8 +21,8 @@ const PAGES = { '/': 'index', '/about': 'about', '/privacy': 'privacy', '/terms'
 // /privacy unfurled as the homepage and Google was told they were duplicates.
 const DESC = {
   '/about': 'Who runs Who AI Knows and how a rating is made: five AI assistants, your buyers’ questions, every answer read the same three ways.',
-  '/privacy': 'The privacy policy for Who AI Knows: what we store when you rate a site or open an account, who we share it with, and how to have it deleted.',
-  '/terms': 'The terms of service for Who AI Knows: what a free rating and a paid plan include, how billing works, and how to cancel.',
+  '/privacy': 'The privacy policy for Who AI Knows: what we store when you open an account or pay, who we share it with, and how to have it deleted.',
+  '/terms': 'The terms of service for Who AI Knows: what a paid plan includes, how billing works, and how to cancel.',
   '/blog': 'Long notes from building Who AI Knows: what AI assistants name, read and skip, with the numbers and how we measured them.',
 }
 
