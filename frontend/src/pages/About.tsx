@@ -23,8 +23,7 @@ export default function AboutPage() {
           When a buyer asks an AI assistant who to choose, some businesses are in the answer and
           most are not. Who AI Knows measures which one you are: we ask ChatGPT, Gemini, Perplexity,
           Claude and Google AI Overviews the questions your buyers ask, read every answer, and tell
-          you where you were named, where a rival was named instead, and what to change. The first
-          rating is free and takes about a minute.
+          you where you were named, where a rival was named instead, and what to change.
         </P>
       </Section>
 

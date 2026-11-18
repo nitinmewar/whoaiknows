@@ -245,7 +245,7 @@ func (s *Server) llms(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	fmt.Fprintf(w, `# Who AI Knows
-> Measures whether ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews recommend a business when buyers ask, and hands back the fixes with paste-ready code. The first rating is free and takes about a minute.
+> Measures whether ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews recommend a business when buyers ask, and hands back the fixes with paste-ready code. Plans ask again every Monday.
 
 ## Pages
 - [Home](%[1]s/): what a rating measures, how the score is built, pricing

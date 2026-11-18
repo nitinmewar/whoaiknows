@@ -258,7 +258,7 @@ function RailBands({ me, onNavigate, inSheet }: { me: Me; onNavigate?: () => voi
           It links to the Overview, the app's home. */}
       <div className={cn('flex h-14 min-w-0 flex-none items-center border-b border-rule px-3', inSheet && 'pr-12')}>
         <RouterLink to="/app" onClick={onNavigate} aria-label="Who AI Knows, overview" className="flex min-w-0 items-center rounded-md px-2 py-1 text-foreground hover:bg-sunken">
-          <Logo className="h-6 w-auto flex-none" title="" />
+          <Logo className="h-[18px] w-auto flex-none" title="" />
         </RouterLink>
       </div>
       {me.site && (
@@ -532,7 +532,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
             </button>
             {me.site
               ? <><SiteMark domain={me.site.domain} size={20} /><span className="min-w-0 truncate font-medium">{me.site.domain}</span></>
-              : <Logo className="h-6 w-auto flex-none" />}
+              : <Logo className="h-[18px] w-auto flex-none" />}
           </header>
           {/* The page itself. It was a plain div, so no /app route had a main
               landmark at all: axe read every route as `landmark-one-main` plus

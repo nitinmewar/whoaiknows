@@ -1,888 +1,558 @@
-/* Who AI Knows — v7 landing.
-   Ported from atelier-workspace/whoaiknows/v7/site/{vars,styles}.css, byte-for-byte
-   except that every selector is scoped under .wk-landing: the source styles :root,
-   html, body and bare elements, which would otherwise repaint the whole app.
-   :root custom properties live on .wk-landing; body rules moved there too. */
-.wk-landing{
-  --ds-color-sand-1: #fbf9f5;
-  --ds-color-sand-2: #f7f3ec;
-  --ds-color-sand-3: #eae6df;
-  --ds-color-sand-4: #e1ddd7;
-  --ds-color-sand-5: #d8d4cd;
-  --ds-color-sand-6: #c1bdb7;
-  --ds-color-sand-7: #a5a19b;
-  --ds-color-sand-8: #87837c;
-  --ds-color-sand-9: #6f6a64;
-  --ds-color-sand-10: #5c5752;
-  --ds-color-sand-11: #3a3631;
-  --ds-color-sand-12: #1c1915;
-  --ds-color-you-1: #f7fafb;
-  --ds-color-you-2: #eff5f7;
-  --ds-color-you-3: #e0e8eb;
-  --ds-color-you-4: #dce3df;
-  --ds-color-you-5: #c0dae3;
-  --ds-color-you-6: #9fc5d3;
-  --ds-color-you-7: #77aabd;
-  --ds-color-you-8: #4b8da4;
-  --ds-color-you-9: #23768e;
-  --ds-color-you-10: #00627a;
-  --ds-color-you-11: #003d4d;
-  --ds-color-you-12: #001d27;
-  --ds-color-error-10: #93342c;
-  --ds-color-error-11: #5e1e19;
-  --ds-color-sand-dark-1: #0c0a07;
-  --ds-color-sand-dark-2: #110f0b;
-  --ds-color-sand-dark-3: #1a1712;
-  --ds-color-sand-dark-4: #211e19;
-  --ds-color-sand-dark-5: #2b2823;
-  --ds-color-sand-dark-6: #3b3732;
-  --ds-color-sand-dark-7: #504c46;
-  --ds-color-sand-dark-8: #6c6862;
-  --ds-color-sand-dark-9: #8d8982;
-  --ds-color-sand-dark-10: #a5a19b;
-  --ds-color-sand-dark-11: #cac7c1;
-  --ds-color-sand-dark-12: #ebe7e2;
-  --ds-color-you-dark-4: #0c2128;
-  --ds-color-you-dark-10: #5baeca;
-  --ds-color-error-dark-10: #de867b;
-  --ds-color-scrim: #1c191566;
-  --ds-color-background: #f7f3ec;
-  --ds-color-foreground: #1c1915;
-  --ds-color-card: #f7f3ec;
-  --ds-color-card-foreground: #1c1915;
-  --ds-color-popover: #fbf9f5;
-  --ds-color-popover-foreground: #1c1915;
-  --ds-color-primary: #1c1915;
-  --ds-color-primary-hover: #3a3631;
-  --ds-color-primary-foreground: #f7f3ec;
-  --ds-color-secondary: #f7f3ec;
-  --ds-color-secondary-foreground: #1c1915;
-  --ds-color-muted: #eae6df;
-  --ds-color-muted-foreground: #6f6a64;
-  --ds-color-label: #5c5752;
-  --ds-color-accent: #eae6df;
-  --ds-color-accent-foreground: #1c1915;
-  --ds-color-you: #00627a;
-  --ds-color-you-wash: #dce3df;
-  --ds-color-destructive: #93342c;
-  --ds-color-destructive-foreground: #f7f3ec;
-  --ds-color-border: #d8d4cd;
-  --ds-color-border-strong: #1c1915;
-  --ds-color-input: #d8d4cd;
-  --ds-color-input-hover: #6f6a64;
-  --ds-color-input-background: #fbf9f5;
-  --ds-color-ring: #1c1915;
-  --ds-color-dark-background: #110f0b;
-  --ds-color-dark-foreground: #ebe7e2;
-  --ds-color-dark-card: #110f0b;
-  --ds-color-dark-popover: #1a1712;
-  --ds-color-dark-primary: #ebe7e2;
-  --ds-color-dark-primary-hover: #cac7c1;
-  --ds-color-dark-primary-foreground: #110f0b;
-  --ds-color-dark-muted: #211e19;
-  --ds-color-dark-muted-foreground: #8d8982;
-  --ds-color-dark-label: #a5a19b;
-  --ds-color-dark-accent: #211e19;
-  --ds-color-dark-you: #5baeca;
-  --ds-color-dark-you-wash: #0c2128;
-  --ds-color-dark-destructive: #de867b;
-  --ds-color-dark-destructive-foreground: #110f0b;
-  --ds-color-dark-border: #3b3732;
-  --ds-color-dark-border-strong: #ebe7e2;
-  --ds-color-dark-input: #3b3732;
-  --ds-color-dark-input-hover: #8d8982;
-  --ds-color-dark-input-background: #1a1712;
-  --ds-color-dark-ring: #ebe7e2;
-  --ds-spacing-1: 4px;
-  --ds-spacing-2: 8px;
-  --ds-spacing-3: 12px;
-  --ds-spacing-4: 16px;
-  --ds-spacing-5: 20px;
-  --ds-spacing-6: 24px;
-  --ds-spacing-7: 28px;
-  --ds-spacing-8: 32px;
-  --ds-spacing-9: 36px;
-  --ds-spacing-10: 40px;
-  --ds-spacing-12: 48px;
-  --ds-spacing-14: 56px;
-  --ds-spacing-16: 64px;
-  --ds-spacing-18: 72px;
-  --ds-spacing-20: 80px;
-  --ds-spacing-24: 96px;
-  --ds-spacing-32: 128px;
-  --ds-spacing-0-5: 2px;
-  --ds-spacing-1-5: 6px;
-  --ds-spacing-2-5: 10px;
-  --ds-spacing-3-5: 14px;
-  --ds-spacing-5-5: 22px;
-  --ds-spacing-container: 84rem;
-  --ds-spacing-gutter: 3rem;
-  --ds-spacing-gutter-min: 1rem;
-  --ds-spacing-measure: 34em;
-  --ds-spacing-measure-lede: 26em;
-  --ds-spacing-measure-fold: 24em;
-  --ds-spacing-col-gap: 1.5rem;
-  --ds-spacing-header-height: 76px;
-  --ds-spacing-section-top: 6rem;
-  --ds-spacing-section-top-min: 3.5rem;
-  --ds-spacing-section-bottom: 8rem;
-  --ds-spacing-section-bottom-min: 5rem;
-  --ds-spacing-frame-gap: 5.5rem;
-  --ds-spacing-frame-gap-min: 3.5rem;
-  --ds-spacing-split-gap: 7rem;
-  --ds-spacing-split-gap-min: 3rem;
-  --ds-spacing-fold-gap: 6rem;
-  --ds-spacing-pair-gap: 4rem;
-  --ds-spacing-pair-gap-min: 2rem;
-  --ds-spacing-control-height: 52px;
-  --ds-spacing-control-height-sm: 40px;
-  --ds-spacing-control-height-phone: 48px;
-  --ds-spacing-icon-button: 32px;
-  --ds-spacing-row-min: 54px;
-  --ds-spacing-row-min-phone: 46px;
-  --ds-spacing-mark: 14px;
-  --ds-spacing-mark-sm: 12px;
-  --ds-spacing-point: 18px;
-  --ds-spacing-points-col: 96px;
-  --ds-rounded-none: 0px;
-  --ds-rounded-sm: 2px;
-  --ds-rounded-md: 6px;
-}
-
-
-/* Who AI Knows — v7 landing, light build. Tokens: vars.css (byte copy of .atelier/system/vars.css, the DESIGN.md export). */
-
-
-.wk-landing{
-  /* palette, named by meaning (DESIGN.md → Colors) */
-  --paper: var(--ds-color-background);
-  --ink: var(--ds-color-foreground);
-  --ink-hover: var(--ds-color-primary-hover);
-  --meaning: var(--ds-color-muted-foreground);
-  --label: var(--ds-color-label);
-  --rule: var(--ds-color-border);
-  --wash: var(--ds-color-muted);
-  --field: var(--ds-color-input-background);
-  --you: var(--ds-color-you);
-  --you-wash: var(--ds-color-you-wash);
-  --error: var(--ds-color-destructive);
-  --r-sm: var(--ds-rounded-sm);
-  --r: var(--ds-rounded-md);
-  /* faces */
-  --sans: "General Sans", ui-sans-serif, sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, monospace;
-  /* type levels (DESIGN.md → Typography → Scale) */
-  --t-figure: clamp(4rem, 2.5143rem + 6.0952vw, 8rem);
-  --t-question: clamp(1.5rem, 1.1286rem + 1.5238vw, 2.5rem);
-  /* revise round 21: the phone floor is 38px, not 42 — at 42 the headline sat in a column 8.5x its own size (SQUEEZED HEADLINE / NARROW HEADLINE COLUMN since v6). 38px on a 358px column is 9.4x and 19 characters a line, and still 2.2x the reading size (the leaders' phone floor is 2.0x) */
-  --t-display: clamp(2.375rem, 1.15rem + 3.4vw, 4.25rem);
-  --t-headline: clamp(1.875rem, 1.2rem + 2.2vw, 2.875rem);
-  --t-title: clamp(1.5rem, 1.2rem + 1vw, 2rem);
-  --t-quote-lg: clamp(1.375rem, 1.1rem + .9vw, 1.875rem);
-  --t-quote: clamp(1.25rem, 1.1rem + .6vw, 1.625rem);
-  --t-lede: clamp(1.125rem, 1.0321rem + .381vw, 1.375rem);
-  /* the reading band (revise round 16): three steps, each a fifth bigger than the last, under the hierarchy above. Inside a record the difference between a name, a sentence and a count is face, weight and colour — never a size a reader cannot see. No font size in 13–24px is written as a literal anywhere below. */
-  --t-name: 20px;      /* the head of a step, a card, a question or a fix */
-  --t-read: 17px;      /* every sentence the visitor reads: body, step descriptions, answers, record values, controls, inputs */
-  --t-detail: 14px;    /* the fine layer: mono counts and values, captions, addresses, tags, notes, nav and legal, and the reading text inside a product fragment */
-  --t-read-phone: 16px;/* the reading size on a 358px column, used only for the fold's lede at ≤900: at 18px that column holds 41 characters a line, under the 45 a line needs to read (layout.sh CRAMPED COLUMN) */
-  --t-label: 12px;     /* mono uppercase record labels; mono data and chip numerals inside a fragment */
-  --t-ui-label: 11px;  /* the uppercase label inside a product fragment, one step under the page's */
-  --t-mark: 10px;      /* the monogram glyph, fitted to its 16px mark box — not a step in the band */
-  /* above the band, fixed: the one fact an object shows, and the line a fragment exists to show */
-  --t-shown: 24px;
-  --t-shown-lg: 32px;
-  /* layout (DESIGN.md → Layout tokens) */
-  --container: var(--ds-spacing-container);
-  --gutter: clamp(var(--ds-spacing-gutter-min), 3.4vw, var(--ds-spacing-gutter));
-  --col-gap: var(--ds-spacing-col-gap);
-  --section-top: clamp(var(--ds-spacing-section-top-min), 7vw, var(--ds-spacing-section-top));
-  --section-bottom: clamp(var(--ds-spacing-section-bottom-min), 9vw, var(--ds-spacing-section-bottom));
-  --frame-gap: clamp(var(--ds-spacing-frame-gap-min), 6vw, var(--ds-spacing-frame-gap));
-  --split-gap: clamp(var(--ds-spacing-split-gap-min), 7vw, var(--ds-spacing-split-gap));
-  --pair-gap: clamp(var(--ds-spacing-pair-gap-min), 4.5vw, var(--ds-spacing-pair-gap));
-  --fold-gap: clamp(var(--ds-spacing-12), 6.6vw, var(--ds-spacing-fold-gap));
-  --main-start: calc((100% - var(--col-gap)) / 3 + var(--col-gap));
-  /* motion (DESIGN.md → Layout → Motion) */
-  --ease-out: cubic-bezier(.23, 1, .32, 1);
-  --ease-in: cubic-bezier(.4, 0, 1, 1);
-}
-
-.wk-landing,.wk-landing *{box-sizing:border-box;min-width:0}
-.wk-landing{color-scheme:light;-webkit-text-size-adjust:100%;}
-.wk-landing{margin:0;background:var(--paper);color:var(--ink);font:400 var(--t-read)/1.55 var(--sans);font-feature-settings:"ss01";-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
-.wk-landing h1,.wk-landing h2,.wk-landing h3,.wk-landing h4,.wk-landing p,.wk-landing ol,.wk-landing ul,.wk-landing dl,.wk-landing dd,.wk-landing figure,.wk-landing blockquote{margin:0}
-.wk-landing ol,.wk-landing ul{padding:0;list-style:none}
-.wk-landing h1,.wk-landing h2,.wk-landing h3,.wk-landing h4{font-weight:400;text-wrap:balance}
-.wk-landing p{text-wrap:pretty}
+/* Who AI Knows — v8 landing.
+   Generated from atelier-workspace/whoaiknows/v8/site/real.css (and the type
+   block in real.html) with every selector scoped under .wk-landing: the source
+   styles :root, html, body and bare elements, which would otherwise repaint the
+   whole app. :root custom properties and body rules live on .wk-landing; the
+   html rules are held to pages that carry the landing's chrome. The design's
+   reasons for each rule are in the source file's comments. */
+.wk-landing{--page:#f7f3ec; --card:#fbf9f5; --sunken:#eae6df; --line:#d8d4cd; --ink:#1c1915; --ink-2:#3a3631; --muted:#5c5752; --you:#00627a; --you-wash:#dce3df; --you-dark:#5baeca; --night:#110f0b; --night-line:#3b3732; --night-text:#ebe7e2; --night-muted:#a5a19b; --font-display:"General Sans", ui-sans-serif, system-ui, -apple-system, sans-serif; --font-text:"General Sans", ui-sans-serif, system-ui, -apple-system, sans-serif; --font-mono:"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; --display-weight:600; --display-track:-.03em; --display-leading:1.08; --r:12px; --r-btn:8px; --ring:0 0 0 1px rgba(28,25,21,.12); --ring-dark:0 0 0 1px rgba(235,231,226,.14); --shadow:0 2px 6px rgba(28,25,21,.06), 0 30px 80px -30px rgba(28,25,21,.35); --wrap:1440px; --gut:32px; --gap:24px; --sec:120px; --head-gap:56px;}
+.wk-landing,.wk-landing *{box-sizing:border-box}
+html:has(.wk-landing){scroll-behavior:smooth;scroll-padding-top:80px}
+.wk-landing{margin:0;background:var(--page);color:var(--ink);font:400 16px/1.6 var(--font-text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.wk-landing img{display:block}
 .wk-landing a{color:inherit}
-.wk-landing ::selection{background:var(--ink);color:var(--paper)}
-.wk-landing :focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:var(--r-sm)}
-.wk-landing .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.wk-landing .nb{white-space:nowrap}
-.wk-landing .meaning{color:var(--meaning)}
-.wk-landing .you-text{color:var(--you)}
-
-/* the one box every section sits in */
-.wk-landing .box{width:min(var(--container), 100% - 2 * var(--gutter));margin-inline:auto}
-
-/* the mono evidence layer */
-.wk-landing .lbl{font:400 var(--t-label)/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--label)}
-.wk-landing .num{font:400 var(--t-detail)/1.3 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
-.wk-landing .of,.wk-landing .of.ui-mono{color:var(--label)}
-.wk-landing .lbl .you{color:var(--you);text-transform:none;letter-spacing:0}
-
-/* brand marks (revise round 3): real assistants and sites at icon size beside their names, in their own colours — the only other colours on the page; invented brands get a monogram in the page palette, yours in teal */
-.wk-landing .bm{flex:none;width:16px;height:16px}
-.wk-landing .bm-lg{width:20px;height:20px}
-.wk-landing .mg{display:inline-grid;place-items:center;flex:none;width:16px;height:16px;border-radius:var(--r-sm);background:var(--wash);color:var(--ink);font:500 var(--t-mark)/1 var(--sans);letter-spacing:0;text-transform:none}
-.wk-landing .mg.you,.wk-landing .lbl .mg.you,.wk-landing .ui-lbl .mg.you,.wk-landing .ui-mono .mg.you{background:var(--you);color:var(--paper)}
-.wk-landing .mg-lg{width:20px;height:20px;font-size:var(--t-label)}
-.wk-landing .brand{display:inline-flex;align-items:center;gap:var(--ds-spacing-1-5);white-space:nowrap}
-.wk-landing .brand-l{display:inline-flex;align-items:center;gap:var(--ds-spacing-1-5)}
-.wk-landing .brands{display:flex;flex-wrap:wrap;column-gap:var(--ds-spacing-4);row-gap:var(--ds-spacing-1)}
-
-/* result marks */
-.wk-landing .mark{flex:none;width:var(--ds-spacing-mark);height:var(--ds-spacing-mark);color:var(--ink)}
-
-/* name marks */
-.wk-landing .nm{background:var(--wash);color:inherit;padding:.04em .14em;margin-inline:-.14em;border-radius:var(--r-sm);white-space:nowrap;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-.wk-landing .nm.you{background:var(--you-wash);color:var(--you)}
-
-/* controls: one radius, ink action */
-.wk-landing .btn{display:inline-flex;align-items:center;justify-content:center;height:var(--ds-spacing-control-height);padding:0 var(--ds-spacing-6);border:1px solid var(--ink);border-radius:var(--r);font:500 var(--t-read)/1 var(--sans);text-decoration:none;white-space:nowrap;cursor:pointer;transition:transform 160ms var(--ease-out),background-color 150ms ease,border-color 150ms ease,color 150ms ease}
-.wk-landing .btn:active{transform:scale(.97)}
-.wk-landing .btn-ink{background:var(--ink);color:var(--paper)}
-.wk-landing .btn-line{background:var(--paper);color:var(--ink);height:var(--ds-spacing-control-height-sm);padding:0 var(--ds-spacing-4);font-size:var(--t-detail)}
-.wk-landing .btn-line.is-solid{background:var(--ink);color:var(--paper)}
-.wk-landing .btn[aria-busy="true"]{cursor:progress}
-@media (hover:hover) and (pointer:fine){
-  .wk-landing .btn-ink:hover,.wk-landing .btn-line.is-solid:hover{background:var(--ink-hover);border-color:var(--ink-hover)}
-  .wk-landing .btn-line:not(.is-solid):hover{background:var(--wash)}}
-
-/* 0 · header */
-.wk-landing .site{display:flex;align-items:center;gap:var(--ds-spacing-9);height:var(--ds-spacing-header-height)}
-.wk-landing .wordmark{margin-right:auto;flex:none;display:inline-flex;align-items:center;color:var(--ink);text-decoration:none}
-/* the lockup (components/Logo.tsx): outlines in currentColor. Its height is the tile's, so 28px keeps the name the size it was */
-.wk-landing .wordmark svg{display:block;height:28px;width:auto}
-/* the lockup is wider than the text it replaced: on a phone it drops to its 20px floor and the row closes up, so "Log in" stays on one line */
-@media (max-width:480px){.wk-landing .site{gap:var(--ds-spacing-4)}.wk-landing .wordmark svg{height:26px}}
-.wk-landing .site nav ul{display:flex;gap:var(--ds-spacing-8)}
-.wk-landing .site nav a{font-size:var(--t-detail);line-height:1;color:var(--meaning);text-decoration:none;transition:color 150ms ease}
-.wk-landing .site nav a:hover{color:var(--ink)}
-.wk-landing .site-actions{display:flex;align-items:center;gap:var(--ds-spacing-2)}
-.wk-landing .site-login{white-space:nowrap;font-size:var(--t-detail);line-height:1;color:var(--meaning);text-decoration:none;transition:color 150ms ease}
-.wk-landing .site-login:hover{color:var(--ink)}
-
-/* the rate form (fold and closing) */
-.wk-landing .rate{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;grid-template-rows:auto auto auto;column-gap:var(--ds-spacing-3);max-width:640px}
-.wk-landing .field{grid-row:1 / 4;display:grid;grid-template-rows:subgrid}
-.wk-landing .field label{margin-bottom:var(--ds-spacing-2-5)}
-.wk-landing .field input,.wk-landing .market select{display:block;width:100%;height:var(--ds-spacing-control-height);padding:0 var(--ds-spacing-4);border:1px solid var(--meaning);border-radius:var(--r);background:var(--field);color:var(--ink);font:400 var(--t-read)/1 var(--sans);caret-color:var(--ink);transition:border-color 150ms ease}
-.wk-landing .field input:hover,.wk-landing .market select:hover:enabled{border-color:var(--label)}
-/* the placeholder is an example value, a hint beside the visible label (revise round 4): meaning grey, 5:1 on the field */
-.wk-landing .field input::placeholder{color:var(--meaning);opacity:1}
-.wk-landing .field input:focus-visible,.wk-landing .market select:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-color:var(--ink);border-radius:var(--r)}
-.wk-landing .field input[aria-invalid="true"]{border-color:var(--error)}
-.wk-landing .err{margin-top:var(--ds-spacing-2);font-size:var(--t-detail);line-height:1.4;color:var(--error)}
-.wk-landing .rate .btn{grid-row:2}
-/* the stated market: one line under both fields, two selects once opened */
-.wk-landing .market{grid-row:4;grid-column:1 / -1;display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);align-items:center;gap:var(--ds-spacing-3);margin-top:var(--ds-spacing-3);font-size:var(--t-detail);line-height:1.4;color:var(--label)}
-.wk-landing .market select:disabled{opacity:.5}
-.wk-landing .market .chg{padding:0;border:0;background:none;font:inherit;color:var(--ink);text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
-.wk-landing .terms{margin-top:var(--ds-spacing-4);font-size:var(--t-detail);line-height:1.4;color:var(--label)}
-.wk-landing .fold-cta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-spacing-3)}
-.wk-landing .fold-cta .terms{flex-basis:100%;margin-top:0}
-.wk-landing .close-act .fold-cta{margin-top:var(--ds-spacing-10)}
-
-/* the product-fragment scale (DESIGN.md → Visual language → Product fragments): small interface type inside visuals, so a fragment is looked at before it is read; never below 11px, small text in label or ink, never meaning */
-.wk-landing .ui-lbl{font:400 var(--t-ui-label)/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--label)}
-.wk-landing .ui-mono{font:400 var(--t-label)/1.45 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
-.wk-landing .ui-text{font-size:var(--t-detail);line-height:1.55}
-.wk-landing .ui-name{font:500 var(--t-detail)/1.35 var(--sans);letter-spacing:-.003em}
-.wk-landing .ui-num{font-size:var(--t-title);line-height:1;letter-spacing:-.02em}
-
-/* 1 · fold: two equal columns that start and end together; the rating record stretches to the text column and pins its count to the bottom */
-.wk-landing .fold{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"head rec" "lede rec" "form rec";grid-template-rows:auto auto auto;column-gap:var(--fold-gap);align-content:center;min-height:min(calc(100svh - var(--ds-spacing-header-height)), 900px);padding-block:clamp(var(--ds-spacing-10), 6vh, var(--ds-spacing-20))}
-.wk-landing .fold h1{grid-area:head;font-size:var(--t-display);line-height:1.02;letter-spacing:-.03em}
-.wk-landing .fold h1 span{display:block}
-.wk-landing .fold .lede{grid-area:lede;margin-top:var(--ds-spacing-8);max-width:var(--ds-spacing-measure-lede);font-size:var(--t-lede);line-height:1.45;color:var(--meaning)}
-.wk-landing .fold-form{grid-area:form;align-self:end;margin-top:var(--ds-spacing-12)}
-
-/* the rating record, at fragment scale */
-.wk-landing .qrec{grid-area:rec;display:flex;flex-direction:column;container-type:inline-size}
-/* a sheet: a whole product surface someone else sees (the result card, a web page, the note assistants read, an email) — the lighter field, a hairline, the control radius, never a shadow, never nested; the page's own records stay on the paper */
-.wk-landing .sheet{background:var(--field);border:1px solid var(--rule);border-radius:var(--r);padding:var(--ds-spacing-5) var(--ds-spacing-6)}
-.wk-landing .qrec-cap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;column-gap:var(--ds-spacing-4);row-gap:var(--ds-spacing-1);min-height:var(--ds-spacing-8)}
-.wk-landing .pager{display:flex;align-items:center;gap:var(--ds-spacing-0-5);white-space:nowrap}
-.wk-landing .pager .lbl{margin-right:var(--ds-spacing-2-5)}
-.wk-landing .pager button{display:grid;place-items:center;width:var(--ds-spacing-icon-button);height:var(--ds-spacing-icon-button);padding:0;border:0;border-radius:var(--r);background:transparent;color:var(--ink);cursor:pointer;transition:background-color 150ms ease}
-.wk-landing .pager button:hover{background:var(--wash)}
-.wk-landing .pager svg{width:16px;height:16px}
-.wk-landing .qindex{display:block;width:100%;height:12px;margin:var(--ds-spacing-2-5) 0 var(--ds-spacing-5);overflow:visible}
-.wk-landing .qindex .track{stroke:var(--rule);stroke-width:1}
-.wk-landing .qindex .fill{fill:var(--ink);transform-box:fill-box;transform-origin:0 50%;transform:scaleX(0)}
-.wk-landing .qindex .is-done .fill,.wk-landing .qindex .is-active .fill{transform:scaleX(1)}
-.wk-landing .q-lbl{margin-bottom:var(--ds-spacing-2-5)}
-.wk-landing .q{min-height:3lh;font-size:var(--t-name);line-height:1.45;letter-spacing:-.008em;text-wrap:pretty}
-.wk-landing .answers{margin-top:var(--ds-spacing-4);border-top:1px solid var(--ink)}
-.wk-landing .answers li{display:flex;justify-content:space-between;align-items:center;column-gap:var(--ds-spacing-4);min-height:44px;padding-block:var(--ds-spacing-2-5);border-bottom:1px solid var(--rule)}
-.wk-landing .answers li:last-child{border-bottom:0}
-.wk-landing .who{display:inline-flex;align-items:flex-start;gap:var(--ds-spacing-2-5);font:400 var(--t-detail)/1.3 var(--mono)}
-.wk-landing .who .bm{margin-top:.5px}
-.wk-landing .gloss{display:block;margin-top:var(--ds-spacing-0-5);font:400 var(--t-label)/1.3 var(--sans);color:var(--label)}
-.wk-landing .res{display:flex;align-items:center;gap:var(--ds-spacing-2-5);font-size:var(--t-detail);line-height:1.3;white-space:nowrap}
-/* the five engines the record reports on, at 26px (revise round 24, the author's third ask: at 16px the marks were icon-label scale and did not register as real systems; anti-slop keeps an icon ≤32px in copy, so 26 is presence without a logo wall). The name stays the record's 14px mono label and the verdict keeps its size, so the row's point is still what the assistant answered. No motion on the marks. */
-.wk-landing .qrec .answers li{min-height:var(--ds-spacing-row-min)}
-.wk-landing .qrec .who{align-items:center;gap:var(--ds-spacing-3)}
-.wk-landing .qrec .who .bm{width:26px;height:26px;margin-top:0}
-/* the rating's own result (PRD §7.1 done state: score, answers naming you, citations, points from fixes), pinned to the card's foot so both columns end on one line */
-.wk-landing .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--ds-spacing-4);margin-top:auto;padding-top:var(--ds-spacing-4);border-top:1px solid var(--ink)}
-.wk-landing .stat{display:grid;grid-template-areas:"n" "b" "t";align-content:start;row-gap:var(--ds-spacing-1)}
-.wk-landing .stat dt{grid-area:t}
-.wk-landing .stat dd:not(.stat-bar){grid-area:n}
-/* the fold’s foot carries one thing (revise round 8, the author: "keep the bottom clean, only what we want the user to see"): the score, with the card’s own width as the 100 it is out of, so its size is seen rather than explained */
-.wk-landing .qrec .stats{grid-template-columns:minmax(0,1fr)}
-.wk-landing .qrec .stat{grid-template-columns:auto auto;grid-template-areas:"n t" "b b";justify-content:space-between;align-items:baseline;row-gap:var(--ds-spacing-3)}
-.wk-landing .qrec .stat dt{justify-self:end}
-.wk-landing .stat .stat-bar{grid-area:b;display:block;margin:0}
-.wk-landing .stat-bar svg{display:block;width:100%;height:6px;overflow:visible}
-.wk-landing .stat-bar .track{stroke:var(--rule);stroke-width:1}
-.wk-landing .stat-bar .fill{fill:var(--ink)}
-.wk-landing .stat dd{margin:0;display:flex;align-items:baseline;gap:var(--ds-spacing-1-5);white-space:nowrap}
-.wk-landing .stat-n{font-size:var(--t-title);line-height:1.1;letter-spacing:-.02em}
-@container (max-width:420px){ .wk-landing .answers li{flex-wrap:wrap;row-gap:var(--ds-spacing-1)} .wk-landing .res{white-space:normal}}
-
-/* the fold's one motion: the question fades in, its five answers arrive in order */
-.wk-landing .qrec.out .q,.wk-landing .qrec.out .answers{opacity:0;transition:opacity 180ms var(--ease-in)}
-.wk-landing .qrec.auto.in .q{animation:wk-q-in 420ms var(--ease-out) 140ms both}
-.wk-landing .qrec.auto.in .answers li{animation:wk-arrive 320ms var(--ease-out) calc(560ms + var(--i) * 240ms) both}
-.wk-landing .qrec.auto .qindex .is-active .fill{transform:scaleX(0);animation:wk-fill 6400ms linear forwards}
-.wk-landing .qrec.auto:hover .qindex .fill,.wk-landing .qrec.auto:focus-within .qindex .fill{animation-play-state:paused}
-@keyframes wk-q-in{from{opacity:0}}
-@keyframes wk-arrive{from{opacity:0;transform:translateY(6px)}}
-@keyframes wk-fill{to{transform:scaleX(1)}}
-
-/* 1b · Engines we ask: the five real systems the product interrogates, named once at page scale directly under the fold — linear.app's band under its hero (one row across the container, a quiet title line below it, generous air). The marks are the real svgl marks in their own colours: svgl ships no monochrome variant for these five and recolouring a brand mark is not ours to do, so the row is louder than Linear's one grey and is kept small and unruled to stay a footnote to the hero. Static — no marquee, no motion (revise round 24, the author's fourth ask). */
-.wk-landing .band{padding-block:var(--ds-spacing-12) var(--ds-spacing-16)}
-.wk-landing .band-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;column-gap:var(--ds-spacing-8);row-gap:var(--ds-spacing-5)}
-.wk-landing .band-row li{display:flex;align-items:center;gap:var(--ds-spacing-3)}
-.wk-landing .band-row .bm{width:28px;height:28px}
-.wk-landing .band-n{font:500 var(--t-read)/1.2 var(--sans);letter-spacing:-.012em}
-.wk-landing .band-cap{margin:var(--ds-spacing-8) 0 0;font-size:var(--t-detail);line-height:1.4;color:var(--label)}
-.wk-landing .band-cap .t{font-weight:500;color:var(--ink)}
-@media (max-width:900px){ .wk-landing .band{padding-block:var(--ds-spacing-10) var(--ds-spacing-12)} .wk-landing .band-row{justify-content:flex-start;column-gap:var(--ds-spacing-7);row-gap:var(--ds-spacing-4)} .wk-landing .band-cap{margin-top:var(--ds-spacing-6)}}
-
-/* the section frame: hairline on the box; the label on the left edge, the two-tone headline pinned to the right edge (space-between, revise round 3) — its longest line ends on the container edge, so no dead band sits beside it */
-.wk-landing .sec{border-top:1px solid var(--rule);padding-block:var(--section-top) var(--section-bottom)}
-.wk-landing .frame{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:var(--col-gap);row-gap:var(--ds-spacing-5)}
-.wk-landing .frame > h2{max-width:calc((100% - var(--col-gap)) * 2 / 3);text-align:right}
-.wk-landing .frame .label,.wk-landing .frame h2{font-size:var(--t-headline);line-height:1.1;letter-spacing:-.022em}
-.wk-landing .frame h2 span{display:block}
-.wk-landing .cap{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:var(--ds-spacing-4);row-gap:var(--ds-spacing-1);padding-bottom:var(--ds-spacing-3-5);border-bottom:1px solid var(--ink)}
-
-/* 2 · how a rating works (revise round 4): the five steps as a list on the left — number, title and one plain sentence each, always visible — and on the right the one piece the pressed step produced. The pieces share one grid cell, so the section never changes height. On phones each piece sits under its step */
-.wk-landing .hw{counter-reset:hw;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);grid-template-rows:repeat(5,minmax(min-content,1fr));column-gap:var(--ds-spacing-12);margin-top:var(--frame-gap)}
-.wk-landing .hw-step{display:contents}
-.wk-landing .hw-btn{grid-column:1;align-self:center;position:relative;display:grid;grid-template-columns:var(--ds-spacing-6) minmax(0,1fr);row-gap:var(--ds-spacing-1);align-items:baseline;width:100%;padding:var(--ds-spacing-3) var(--ds-spacing-5) var(--ds-spacing-4) var(--ds-spacing-4);border:1px solid transparent;border-radius:var(--r);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:border-color 150ms ease,background-color 150ms ease}
-/* Revise round 12, the author ("remove the visuals from the steps, and keep counting"): the drawn markers are gone — each step opens with its number, set in the page's numeral type at label weight, in a 24px column so the five digits sit on one line and every title starts on the same edge. Centred on the title+description block, as the marker was. */
-.wk-landing .hw-btn::before{counter-increment:hw;content:counter(hw);grid-row:1 / span 2;align-self:center;font:400 var(--t-detail)/1 var(--mono);font-variant-numeric:tabular-nums;color:var(--label)}
-.wk-landing .hw-btn[aria-pressed="true"]::before{color:var(--ink)}
-.wk-landing .hw-t{font:500 var(--t-name)/1.3 var(--sans);letter-spacing:-.008em}
-.wk-landing .hw-d{grid-column:2;font-size:var(--t-read);line-height:1.5;color:var(--label);text-wrap:pretty}
-/* the step you are on is boxed and joined to its piece by a 1px ink rule (restored in revise round 8 at the author's word: round 6 removed it on a juror's note, not theirs) */
-.wk-landing .hw-btn[aria-pressed="true"]{border-color:var(--ink);background:var(--field)}
-.wk-landing .hw-btn[aria-pressed="true"]::after{content:"";position:absolute;top:calc(var(--ds-spacing-3) + .65em);left:100%;width:calc(var(--ds-spacing-12) + 1px);border-top:1px solid var(--ink)}
-@media (hover:hover) and (pointer:fine){ .wk-landing .hw-btn[aria-pressed="false"]:hover{border-color:var(--rule);background:var(--field)}}
-/* the steps advance on their own until the visitor takes over: the same device the fold's carousel uses (a segment filling over its dwell), drawn along the foot of the step you are on */
-/* the bar is clipped by the box's own radius: the strip covers the whole border box, carries the box's 6px radius and hides what runs past it, so both ends follow the corner in every state (revise round 9, CORNER SPILL) */
-.wk-landing .hw-prog{display:none;position:absolute;inset:-1px;border-radius:var(--r);overflow:hidden;pointer-events:none}
-.wk-landing .hw-prog i{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--ink);transform-origin:0 50%;transform:scaleX(0)}
-.wk-landing .hw.is-auto .hw-btn[aria-pressed="true"] .hw-prog{display:block}
-.wk-landing .hw.is-auto .hw-btn[aria-pressed="true"] .hw-prog i{animation:wk-fill 6400ms linear forwards}
-.wk-landing .hw.is-auto:hover .hw-prog i,.wk-landing .hw.is-auto:focus-within .hw-prog i{animation-play-state:paused}
-.wk-landing .hw-pane{grid-column:2;grid-row:1 / -1;align-self:stretch;display:flex;flex-direction:column;padding:var(--ds-spacing-2) var(--ds-spacing-8) var(--ds-spacing-8);border:1px solid var(--rule);border-radius:var(--r);background:var(--field);opacity:0;visibility:hidden;transition:opacity 200ms var(--ease-out),visibility 0s linear 200ms}
-.wk-landing .hw-pane.is-on{opacity:1;visibility:visible;transition:opacity 200ms var(--ease-out)}
-.wk-landing .hw-pane > .cap{margin-top:var(--ds-spacing-5)}
-/* each piece fills the window: its main part under the caption, its foot on the window's floor (revise round 4, EMPTY BAND) */
-.wk-landing .hw-body{flex:1;display:flex;flex-direction:column;margin-top:var(--ds-spacing-8)}
-/* step 1: what was found on three of the pages read — one row per page, the fact at reading size with its address beside it, the rows sharing the window's height (revise round 5, item 2) */
-.wk-landing .hw-pages{flex:1;display:flex;flex-direction:column}
-.wk-landing .hw-foot{display:flex;align-items:center;gap:var(--ds-spacing-5);margin-top:var(--ds-spacing-6);padding-top:var(--ds-spacing-5);border-top:1px solid var(--rule)}
-.wk-landing .hw-meter{flex:1;height:3px;fill:var(--ink)}
-.wk-landing .hw-page{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--ds-spacing-8);align-items:baseline;align-content:start;padding-block:var(--ds-spacing-4)}
-.wk-landing .hw-page:first-child{padding-top:0}
-.wk-landing .pv-src{font-size:var(--t-detail);line-height:1.4;color:var(--label);white-space:nowrap}
-.wk-landing .hw-page + .hw-page{border-top:1px solid var(--rule)}
-.wk-landing .hw-pages .pv-text{margin-top:0;font-size:var(--t-shown);line-height:1.4;letter-spacing:-.012em}
-/* step 2: the business as the site describes it */
-.wk-landing .hw-who{padding-top:var(--ds-spacing-6)}
-.wk-landing .hw-name{display:flex;align-items:center;gap:var(--ds-spacing-3);font-size:var(--t-headline);line-height:1.15;letter-spacing:-.018em}
-.wk-landing .hw-what{margin-top:var(--ds-spacing-5);max-width:16em;font-size:var(--t-shown-lg);line-height:1.3;letter-spacing:-.014em}
-.wk-landing .hw-rivals{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ds-spacing-3) var(--ds-spacing-6);margin-top:auto;padding-top:var(--ds-spacing-5);border-top:1px solid var(--rule);font-size:var(--t-read)}
-.wk-landing .hw-rivals .brand{gap:var(--ds-spacing-2-5)}
-.wk-landing .hw-rivals .ui-lbl{flex-basis:100%}
-/* step 3: one buyer question, as the buyer types it */
-.wk-landing .hw-ask .hw-bubble{margin-top:var(--ds-spacing-4)}
-.wk-landing .hw-qfoot{margin-top:auto;padding-top:var(--ds-spacing-6)}
-.wk-landing .hw-ask .qindex{margin:0 0 var(--ds-spacing-3)}
-.wk-landing .hw-ask .qindex .fill{transform:scaleX(1)}
-.wk-landing .hw-ask .qindex .seg:not(.is-done) .fill{transform:scaleX(0)}
-.wk-landing .hw-bubble{max-width:22em;padding:var(--ds-spacing-6) var(--ds-spacing-7);border-radius:var(--r);background:var(--wash);font-size:var(--t-shown-lg);line-height:1.4;letter-spacing:-.014em}
-/* step 4: answers per assistant */
-.wk-landing .hw-ai li{flex:1}
-.wk-landing .hw-ai li{min-height:var(--ds-spacing-14);border-bottom:1px solid var(--rule)}
-.wk-landing .hw-ai li:last-child{border-bottom:0}
-.wk-landing .hw-ai .pv{font-size:var(--t-detail)}
-/* step 5: the score, the three fixes, the bar from 51 to 58 */
-.wk-landing .hw-score{display:flex;flex-direction:column;padding-top:var(--ds-spacing-6)}
-.wk-landing .hw-total{display:flex;align-items:baseline;gap:var(--ds-spacing-2-5)}
-.wk-landing .hw-big{font-size:var(--t-figure);line-height:.9;letter-spacing:-.04em}
-.wk-landing .hw-fixes{flex:1;display:flex;flex-direction:column;justify-content:center;margin-top:var(--ds-spacing-6)}
-.wk-landing .hw-fixes li{display:grid;grid-template-columns:var(--ds-spacing-10) minmax(0,1fr);align-items:baseline;padding-block:var(--ds-spacing-7);border-bottom:1px solid var(--rule);font-size:var(--t-read);line-height:1.4}
-.wk-landing .hw-fixes li:first-child{border-top:1px solid var(--rule)}
-.wk-landing .hw-fixes li:last-child{border-bottom:0}
-.wk-landing .hw-fixes .ui-mono{font-size:var(--t-detail)}
-.wk-landing .hw-bar{display:block;width:100%;height:16px;margin-top:var(--ds-spacing-8);overflow:visible}
-.wk-landing .hw-bar .track{stroke:var(--rule);stroke-width:1}
-.wk-landing .hw-bar .fill{fill:var(--ink)}
-.wk-landing .hw-bar .dash{stroke:var(--ink);stroke-width:12;stroke-dasharray:6 4}
-/* shared by the pieces: a tick, a record of label and value, answers per assistant */
-.wk-landing .tick{flex:none;width:12px;height:12px;color:var(--ink)}
-.wk-landing .kv div{display:grid;grid-template-columns:9rem minmax(0,1fr);column-gap:var(--ds-spacing-4);align-items:baseline;padding-block:var(--ds-spacing-2);border-bottom:1px solid var(--rule)}
-.wk-landing .kv div:first-child{padding-top:0}
-.wk-landing .kv div:last-child{border-bottom:0;padding-bottom:0}
-.wk-landing .kv dd{margin:0;font-size:var(--t-detail);line-height:1.5}
-.wk-landing .frag-cap{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:var(--ds-spacing-4);row-gap:var(--ds-spacing-1);padding-bottom:var(--ds-spacing-2-5);margin-bottom:var(--ds-spacing-3-5);border-bottom:1px solid var(--rule)}
-/* the name column holds the longest assistant name ("Google AI Overviews", 197px at 15px mono) with room to spare; it wraps rather than running into the bar (revise round 5, item 1: TEXT OVERLAP) */
-.wk-landing .per-ai li{display:grid;grid-template-columns:13.5rem minmax(0,1fr) 6rem;column-gap:var(--ds-spacing-5);align-items:center;min-height:32px}
-.wk-landing .per-ai .who{white-space:normal}
-.wk-landing .pbar{display:block;width:100%;height:20px;overflow:visible}
-.wk-landing .pbar .track{stroke:var(--rule);stroke-width:1}
-.wk-landing .pbar .fill{fill:var(--ink)}
-.wk-landing .pv{justify-self:end;white-space:nowrap}
-.wk-landing .val{font:400 14px var(--mono);font-variant-numeric:tabular-nums;fill:var(--ink)}
-.wk-landing svg .of{fill:var(--label)}
-
-/* 3 · what we look for (revise round 4): the answer where the buyer reads it — ChatGPT's own window (its mark and name, the buyer's question as the user's message, the answer, the sites it used, the composer), across seven columns; the three checks beside it, each showing the exact mark it points to in the window (the teal name, the rank, the source marks), so no key is needed */
-.wk-landing .gpt-row{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);column-gap:var(--ds-spacing-16);align-items:center;margin-top:var(--frame-gap)}
-.wk-landing .gpt{display:flex;flex-direction:column;border:1px solid var(--rule);border-radius:var(--r);background:var(--field)}
-.wk-landing .gpt-bar{display:flex;justify-content:space-between;align-items:center;gap:var(--ds-spacing-4);padding:var(--ds-spacing-3-5) var(--ds-spacing-6);border-bottom:1px solid var(--rule)}
-.wk-landing .gpt-app{display:inline-flex;align-items:center;gap:var(--ds-spacing-2-5)}
-.wk-landing .gpt-chev{width:16px;height:16px;color:var(--label)}
-.wk-landing .gpt-thread{padding:var(--ds-spacing-8) var(--ds-spacing-10) var(--ds-spacing-6)}
-.wk-landing .gpt-user{margin-left:auto;max-width:76%;padding:var(--ds-spacing-3) var(--ds-spacing-4-5, 18px);border-radius:var(--r);background:var(--wash);font-size:var(--t-read);line-height:1.5}
-.wk-landing .gpt-list{margin-top:var(--ds-spacing-8);counter-reset:gpt}
-.wk-landing .gpt-list li{display:grid;grid-template-columns:var(--ds-spacing-8) minmax(0,1fr);align-items:baseline;padding-block:var(--ds-spacing-1-5);font-size:var(--t-read);line-height:1.6}
-.wk-landing .gpt-list li::before{counter-increment:gpt;content:counter(gpt) ".";font:400 var(--t-detail)/1 var(--mono);color:var(--label)}
-/* the rank of your line, marked the way the "How high?" check shows it */
-.wk-landing .gpt-list li.is-you::before{content:counter(gpt);display:grid;place-items:center;width:20px;height:20px;border-radius:var(--r-sm);background:var(--ink);color:var(--paper);font-size:var(--t-label);transform:translateY(-1px)}
-.wk-landing .gpt-src{display:flex;flex-wrap:wrap;gap:var(--ds-spacing-2) var(--ds-spacing-5);margin:var(--ds-spacing-5) 0 0 var(--ds-spacing-8);padding-top:var(--ds-spacing-4);border-top:1px solid var(--rule)}
-.wk-landing .gpt-src .brand{gap:var(--ds-spacing-2)}
-.wk-landing .gpt-compose{position:relative;height:var(--ds-spacing-12);margin:var(--ds-spacing-2) var(--ds-spacing-6) var(--ds-spacing-6);border:1px solid var(--rule);border-radius:var(--r)}
-.wk-landing .gpt-compose::before{content:"Ask anything";position:absolute;left:var(--ds-spacing-4);top:50%;transform:translateY(-50%);font-size:var(--t-detail);color:var(--meaning)}
-/* one weight and one colour for one list: the three checks are separated by the same hairline, the first included (revise round 5, item 4: MIXED RULES) */
-.wk-landing .checks li{padding-block:var(--ds-spacing-6);border-top:1px solid var(--rule)}
-.wk-landing .ck-q{font:500 var(--t-name)/1.3 var(--sans);letter-spacing:-.008em}
-.wk-landing .ck-a{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--ds-spacing-3);row-gap:var(--ds-spacing-1);margin-top:var(--ds-spacing-2-5);font-size:var(--t-read);line-height:1.5;color:var(--ink)}
-.wk-landing .ck-a .nm{margin-inline:0}
-.wk-landing .ck-rank{display:grid;place-items:center;width:20px;height:20px;border-radius:var(--r-sm);background:var(--ink);color:var(--paper);font:400 var(--t-label)/1 var(--mono)}
-.wk-landing .ck-marks{display:inline-flex;align-items:center;gap:var(--ds-spacing-1-5)}
-.wk-landing .co-who{display:inline-flex;align-items:center;gap:var(--ds-spacing-2-5)}
-.wk-landing .ui-mono .you,.wk-landing .ui-lbl .you{color:var(--you);text-transform:none;letter-spacing:0}
-.wk-landing .ui-mono .mg.you,.wk-landing .ui-lbl .mg.you,.wk-landing .lbl .mg.you{color:var(--paper)}
-/* a margin note beside the page we write (6b): a label with a gloss, tied to its line by a short ink rule */
-.wk-landing .note{position:relative;display:flex;flex-direction:column;gap:var(--ds-spacing-0-5);max-width:17rem}
-.wk-landing .note::after{content:"";position:absolute;top:.55em;width:var(--ds-spacing-7);border-top:1px solid var(--ink)}
-.wk-landing .note .ui-lbl{display:flex;align-items:center;gap:var(--ds-spacing-1-5);color:var(--ink)}
-.wk-landing .note-w{font-size:var(--t-detail);line-height:1.45;color:var(--label)}
-
-/* 4 · your score (revise round 4): four rows, one per part. Left: its plain name over a bar whose track is as long as the part's share of the 100 and whose fill is the points earned. Middle: what earns those points, shown on the example. Right: the count; the counts add up to the score in the total row. No key: every row labels itself */
-.wk-landing .big-n{font-size:var(--t-figure);line-height:.9;letter-spacing:-.04em}
-.wk-landing .big-of{font-size:var(--t-lede);line-height:1.45;color:var(--meaning)}
-.wk-landing .sc{margin-top:var(--frame-gap)}
-/* revise round 8, the author: "just text and progress and etc, so confusing". The section is now one picture and then four screens, one per part.
-   First screen (revise round 11): the score, and one plain track of the 100 it is out of, filled to the 51, at the full column — no slots and no names. The 50/20/15/15 weights were the only thing the slots drew, and reading them cost more than it gave; the four parts are named once, in the heads of the four cards below, each with its own count. */
-.wk-landing .sc-whole{padding-block:var(--ds-spacing-10) var(--ds-spacing-16);border-bottom:1px solid var(--ink)}
-.wk-landing .sc-top{display:flex;align-items:baseline;gap:var(--ds-spacing-4)}
-.wk-landing .sc-strip{position:relative;height:20px;margin-top:var(--ds-spacing-10)}
-.wk-landing .sc-strip::before{content:"";position:absolute;left:0;right:0;top:9.5px;height:1px;background:var(--rule)}
-.wk-landing .sc-strip::after{content:"";position:absolute;left:0;top:4px;height:12px;width:calc(var(--got) / var(--max) * 100%);background:var(--ink)}
-
-/* one part per band, full width: its name and its count, then the one thing it measures, shown */
-/* revise round 9, the author: "create card structure and layout for these items with nice visuals".
-   The four parts are four cards two by two on the page's column — one object each: what earns the points, and its count with the share of the 100 it is out of. Each card is a sheet (Visual language → Product fragments), and every card in a row shares its head line and its picture line (subgrid), so the four read as one row of objects rather than four bands stacked. */
-.wk-landing .sc-parts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--col-gap);row-gap:var(--col-gap);margin-top:var(--ds-spacing-16)}
-.wk-landing .sc-part{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:var(--ds-spacing-8);padding:var(--ds-spacing-8) var(--ds-spacing-8) var(--ds-spacing-10);border:1px solid var(--rule);border-radius:var(--r);background:var(--field)}
-.wk-landing .sc-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:var(--ds-spacing-6);row-gap:var(--ds-spacing-2);align-self:start}
-.wk-landing .sc-name{font:500 var(--t-name)/1.25 var(--sans);letter-spacing:-.014em}
-/* revise round 8 (correction): at part-head scale the count is set as one piece in mono ink — the two-tone "17" + "of 50" cost a separate piece of text per part and the head is already only two things */
-.wk-landing .sc-n{font:400 var(--t-name)/1.25 var(--mono);font-variant-numeric:tabular-nums}
-.wk-landing .sc-vis{font-size:var(--t-read);line-height:1.45}
-.wk-landing .sc-vlbl{margin-bottom:var(--ds-spacing-5)}
-
-.wk-landing .sc-ans li{display:grid;grid-template-columns:minmax(0,1fr) 2.5rem;column-gap:var(--ds-spacing-5);row-gap:var(--ds-spacing-3);align-items:start;padding-block:var(--ds-spacing-6);border-top:1px solid var(--rule)}
-.wk-landing .sc-ans .sc-state{grid-area:1 / 1}
-.wk-landing .sc-ans .sc-quote{grid-area:2 / 1}
-.wk-landing .sc-ans .num{grid-area:1 / 2}
-.wk-landing .sc-ans li:first-child{padding-top:0;border-top:0}
-.wk-landing .sc-ans li:last-child{padding-bottom:0}
-.wk-landing .sc-state{display:flex;align-items:center;gap:var(--ds-spacing-2-5);font-size:var(--t-detail);line-height:1.4}
-.wk-landing .sc-quote{font-size:var(--t-read);line-height:1.45;letter-spacing:-.006em}
-.wk-landing .sc-cite{display:block;margin-top:var(--ds-spacing-3)}
-.wk-landing .sc-ans .num{justify-self:end;font-size:var(--t-read)}
-
-.wk-landing .sc-pos li{display:grid;grid-template-columns:3rem 3rem minmax(0,1fr);column-gap:var(--ds-spacing-5);align-items:center;padding-block:var(--ds-spacing-4)}
-.wk-landing .sc-pos .pl{color:var(--label);font-size:var(--t-detail)}
-.wk-landing .sc-pos .pn{font-size:var(--t-read);line-height:1.4}
-.wk-landing .sc-pbar{display:block;height:12px;width:calc(var(--w) * 100%);background:var(--ink)}
-.wk-landing .sc-pbar.is-you{background:var(--you)}
-
-.wk-landing .sc-cl li{display:grid;grid-template-columns:8rem minmax(0,1fr);column-gap:var(--ds-spacing-5);row-gap:var(--ds-spacing-4);align-items:baseline;padding-block:var(--ds-spacing-5);border-top:1px solid var(--rule)}
-.wk-landing .sc-cl li:first-child{padding-top:0;border-top:0}
-.wk-landing .sc-cl .sc-verdict{grid-column:2;font-size:var(--t-detail);line-height:1.4;color:var(--label)}
-.wk-landing .sc-claim .brand{gap:var(--ds-spacing-2);color:var(--label);font-size:var(--t-detail)}
-.wk-landing .sc-said{color:var(--label);font-size:var(--t-detail)}
-.wk-landing .sc-wrong,.wk-landing .sc-true{font-size:var(--t-read);line-height:1.35;letter-spacing:-.01em}
-.wk-landing .sc-wrong{color:var(--meaning);text-decoration:line-through;text-decoration-color:var(--meaning);text-decoration-thickness:1px}
-.wk-landing .sc-res{grid-column:1 / -1;margin-top:var(--ds-spacing-3);padding-top:var(--ds-spacing-6);border-top:1px solid var(--rule)}
-
-/* revise round 21: the four counts said as one sum, where the four parts are — all three blind readers asked where 51 came from. Outside the four cards, so it costs the section no piece of its visuals. */
-.wk-landing .sc-sum{margin-top:var(--ds-spacing-10);font-size:var(--t-lede);line-height:1.45;color:var(--meaning);max-width:var(--ds-spacing-measure)}
-.wk-landing .sc-add{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
-
-.wk-landing .sc-ck{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--ds-spacing-10)}
-.wk-landing .sc-checks li{display:grid;grid-template-columns:var(--ds-spacing-6) minmax(0,1fr);column-gap:var(--ds-spacing-2-5);align-items:center;padding-block:var(--ds-spacing-3);font-size:var(--t-read);color:var(--label)}
-.wk-landing .sc-checks li.is-on{color:var(--ink)}
-.wk-landing .ck-h{margin-bottom:var(--ds-spacing-3)}
-.wk-landing .sc-box{width:14px;height:14px;border:1px solid var(--meaning);border-radius:var(--r-sm)}
-
-/* 5 · named instead (revise round 4): a question you lose, as the buyer sees it in ChatGPT — the rival named, the sites it used — with your own name under it, not in the answer; beside it your monogram against the rival's, answers that name each on one 0–50 scale; under both, the sites the answers used, real marks for real sites */
-.wk-landing .rv{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);column-gap:var(--ds-spacing-16);align-items:start;margin-top:var(--frame-gap)}
-.wk-landing .gpt-text{margin-top:var(--ds-spacing-6);font-size:var(--t-read);line-height:1.6}
-.wk-landing .gpt-sm .gpt-src{margin-left:0}
-.wk-landing .gpt-sm .gpt-thread{padding-bottom:var(--ds-spacing-8)}
-.wk-landing .rv-miss{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--ds-spacing-6);row-gap:var(--ds-spacing-2);margin-top:var(--ds-spacing-5);padding-bottom:var(--ds-spacing-4);border-bottom:1px solid var(--rule)}
-.wk-landing .rv-miss .brand{gap:var(--ds-spacing-2-5);font:500 var(--t-name)/1.3 var(--sans)}
-.wk-landing .rv-miss .res{font-size:var(--t-read)}
-.wk-landing .rv-miss-w{flex-basis:100%;font-size:var(--t-detail);line-height:1.45;color:var(--label)}
-.wk-landing .mg-xl{width:40px;height:40px;font-size:var(--t-name);border-radius:var(--r-sm)}
-.wk-landing .vs{border-top:1px solid var(--ink)}
-.wk-landing .vs-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--ds-spacing-4);align-items:end;padding-block:var(--ds-spacing-8) var(--ds-spacing-6);border-bottom:1px solid var(--rule)}
-.wk-landing .vs-row:last-child{border-bottom:0}
-.wk-landing .vs-name{display:flex;align-items:center;gap:var(--ds-spacing-3);font:500 var(--t-shown)/1.2 var(--sans);letter-spacing:-.01em}
-.wk-landing .vs-sub{font:400 var(--t-detail)/1 var(--sans);letter-spacing:0;color:var(--label)}
-.wk-landing .sd-n{font-size:var(--t-display);line-height:.95;letter-spacing:-.03em}
-.wk-landing .side-bar{grid-column:1 / -1;display:block;width:100%;height:12px;margin-top:var(--ds-spacing-5);overflow:visible}
-.wk-landing .side-bar .track{stroke:var(--rule);stroke-width:1}
-.wk-landing .side-bar .fill{fill:var(--ink)}
-.wk-landing .vs-q{grid-column:1 / -1;margin-top:var(--ds-spacing-3)}
-.wk-landing .vs-row.is-you .vs-name > span:nth-child(2),.wk-landing .vs-row.is-you .sd-n{color:var(--you)}
-.wk-landing .vs-row.is-you .fill{fill:var(--you)}
-/* revise round 9, the author: "the same issue with the width not utilising the full width … currently cluttered and confusing, need to space up and use visual in here".
-   The strip is the column: one 0-50 scale across it, one row per site, and each row is the page's own record — the site on the left with its mark, what it is beside it, its measure across the scale, its count on the container's right edge. The host no longer rides the end of its fill (round 8), which is what set four labels at four different x and read as clutter. */
-.wk-landing .sites-row{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,9fr);column-gap:var(--col-gap);margin-top:var(--ds-spacing-16)}
-.wk-landing .sites-lbl{display:flex;flex-direction:column;gap:var(--ds-spacing-2);padding-top:var(--ds-spacing-5)}
-.wk-landing .sites{width:100%;padding-top:var(--ds-spacing-2);border-top:1px solid var(--ink)}
-.wk-landing .site-row{margin-top:0}
-.wk-landing .site-row li{display:grid;grid-template-columns:14rem 9.5rem minmax(0,1fr) 3rem;column-gap:var(--ds-spacing-6);align-items:center;padding-block:var(--ds-spacing-5);border-bottom:1px solid var(--rule)}
-.wk-landing .site-row li:last-child{border-bottom:0}
-.wk-landing .sv-track{position:relative;display:block;height:12px}
-.wk-landing .sv-track::before{content:"";position:absolute;left:0;right:0;top:5.5px;height:1px;background:var(--rule)}
-.wk-landing .sv-bar{position:absolute;left:0;top:0;display:block;width:calc(var(--w) * 100%);height:12px;background:var(--ink)}
-.wk-landing .site-row .is-you .sv-bar{background:var(--you)}
-.wk-landing .site-row .sv{justify-self:end}
-.wk-landing .site-row .host{gap:var(--ds-spacing-2-5);font:400 var(--t-read)/1.3 var(--mono)}
-.wk-landing .site-row .host .bm,.wk-landing .site-row .host .mg{width:20px;height:20px}
-.wk-landing .site-row .host .mg{font-size:var(--t-label)}
-.wk-landing .st-tag{font-size:var(--t-detail);line-height:1.3;color:var(--label)}
-.wk-landing .sv{font-size:var(--t-name);line-height:1.2}
-
-/* 6 · what to fix first (revise round 4): one track from today's 51 to 58, one checkpoint per fix in rank order. Today's stretch is solid (measured); an added fix fills its stretch with the forecast dash and lights its checkpoint; the rest stay a grey line. Under each checkpoint, its card: the toggle, the change on your site as its visitor or an assistant sees it, and what it passes and for which questions */
-.wk-landing .stairs{margin-top:var(--frame-gap)}
-.wk-landing .tr-track,.wk-landing .tr-cards{display:grid;grid-template-columns:minmax(0,.62fr) repeat(2,minmax(0,1fr));column-gap:var(--col-gap)}
-.wk-landing .tr-track{margin-top:var(--ds-spacing-10);column-gap:0;grid-template-rows:auto 24px auto;align-items:stretch}
-.wk-landing .tr-seg{position:relative;grid-row:span 3;display:grid;grid-template-rows:subgrid;row-gap:var(--ds-spacing-3)}
-.wk-landing .tr-n{justify-self:end;font-size:var(--t-headline);line-height:1;letter-spacing:-.022em;color:var(--label);transform-origin:100% 100%;transition:color 150ms ease,transform 260ms var(--ease-out)}
-.wk-landing .tr-now .tr-n{justify-self:start;color:var(--ink)}
-.wk-landing .tr-seg.is-on .tr-n{color:var(--ink)}
-.wk-landing .stairs.is-all .tr-seg:last-child .tr-n{transform:scale(1.45)}
-.wk-landing .tr-bar{display:block;width:100%;height:24px;overflow:visible}
-/* the grey line is what could be earned; the tick at the end is the checkpoint */
-.wk-landing .tr-track{stroke:var(--meaning);stroke-width:1}
-.wk-landing .tr-tick{stroke:var(--meaning);stroke-width:1}
-.wk-landing .tr-seg.is-on .tr-tick{stroke:var(--ink)}
-.wk-landing .tr-now .tr-tick{display:none}
-.wk-landing .tr-fill{stroke:var(--ink);stroke-width:12;stroke-dasharray:6 4;transform-box:fill-box;transform-origin:0 50%;transform:scaleX(0);transition:transform 260ms var(--ease-out)}
-.wk-landing .tr-now .tr-fill{stroke-dasharray:none;transform:none}
-.wk-landing .tr-seg.is-on .tr-fill{transform:scaleX(1)}
-.wk-landing .tr-lbl{justify-self:end;font:400 var(--t-detail)/1 var(--mono);color:var(--label)}
-.wk-landing .tr-now .tr-lbl{justify-self:start;font:500 var(--t-detail)/1 var(--sans);color:var(--ink)}
-.wk-landing .tr-seg.is-on .tr-lbl{color:var(--ink)}
-.wk-landing .tr-cards{margin-top:var(--ds-spacing-8);align-items:start}
-.wk-landing .tr-cards > li{padding-right:var(--ds-spacing-5)}
-.wk-landing .tr-card:first-child{grid-column:2}
-.wk-landing .tr-card{display:flex;flex-direction:column;gap:var(--ds-spacing-4)}
-/* the three cards end together: each card spans the row's three shared lines (toggle · page · what it passes), so the parts line up across the row (revise round 4b) */
-/* every part of a card sits on the row's own line (revise round 6, item 4): the cards share five lines — the toggle, the page, the label, the gain, the line under it — so the number, its sentence and that line start at the same height in every card, whatever the sentence's length. The number sits on the sentence's first baseline */
-@media (min-width:901px){
-  .wk-landing .tr-cards{grid-template-rows:repeat(5,auto);align-items:stretch;row-gap:var(--ds-spacing-4)}
-  .wk-landing .tr-card{display:grid;grid-row:span 5;grid-template-rows:subgrid}
-  .wk-landing .tr-fig{display:grid;grid-row:span 4;grid-template-rows:subgrid}
-  .wk-landing .tr-says{display:grid;grid-row:span 3;grid-template-rows:subgrid;margin-top:0}
-  .wk-landing .tr-says > *{align-self:start}}
-.wk-landing .st-name{font:500 var(--t-name)/1.3 var(--sans);letter-spacing:-.012em;text-wrap:balance}
-.wk-landing .st-job{margin-top:var(--ds-spacing-0-5);font-size:var(--t-detail);line-height:1.45;color:var(--label)}
-.wk-landing .st-btn{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:var(--ds-spacing-3);align-items:start;width:100%;min-height:var(--ds-spacing-18);padding:var(--ds-spacing-4);border:1px solid var(--rule);border-radius:var(--r);background:var(--field);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:border-color 150ms ease,transform 160ms var(--ease-out)}
-.wk-landing .st-btn:active{transform:scale(.98)}
-.wk-landing .st-btn[aria-pressed="true"]{border-color:var(--ink)}
-@media (hover:hover) and (pointer:fine){ .wk-landing .st-btn[aria-pressed="false"]:hover{border-color:var(--meaning)}}
-.wk-landing .st-box{display:grid;place-items:center;width:16px;height:16px;margin-top:4px;border:1px solid var(--meaning);border-radius:var(--r-sm);color:var(--paper)}
-.wk-landing .st-box svg{width:12px;height:12px;opacity:0}
-.wk-landing .st-btn[aria-pressed="true"] .st-box{background:var(--ink);border-color:var(--ink)}
-.wk-landing .st-btn[aria-pressed="true"] .st-box svg{opacity:1}
-/* the two halves of a card: what we change on your site, then what it leads to — split by an ink rule, the gain the loudest number in the card (revise round 5, item 6b-c) */
-.wk-landing .tr-change{display:grid;grid-template-rows:auto minmax(0,1fr);row-gap:var(--ds-spacing-2-5)}
-.wk-landing .tr-change .preview{align-self:stretch}
-.wk-landing .tr-gain{display:flex;align-items:baseline;gap:var(--ds-spacing-3);font-size:var(--t-read);line-height:1.4}
-.wk-landing .tr-gain-t{flex:1}
-.wk-landing .tr-pts{flex:none;font:400 var(--t-shown-lg)/1 var(--mono);letter-spacing:-.03em}
-.wk-landing .tr-fig .preview{padding:var(--ds-spacing-4) var(--ds-spacing-5)}
-.wk-landing .tr-says{display:flex;flex-direction:column;gap:var(--ds-spacing-2);margin-top:var(--ds-spacing-4);padding-top:var(--ds-spacing-4);border-top:1px solid var(--ink);font-size:var(--t-detail);line-height:1.45}
-.wk-landing .tr-for{color:var(--label)}
-.wk-landing .pv-cap{margin-bottom:var(--ds-spacing-2)}
-.wk-landing .tr-note{margin:var(--ds-spacing-10) 0 0 calc((100% - 2 * var(--col-gap)) * .62 / 2.62 + var(--col-gap));font-size:var(--t-lede);line-height:1.45;color:var(--meaning);max-width:var(--ds-spacing-measure-lede)}
-/* a page as its visitor would see it, small: the address line, the page's title, its real headings and first sentences */
-.wk-landing .pv-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:var(--ds-spacing-4);row-gap:var(--ds-spacing-1);padding-bottom:var(--ds-spacing-2-5);margin-bottom:var(--ds-spacing-3-5);border-bottom:1px solid var(--rule)}
-.wk-landing .pv-title{font:500 var(--t-read)/1.3 var(--sans);letter-spacing:-.01em}
-.wk-landing .pv-qs{margin-top:var(--ds-spacing-1)}
-.wk-landing .pv-qs li{padding-block:var(--ds-spacing-2);border-bottom:1px solid var(--rule);font:500 var(--t-detail)/1.4 var(--sans);letter-spacing:-.003em}
-.wk-landing .pv-qs li:last-child{border-bottom:0;padding-bottom:0}
-.wk-landing .pv-text{margin-top:var(--ds-spacing-2);font-size:var(--t-detail);line-height:1.55;color:var(--label)}
-.wk-landing .pv-def{color:var(--ink)}
-
-/* 7 · what the plan adds (revise round 6, items 2 and 3): revise round 15: the tint is gone, the section sits on the page's paper under the same 1px rule as the other nine; its shape is what makes it different — one wide object, the month (your score week by week, a tick for every fix you marked done), with three small pieces under it, one per step: a short title, one plain sentence, and the one thing that step produces. Not another stack of the same row */
-.wk-landing .mo{width:100%}
-.wk-landing .wk-cap{margin-top:var(--frame-gap)}
-/* revise round 9, the author: "the section has the components in the middle, not utilising the whole width … I hate using arrows in such components".
-   The object is the column, and the week's own line carries the beats as stops: the caption's rule is the week, a 1px ink tick drops at each stop, its day sits under the tick, and the line runs on to the right edge where Monday comes round again. No chevron between the beats and none back to Monday — the order is the days, and the loop is the line reaching Monday again. Then the month, full width, under them. */
-.wk-landing .mo-week{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto auto auto;column-gap:var(--pair-gap)}
-.wk-landing .mo-step{position:relative;display:grid;grid-template-rows:subgrid;min-width:0}
-.wk-landing .mo-week > :nth-child(1){grid-area:1 / 1 / span 3 / auto}
-.wk-landing .mo-week > :nth-child(2){grid-area:1 / 2 / span 3 / auto}
-.wk-landing .mo-week > :nth-child(3){grid-area:1 / 3 / span 3 / auto}
-.wk-landing .mo-day{display:block;position:relative;margin-bottom:var(--ds-spacing-3);padding-top:var(--ds-spacing-8)}
-.wk-landing .mo-day::before{content:"";position:absolute;left:0;top:0;width:1px;height:var(--ds-spacing-5);background:var(--ink)}
-.wk-landing .mo-week > .mo-again{grid-area:1 / 3 / span 1 / auto;display:block;justify-self:end;text-align:right}
-.wk-landing .mo-again .mo-day::before{left:auto;right:0}
-.wk-landing .mo-st{font:500 var(--t-name)/1.3 var(--sans);letter-spacing:-.012em}
-.wk-landing .mo-sd{margin-top:var(--ds-spacing-2);font-size:var(--t-read);line-height:1.5;color:var(--label)}
-/* the three beats end on one line: each picture is as tall as its own content and they share the row's bottom edge (revise round 10, the author: "they should end same level") */
-.wk-landing .mo-vis{align-self:end;width:100%;margin-top:var(--ds-spacing-8)}
-
-.wk-landing .wk-ask li{display:flex;align-items:center;gap:var(--ds-spacing-2-5);padding-block:var(--ds-spacing-2-5);border-bottom:1px solid var(--rule)}
-.wk-landing .wk-ask li:last-child{border-bottom:0}
-.wk-landing .wk-ask .tick{margin-left:auto}
-.wk-landing .mail{display:flex;flex-direction:column;padding:var(--ds-spacing-5) var(--ds-spacing-6)}
-.wk-landing .mail-row{display:grid;grid-template-columns:4.25rem minmax(0,1fr);align-items:baseline;padding-bottom:var(--ds-spacing-3);border-bottom:1px solid var(--rule);font-size:var(--t-detail);line-height:1.5}
-.wk-landing .mail-subj{font-weight:500}
-.wk-landing .mail-body{margin-top:var(--ds-spacing-3);font-size:var(--t-detail);line-height:1.55}
-.wk-landing .mail-foot{margin-top:var(--ds-spacing-4);padding-top:var(--ds-spacing-4);border-top:1px solid var(--rule);font-size:var(--t-detail);line-height:1.5}
-.wk-landing .mail-link{text-decoration:underline;text-underline-offset:.2em}
-.wk-landing .wk-done{display:grid;row-gap:var(--ds-spacing-3)}
-.wk-landing .wk-fix.is-open{border-color:var(--rule)}
-.wk-landing .wk-fix.is-open .st-name,.wk-landing .wk-fix.is-open .of{color:var(--label)}
-.wk-landing .wk-fix{width:100%;display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:var(--ds-spacing-3);align-items:center;padding:var(--ds-spacing-5) var(--ds-spacing-5);border:1px solid var(--ink);border-radius:var(--r);background:var(--field)}
-.wk-landing .wk-fix .st-name{font-size:var(--t-read)}
-
-/* the fourth beat: the month, drawn large under the three that make it */
-/* revise round 14: the sparkline is gone. The author could read nothing off it ("i dont know what does this graph trying to convey me"), and its 51–60 axis filled 240px with a nine-point gain. The month is now the five runs themselves, one row each: the date, what changed that week, the score on the same 0–100 track every other score on this page uses, and the score's own number at the end of its bar. Ink is the 51 it started at, teal is what it has gained since, so the gain is the one thing that grows down the column. */
-.wk-landing .mo-month{margin-top:var(--ds-spacing-20);padding-top:var(--ds-spacing-10);border-top:1px solid var(--rule)}
-.wk-landing .mo-t{display:flex;justify-content:space-between;align-items:baseline;column-gap:var(--ds-spacing-6);font:500 var(--t-name)/1.3 var(--sans);letter-spacing:-.008em}
-.wk-landing .runs{margin-top:var(--ds-spacing-5)}
-.wk-landing .run{display:grid;grid-template-columns:5rem 16rem minmax(0,1fr) 3rem 2rem;column-gap:var(--ds-spacing-5);align-items:center}
-.wk-landing .run-w{font-size:var(--t-read);line-height:1.4}
-.wk-landing .run-bar{display:block;width:100%;height:44px}
-.wk-landing .run-track{stroke:var(--rule);stroke-width:1}
-.wk-landing .run-was{stroke:var(--ink);stroke-width:12}
-.wk-landing .run-up{stroke:var(--you);stroke-width:12}
-.wk-landing .run-n{justify-self:end;font:400 var(--t-name)/1.25 var(--mono);font-variant-numeric:tabular-nums}
-.wk-landing .run-gain{justify-self:start;font:400 var(--t-detail)/1.3 var(--mono);font-variant-numeric:tabular-nums;color:var(--you)}
-/* revise round 22: the ledger's takeaway is a summary line in the page's own voice under a wide object, like .sc-sum under the four score cards — so it takes the page's measure token, not a one-off. The 54em it carried was written as if 1em were one character: at 14px it ran 756px, 106 characters a line against the page's ceiling of 90 (layout.sh LOOSE MEASURE, visible once the lint's probe read the paragraph's own font). 34em is 476px here, 67 characters — the same measure .sc-sum reads at. */
-.wk-landing .mo-note{margin-top:var(--ds-spacing-6);font-size:var(--t-detail);line-height:1.5;color:var(--label);max-width:var(--ds-spacing-measure);text-wrap:pretty}
-/* and round again: the same rule and chevron, turned back towards Monday */
-.wk-landing .st-box.is-on{margin-top:0;background:var(--ink);border-color:var(--ink)}
-.wk-landing .st-box.is-on svg{opacity:1}
-
-/* 8 · price (revise round 4): three plans on one row grid (subgrid), every plan the same parts in the same order — name, amount, one line on what it is for, the same three rows (buyer questions, rivals, AI assistants), one button — so terms and buttons line up plan to plan. Starter, the middle tier, carries the field, the ink hairline and the ink button (PRODUCT.md, 2026-09-20, second entry): spec/19 §4.1 as amended sells three paid plans, and the middle of three is the plan the page recommends. No badge — the field and the ink button say it without a word telling the readers of the other two that they are choosing wrong, and the three summary lines are the ladder that gives the emphasis its reason. Every plan keeps the same padding and the same transparent 1px border, so moving the emphasis from one card to another shifts nothing */
-.wk-landing .prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(5,auto);column-gap:var(--col-gap);margin-top:var(--frame-gap)}
-.wk-landing .price{grid-row:span 5;display:grid;grid-template-rows:subgrid;align-items:start;padding:var(--ds-spacing-6) var(--ds-spacing-8) var(--ds-spacing-8);border:1px solid transparent;border-top-color:var(--ink);border-radius:0}
-.wk-landing .price.is-pick{border-color:var(--ink);border-radius:var(--r);background:var(--field)}
-.wk-landing .price-lbl{display:flex;justify-content:space-between;align-items:baseline;gap:var(--ds-spacing-4)}
-.wk-landing .price-lbl .pick{color:var(--ink)}
-.wk-landing .amount{margin-top:var(--ds-spacing-6);font-size:var(--t-display);line-height:1.02;letter-spacing:-.03em}
-.wk-landing .amount-per{font-size:var(--t-lede);letter-spacing:0;color:var(--meaning)}
-.wk-landing .price-sum{margin-top:var(--ds-spacing-4);font-size:var(--t-read);line-height:1.45;color:var(--label);max-width:22em}
-.wk-landing .includes{margin-block:var(--ds-spacing-6) var(--ds-spacing-8);border-top:1px solid var(--rule)}
-.wk-landing .includes li{display:flex;justify-content:space-between;align-items:baseline;gap:var(--ds-spacing-4);padding-block:var(--ds-spacing-3);border-bottom:1px solid var(--rule)}
-.wk-landing .inc-k{font:400 var(--t-label)/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--label)}
-.wk-landing .inc-v{font-size:var(--t-read);line-height:1.45;text-align:right}
-.wk-landing .price .btn{justify-self:start;align-self:end}
-.wk-landing .price .btn-line{height:var(--ds-spacing-control-height);padding:0 var(--ds-spacing-6);font-size:var(--t-read)}
-
-/* 9 · questions (revise round 4b): every question with its answer open at rest, in two columns that scan as rows — one to three plain sentences each */
-/* revise round 8, the author: "use the traditional way to show the faq … aligned towards right side, leaving a white space in the left".
-   One stacked list in seven of the twelve columns, ending on the container’s right edge like the head row above it; the left of the container stays open under the section label. Answers stay open — no accordion (the author’s round 4b decision). */
-/* revise round 21, the critic (three jurors named this the page’s weakest screen): the white space stays, the heading comes down into it — head block at the top of the open left column, level with the first question’s row, with the way out under it. The rows keep their width and their right edge. */
-.wk-landing .qs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,var(--ds-spacing-measure));column-gap:var(--col-gap);align-items:start}
-.wk-landing .qs-head{display:block;padding-top:var(--ds-spacing-7)}
-.wk-landing .qs-head .label{font-size:var(--t-detail);line-height:1.4;letter-spacing:0;color:var(--label)}
-.wk-landing .qs-head > h2{max-width:none;margin-top:var(--ds-spacing-5);text-align:left}
-.wk-landing .qs-esc{margin-top:var(--ds-spacing-8);font-size:var(--t-lede);line-height:1.45;color:var(--meaning);max-width:var(--ds-spacing-measure-lede)}
-.wk-landing .qs-esc a{text-underline-offset:3px;text-decoration-thickness:1px;color:var(--ink)}
-.wk-landing .qs-esc a:hover{color:var(--ink-hover)}
-.wk-landing .faq{border-bottom:1px solid var(--rule)}
-.wk-landing .faq-q{padding:var(--ds-spacing-7) 0 var(--ds-spacing-8);border-top:1px solid var(--rule)}
-.wk-landing .faq-q dt{font:500 var(--t-name)/1.35 var(--sans);letter-spacing:-.005em;text-wrap:balance}
-.wk-landing .faq-q dd{margin:var(--ds-spacing-3) 0 0;font-size:var(--t-read);line-height:1.55;text-wrap:pretty}
-
-/* 10 · closing: the line and the form on the left; on the right, the result card with the visitor's own website in it as they type (revise round 3) */
-.wk-landing .close-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--fold-gap);align-items:center}
-.wk-landing .closing h2{font-size:var(--t-display);line-height:1.02;letter-spacing:-.03em}
-.wk-landing .closing h2 span{display:block}
-.wk-landing .close-act .rate{margin-top:var(--ds-spacing-10)}
-.wk-landing .yours{display:flex;flex-direction:column}
-.wk-landing .yours-q{margin-top:var(--ds-spacing-5);font-size:var(--t-name);line-height:1.4;letter-spacing:-.01em}
-.wk-landing .yours-rows{margin-top:var(--ds-spacing-4)}
-.wk-landing .yours-wait{font:400 var(--t-detail)/1 var(--mono);color:var(--label)}
-.wk-landing .yours-stats{margin-top:var(--ds-spacing-5)}
-
-/* 11 · footer: quiet, on the page's own paper */
-.wk-landing .foot{border-top:1px solid var(--ink);padding-block:var(--ds-spacing-12) var(--ds-spacing-10)}
-.wk-landing .foot-grid{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);column-gap:var(--col-gap);align-items:start}
-.wk-landing .foot-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:var(--col-gap)}
-.wk-landing .foot-links li + li{margin-top:var(--ds-spacing-2)}
-.wk-landing .foot-links a{display:inline-block;padding-block:var(--ds-spacing-1);font-size:var(--t-detail);line-height:1.4;color:var(--meaning);text-decoration:none;transition:color 150ms ease}
-.wk-landing .foot-links a:hover{color:var(--ink)}
-.wk-landing .legal{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--ds-spacing-4);margin-top:var(--ds-spacing-16);padding-top:var(--ds-spacing-5);border-top:1px solid var(--rule);font-size:var(--t-detail);line-height:1.4;color:var(--label)}
-.wk-landing .social{display:flex;gap:var(--ds-spacing-2)}
-.wk-landing .social a{display:grid;place-items:center;width:var(--ds-spacing-10);height:var(--ds-spacing-10);border-radius:var(--r);color:var(--label);transition:color 150ms ease}
-.wk-landing .social a:hover{color:var(--ink)}
-.wk-landing .social svg{width:20px;height:20px}
-
-@media (max-width:900px){
-  .wk-landing .site nav{display:none}
-  .wk-landing .foot-grid{grid-template-columns:minmax(0,1fr);row-gap:var(--ds-spacing-8)}
-  .wk-landing .foot-links{grid-template-columns:minmax(0,1fr) minmax(0,1fr);row-gap:var(--ds-spacing-6)}
-  .wk-landing .frame{display:block}
-  .wk-landing .frame > h2{max-width:none;margin-top:var(--ds-spacing-5);text-align:left;text-wrap:wrap}
-  .wk-landing .frame > h2 span{text-wrap:wrap}
-  .wk-landing .frame .label{font-size:var(--t-detail);line-height:1.4;letter-spacing:0;color:var(--label)}
-  /* round 3 sections, one column */
-  .wk-landing .gpt-row{grid-template-columns:minmax(0,1fr);row-gap:var(--ds-spacing-8)}
-  .wk-landing .gpt-thread{padding:var(--ds-spacing-6) var(--ds-spacing-4) var(--ds-spacing-5)}
-  .wk-landing .gpt-user{max-width:88%}
-  .wk-landing .gpt-list li{grid-template-columns:var(--ds-spacing-7) minmax(0,1fr)}
-  .wk-landing .gpt-src{margin-left:0}
-  .wk-landing .gpt-compose{margin-inline:var(--ds-spacing-4)}
-  .wk-landing .rv{grid-template-columns:minmax(0,1fr);row-gap:var(--ds-spacing-10)}
-  .wk-landing .site-row li{grid-template-columns:minmax(0,1fr) 3rem;column-gap:var(--ds-spacing-4);row-gap:var(--ds-spacing-2);padding-block:var(--ds-spacing-4)}
-  .wk-landing .site-row .host{grid-area:1 / 1}
-  .wk-landing .site-row .st-tag{grid-area:2 / 1}
-  .wk-landing .site-row .sv{grid-area:1 / 2}
-  .wk-landing .site-row .sv-track{grid-area:3 / 1 / auto / -1;margin-top:var(--ds-spacing-1)}
-  .wk-landing .site-row .sv-bar{height:10px}
-  .wk-landing .sites-row{grid-template-columns:minmax(0,1fr);row-gap:var(--ds-spacing-5);margin-top:var(--ds-spacing-12)}
-  .wk-landing .sites-lbl{flex-direction:row;flex-wrap:wrap;justify-content:space-between;column-gap:var(--ds-spacing-4);padding-top:0}
-  .wk-landing .sites{width:auto;margin:0}
-  .wk-landing .tr-track{grid-template-columns:minmax(0,.5fr) repeat(2,minmax(0,1fr))}
-  .wk-landing .tr-n{font-size:var(--t-shown)}
-  .wk-landing .tr-cards{grid-template-columns:minmax(0,1fr);row-gap:var(--ds-spacing-8)}
-  .wk-landing .tr-cards > li{padding-right:0}
-  .wk-landing .tr-card:first-child{grid-column:1}
-  .wk-landing .tr-note{margin-left:0}
-  .wk-landing .qs{grid-template-columns:minmax(0,1fr);row-gap:var(--frame-gap)}
-  .wk-landing .qs-head{padding-top:0}
-  .wk-landing .qs-esc{margin-top:var(--ds-spacing-6);font-size:var(--t-read)}
-  .wk-landing .faq-q dt{font-size:var(--t-read)}
-  .wk-landing .sc-whole{padding-block:var(--ds-spacing-6) var(--ds-spacing-10)}
-  .wk-landing .sc-strip{margin-top:var(--ds-spacing-6)}
-  .wk-landing .sc-parts{grid-template-columns:minmax(0,1fr);row-gap:var(--ds-spacing-6);margin-top:var(--ds-spacing-10)}
-  .wk-landing .sc-part{grid-row:auto;grid-template-rows:none;row-gap:var(--ds-spacing-6);padding:var(--ds-spacing-6) var(--ds-spacing-4) var(--ds-spacing-8)}
-  .wk-landing .sc-ans li{grid-template-columns:minmax(0,1fr) 2.25rem;column-gap:var(--ds-spacing-4);row-gap:var(--ds-spacing-2);padding-block:var(--ds-spacing-5)}
-  .wk-landing .sc-ans .sc-quote{grid-column:1 / -1}
-  .wk-landing .sc-pos li{grid-template-columns:2.5rem 2.5rem minmax(0,1fr);column-gap:var(--ds-spacing-4)}
-  .wk-landing .sc-cl li{grid-template-columns:minmax(0,1fr);row-gap:var(--ds-spacing-3);padding-block:var(--ds-spacing-5)}
-  .wk-landing .sc-cl .sc-verdict{grid-column:1}
-  .wk-landing .sc-ck{grid-template-columns:minmax(0,1fr);row-gap:var(--ds-spacing-8)}
-  .wk-landing .mo-week{grid-template-columns:minmax(0,1fr);grid-template-rows:none;row-gap:var(--ds-spacing-10);margin-top:var(--ds-spacing-10)}
-  .wk-landing .mo-step{grid-row:auto;display:block}
-  .wk-landing .mo-week > :nth-child(1),.wk-landing .mo-week > :nth-child(2),.wk-landing .mo-week > :nth-child(3),.wk-landing .mo-week > .mo-again{grid-area:auto;justify-self:start;text-align:left}
-  .wk-landing .mo-day{padding-top:0}
-  .wk-landing .mo-day::before{display:none}
-  .wk-landing .mo-day{margin-bottom:var(--ds-spacing-2)}
-  .wk-landing .mo-vis{margin-top:var(--ds-spacing-5)}
-  .wk-landing .mo-month{margin-top:var(--ds-spacing-12);padding-top:var(--ds-spacing-8)}
-  .wk-landing .mo-t{flex-wrap:wrap;row-gap:var(--ds-spacing-1)}
-  .wk-landing .run{grid-template-columns:auto minmax(0,1fr) auto 2rem;column-gap:var(--ds-spacing-3);row-gap:var(--ds-spacing-2);padding-block:var(--ds-spacing-3)}
-  .wk-landing .run-w{font-size:var(--t-detail)}
-  .wk-landing .run-bar{grid-column:1/-1;grid-row:2;height:20px}
-  .wk-landing .run-n{font-size:var(--t-read)}
-  .wk-landing .mo-note{margin-top:var(--ds-spacing-5)}
-  .wk-landing .wk-ask li{padding-block:var(--ds-spacing-2)}
-  .wk-landing .prices{grid-template-columns:minmax(0,1fr);grid-template-rows:none;row-gap:var(--ds-spacing-8)}
-  .wk-landing .price{grid-row:auto;display:flex;flex-direction:column;padding:var(--ds-spacing-5) var(--ds-spacing-5) var(--ds-spacing-6)}
-  .wk-landing .price .btn{align-self:stretch;height:var(--ds-spacing-control-height-phone)}
-  .wk-landing .close-grid{grid-template-columns:minmax(0,1fr);row-gap:var(--ds-spacing-10)}
-  .wk-landing .kv div{grid-template-columns:6.5rem minmax(0,1fr);column-gap:var(--ds-spacing-3)}
-  .wk-landing .hw{grid-template-columns:minmax(0,1fr);grid-template-rows:none}
-  .wk-landing .hw-btn,.wk-landing .hw-pane{grid-column:1;grid-row:auto}
-  .wk-landing .hw-btn{margin-bottom:var(--ds-spacing-1);padding:var(--ds-spacing-4) var(--ds-spacing-4) var(--ds-spacing-5)}
-  .wk-landing .hw-btn[aria-pressed="true"]::after{display:none}
-  .wk-landing .hw-pane{display:none}
-  .wk-landing .hw-pane.is-on{display:flex;opacity:1;visibility:visible;transition:none;margin:var(--ds-spacing-2) 0 var(--ds-spacing-6);padding:0 var(--ds-spacing-5) var(--ds-spacing-6)}
-  .wk-landing .hw-body{margin-top:var(--ds-spacing-5)}
-  .wk-landing .hw-rivals,.wk-landing .hw-qfoot{margin-top:var(--ds-spacing-8)}
-  .wk-landing .hw-page,.wk-landing .hw-page:first-child,.wk-landing .hw-page:last-child{grid-template-columns:minmax(0,1fr);row-gap:var(--ds-spacing-2);padding:var(--ds-spacing-3) 0}
-  .wk-landing .hw-page + .hw-page{border-left:0;border-top:1px solid var(--rule)}
-  .wk-landing .hw-name{font-size:var(--t-title)}
-  .wk-landing .hw-pages{grid-template-columns:minmax(0,1fr)}
-  .wk-landing .hw-who,.wk-landing .hw-score{padding-top:0}
-  .wk-landing .hw-what,.wk-landing .hw-bubble,.wk-landing .hw-pages .pv-text{font-size:var(--t-name)}
-  .wk-landing .hw-fixes{margin-top:var(--ds-spacing-5)}
-  .wk-landing .per-ai li{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;row-gap:0;padding-block:var(--ds-spacing-1-5)}
-  .wk-landing .per-ai .pbar{grid-column:1 / -1;grid-row:2;height:12px}
-  /* revise round 21: who it is for belongs in the first viewport, so the lede follows the headline and the form follows it (the record still lands under both) */
-  .wk-landing .fold{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "lede" "form" "rec";grid-template-rows:auto;min-height:0;padding-block:var(--ds-spacing-6) var(--ds-spacing-18)}
-  .wk-landing .fold h1{margin-bottom:0}
-  .wk-landing .fold-form{margin-top:var(--ds-spacing-7);max-width:none}
-  .wk-landing .rate{grid-template-columns:minmax(0,1fr);grid-template-rows:none;row-gap:var(--ds-spacing-2-5)}
-  .wk-landing .field{grid-row:auto;display:block}
-  .wk-landing .field label{display:block;margin-bottom:var(--ds-spacing-2)}
-  .wk-landing .field input,.wk-landing .market select,.wk-landing .rate .btn{height:var(--ds-spacing-control-height-phone)}
-  .wk-landing .market{grid-row:auto;grid-column:auto;grid-template-columns:minmax(0,1fr);margin-top:0}
-  .wk-landing .rate .btn,.wk-landing .fold-form .rate .btn{grid-row:auto;width:100%;justify-self:stretch}
-  /* the fold and closing cards: the sheet's 24px inline padding inset their content 25px each side of a 358px column, which reads as an object centred inside the column (NOT THE FULL WIDTH at 390). Phone padding only — nothing else in either card changed (revise round 9, follow-up) */
-  .wk-landing .qrec.sheet,.wk-landing .yours.sheet{padding-inline:var(--ds-spacing-4)}
-  .wk-landing .qrec{margin-top:var(--ds-spacing-6)}
-  .wk-landing .qindex{margin:var(--ds-spacing-2-5) 0 var(--ds-spacing-6)}
-  /* the lede now sits between the headline and the form (revise round 21), so it is read at the phone's own reading size and the record still opens inside the first viewport */
-  .wk-landing .fold .lede{padding-top:0;margin-top:var(--ds-spacing-6);max-width:none;font-size:var(--t-read-phone)}}
-@media (max-width:480px){ .wk-landing .q{min-height:4lh}}
+.wk-landing h1,.wk-landing h2,.wk-landing h3{margin:0;font-family:var(--font-display);font-weight:var(--display-weight);letter-spacing:var(--display-track);line-height:var(--display-leading);color:inherit}
+.wk-landing p{margin:0}
+.wk-landing .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wk-landing .skip{position:absolute;left:-999px;top:8px}
+.wk-landing .skip:focus{left:8px;z-index:20;background:var(--ink);color:var(--page);padding:8px 12px;border-radius:var(--r-btn)}
+.wk-landing :focus-visible{outline:2px solid var(--you);outline-offset:3px}
+.wk-landing .wrap{max-width:var(--wrap);margin:0 auto;padding:0 var(--gut)}
+.wk-landing .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--gap)}
+.wk-landing .span-4{grid-column:span 4}
+.wk-landing .span-5{grid-column:span 5}
+.wk-landing .span-7{grid-column:span 7}
+.wk-landing .head{width:100%}
+.wk-landing .kicker{font-size:14px;font-weight:600;color:var(--you);margin-bottom:14px}
+.wk-landing .head h2{font-size:44px;text-wrap:balance}
+.wk-landing .head .sub{margin-top:18px;font-size:18px;color:var(--muted)}
+.wk-landing .head.c{text-align:center;margin-bottom:var(--head-gap)}
+.wk-landing .head.c h1,.wk-landing .head.c h2,.wk-landing .head.c .sub{max-width:820px;margin-left:auto;margin-right:auto}
+.wk-landing .head.c .sub{max-width:640px}
+.wk-landing .head.l{align-self:center}
+.wk-landing .frame{position:relative;margin:0;overflow:hidden;border-radius:var(--r);background:var(--card);box-shadow:var(--ring),var(--shadow)}
+.wk-landing .frame.is-dark{background:var(--night);box-shadow:var(--ring-dark),0 30px 80px -30px rgba(0,0,0,.6)}
+.wk-landing .frame img{width:100%;height:auto}
+.wk-landing .frame-full{width:100%;max-width:1376px;aspect-ratio:1176/735}
+.wk-landing .frame-wide{width:100%;max-width:793px;aspect-ratio:676/507}
+.wk-landing .frame-narrow{width:100%;max-width:443px;aspect-ratio:374/497}
+.wk-landing .frame picture{display:block;width:100%}
+.wk-landing .btn{display:inline-flex;align-items:center;justify-content:center;height:48px;padding:0 22px;border-radius:var(--r-btn);font:500 16px/1 var(--font-text);text-decoration:none;border:0;cursor:pointer;white-space:nowrap;transition:background .15s}
+.wk-landing .btn-sm{height:38px;padding:0 16px;font-size:14px}
+.wk-landing .btn-ink{background:var(--ink);color:var(--page)}
+.wk-landing .btn-ink:hover{background:var(--ink-2)}
+.wk-landing .btn-line{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.wk-landing .btn-line:hover{background:var(--sunken)}
+.wk-landing .btn-paper{background:var(--page);color:var(--ink)}
+.wk-landing .btn-paper:hover{background:#fff}
+.wk-landing .rate{display:flex;gap:10px;margin-top:30px}
+.wk-landing .rate input{flex:1 1 0;min-width:0;height:48px;padding:0 16px;border:0;border-radius:var(--r-btn);background:var(--card);box-shadow:inset 0 0 0 1px var(--line);font:400 16px var(--font-text);color:var(--ink)}
+.wk-landing .rate input::placeholder{color:#87837c}
+.wk-landing .rate input:focus{outline:2px solid var(--you);outline-offset:0}
+.wk-landing .fine{margin-top:12px;font-size:14px;color:var(--muted)}
+.wk-landing .nav{position:sticky;top:0;z-index:10;background:rgba(247,243,236,.86);backdrop-filter:saturate(1.4) blur(12px);-webkit-backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid transparent;transition:border-color .2s}
+.wk-landing .nav.scrolled{border-bottom-color:var(--line)}
+.wk-landing .nav-in{max-width:var(--wrap);margin:0 auto;padding:0 var(--gut);height:64px;display:flex;align-items:center;gap:32px}
+.wk-landing .brand{display:inline-flex;color:var(--ink)}
+.wk-landing .logo{height:20px;width:auto}
+.wk-landing .nav nav{display:flex;gap:28px;margin:0 auto}
+.wk-landing .nav nav a,.wk-landing .nav-login{font-size:14px;font-weight:500;color:var(--muted);text-decoration:none}
+.wk-landing .nav nav a:hover,.wk-landing .nav-login:hover{color:var(--ink)}
+.wk-landing .nav-act{display:flex;align-items:center;gap:20px}
+.wk-landing .nav nav{align-items:center}
+.wk-landing .dd{position:relative}
+.wk-landing .dd-b{display:inline-flex;align-items:center;gap:6px;padding:10px 0;border:0;background:none;cursor:pointer;font:500 14px/1 var(--font-text);color:var(--muted)}
+.wk-landing .dd-b svg{width:10px;height:10px;transition:transform .2s}
+.wk-landing .dd:hover .dd-b,.wk-landing .dd.open .dd-b{color:var(--ink)}
+.wk-landing .dd:hover .dd-b svg,.wk-landing .dd.open .dd-b svg{transform:rotate(180deg)}
+.wk-landing .dd-p{position:absolute;left:50%;top:100%;padding-top:12px;transform:translate(-50%,6px);opacity:0;visibility:hidden;transition:opacity .16s,transform .16s,visibility .16s}
+.wk-landing .dd:hover .dd-p,.wk-landing .dd.open .dd-p{opacity:1;visibility:visible;transform:translate(-50%,0)}
+.wk-landing .dd-in{display:grid;gap:2px;width:300px;padding:8px;background:var(--card);border-radius:16px;box-shadow:0 24px 60px -24px rgba(28,25,21,.4),0 0 0 1px var(--line)}
+.wk-landing .dd-in.dd-two{grid-template-columns:1fr 1fr;width:580px}
+.wk-landing .nav nav .dd-in a{display:block;padding:12px 14px;border-radius:10px}
+.wk-landing .nav nav .dd-in a:hover,.wk-landing .nav nav .dd-in a:focus-visible{background:var(--sunken)}
+.wk-landing .dd-in b{display:block;font-size:15px;font-weight:500;line-height:1.3;color:var(--ink)}
+.wk-landing .dd-in span{display:block;margin-top:3px;font-size:13px;line-height:1.4;color:var(--muted)}
+.wk-landing .menu-p{max-height:calc(100vh - 80px);overflow:auto}
+.wk-landing .menu-h{padding:12px 14px 4px;font-size:13px;font-weight:600;color:var(--you)}
+.wk-landing .menu-p .menu-login{margin-top:6px;border-top:1px solid var(--line);border-radius:0 0 8px 8px}
 @media (prefers-reduced-motion:reduce){
-  .wk-landing{scroll-behavior:auto}
-  .wk-landing .btn,.wk-landing .qrec.out .q,.wk-landing .qrec.out .answers,.wk-landing .field input,.wk-landing .site nav a{transition:none}
-  .wk-landing .btn:active,.wk-landing .st-btn:active{transform:none}
-  .wk-landing .stairs.is-all .tr-seg:last-child .tr-n{transform:none}
-  .wk-landing .tr-fill,.wk-landing .tr-n,.wk-landing .st-btn,.wk-landing .faq-chev,.wk-landing .hw-btn,.wk-landing .hw-pane,.wk-landing .hw-pane.is-on{transition:none}}
-/* Three rules reach outside .wk-landing. Each is inert unless the landing is
-   the page, because each is written against the landing being in the document. */
-/* the source set these on html and body, which cannot be scoped to an element:
-   the paper (--ds-color-background, which lives on .wk-landing and so cannot be
-   read from here) and the smooth scroll the section anchors are written for. */
-body:has(.wk-landing){background:#f7f3ec}
-html:has(.wk-landing){scroll-behavior:smooth}
-@media (prefers-reduced-motion:reduce){html:has(.wk-landing){scroll-behavior:auto}}
-/* the one rule the static page did not need: the API's own error, where the design
-   leaves room for a line under the form — its reassurance line. */
-.wk-landing .terms.is-err{color:var(--error)}
+  .wk-landing .dd-p,.wk-landing .dd-b svg{transition:none}
+}
+.wk-landing .fold{padding:64px 0 56px;background:linear-gradient(180deg,var(--page) 0,var(--page) 55%,var(--sunken) 100%)}
+.wk-landing .fold h1{font-size:60px;line-height:1.04;max-width:900px;text-wrap:balance}
+.wk-landing .fold h1 em{font-style:normal;color:var(--you)}
+.wk-landing .fold .rate{max-width:640px;margin-left:auto;margin-right:auto}
+.wk-landing .hero{align-items:center;margin-bottom:var(--head-gap)}
+.wk-landing .hero h1{max-width:none;text-wrap:balance}
+.wk-landing .hero .sub{margin-top:0}
+.wk-landing .hero .rate{max-width:none;margin-left:0;margin-right:0;flex-wrap:wrap;margin-top:24px}
+.wk-landing .hero .rate input{flex:1 1 160px}
+.wk-landing .hero .rate .btn{flex:1 1 100%}
+@media (min-width:701px){
+  .wk-landing .fold .frame-full{aspect-ratio:1376/768}
+}
+@media (max-width:700px){
+  .wk-landing .fold .frame-full{aspect-ratio:350/497}
+}
+.wk-landing .fold .frame-full{animation:rise .9s cubic-bezier(.23,1,.32,1) both}
+@keyframes rise{from{transform:translateY(28px);opacity:0}to{transform:none;opacity:1}}
+.wk-landing .engines{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--card)}
+.wk-landing .engines .wrap{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,9fr);column-gap:var(--gap);align-items:center}
+.wk-landing .engines .eng-label{font-size:15px;line-height:1.4;font-weight:500;color:var(--ink-2);max-width:230px}
+.wk-landing .engines ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.5fr)}
+.wk-landing .engines li{display:flex;align-items:center;justify-content:center;gap:12px;padding:30px 12px;border-left:1px solid var(--line);font-size:17px;font-weight:500;white-space:nowrap}
+.wk-landing .engines svg{flex:none;width:28px;height:28px}
+.wk-landing .fold .sample{margin:20px auto 0;max-width:560px;text-align:center;font-size:14px;color:var(--muted)}
+.wk-landing section{padding:var(--sec) 0}
+.wk-landing section.fold{padding-top:64px}
+.wk-landing{--amber:#f1e2c4; --amber-ink:#6b4a12; --win:#dcebdf; --win-ink:#2d6a3e; --lose:#f3dada; --lose-ink:#9a3434; --deep-sand:#ece2d1; --r-stage:24px; --lift:0 1px 2px rgba(28,25,21,.06), 0 18px 40px -18px rgba(28,25,21,.28)}
+.wk-landing .stage{border-radius:var(--r-stage);padding:48px}
+.wk-landing .st-wash{background:#cfe0de}
+.wk-landing .st-you{background:var(--you);color:#f7f3ec}
+.wk-landing .st-ink{background:var(--night);color:var(--night-text)}
+.wk-landing .st-amber{background:var(--amber)}
+.wk-landing .st-sand{background:var(--deep-sand)}
+.wk-landing .tag{display:inline-block;font-style:normal;font-size:14px;font-weight:500;padding:3px 9px;border-radius:5px;white-space:nowrap}
+.wk-landing .tag.win{background:var(--win);color:var(--win-ink)}
+.wk-landing .tag.lose{background:var(--lose);color:var(--lose-ink)}
+.wk-landing .tag.amber{background:var(--amber);color:var(--amber-ink)}
+.wk-landing .head.row{display:flex;justify-content:space-between;align-items:flex-end;gap:48px;margin-bottom:var(--head-gap)}
+.wk-landing .head.row h2{max-width:760px}
+.wk-landing .head.row .sub{margin:0;max-width:400px;text-align:right}
+.wk-landing .head.l:not(.span-5){margin-bottom:var(--head-gap);max-width:820px}
+.wk-landing .flow{list-style:none;margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:24px;row-gap:0}
+.wk-landing .flow>li{display:grid;grid-template-rows:subgrid;grid-row:span 3}
+.wk-landing .piece{background:var(--card);border-radius:16px;box-shadow:var(--lift);padding:24px;height:236px;display:flex;flex-direction:column;gap:12px}
+.wk-landing .big{font:500 64px/1 var(--font-display);letter-spacing:-.04em;display:flex;align-items:baseline;gap:8px}
+.wk-landing .big small{font:400 16px/1 var(--font-mono);letter-spacing:0;color:var(--muted)}
+.wk-landing .big.you{color:var(--you)}
+.wk-landing .q{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0 0;font-size:16px}
+.wk-landing .big+.q{margin-top:auto}
+.wk-landing .q{flex-direction:column;align-items:flex-start;gap:10px}
+.wk-landing .q span{font-size:18px;line-height:1.35}
+.wk-landing .marks{list-style:none;margin:auto 0 4px;padding:0;display:flex;justify-content:space-between}
+.wk-landing .marks svg{width:40px;height:40px;display:block}
+.wk-landing .trio{margin:auto 0 0;display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;border-top:1px solid var(--line);padding-top:12px}
+.wk-landing .trio dt{font-size:14px;line-height:1.3;color:var(--muted)}
+.wk-landing .trio dd{margin:4px 0 0;font:500 26px/1 var(--font-display)}
+.wk-landing .fx{margin-top:auto;font-size:18px;font-weight:500;line-height:1.35}
+.wk-landing .piece{height:auto;min-height:268px}
+.wk-landing .qs{list-style:none;margin:auto 0 0;padding:0;display:flex;flex-direction:column}
+.wk-landing .qs li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.3}
+.wk-landing .qs li span{min-width:0}
+.wk-landing .gains{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.wk-landing .gains li{display:grid;grid-template-columns:34px 1fr;align-items:center;gap:8px}
+.wk-landing .gains b{font:500 14px/1 var(--font-mono);color:var(--ink-2)}
+.wk-landing .gains li.on b{color:var(--you)}
+.wk-landing .gains li.on .meter i{background:var(--you)}
+.wk-landing .gains+.fx{font-size:16px}
+.wk-landing .flow h3{margin-top:24px;font-size:20px;line-height:1.25;letter-spacing:-.02em;text-wrap:balance}
+.wk-landing .flow h3 .ord{display:block;margin-bottom:6px;font:600 13px/1 var(--font-text);letter-spacing:.04em;text-transform:uppercase;color:var(--you)}
+.wk-landing .flow>li>p{margin-top:8px;font-size:16px;color:var(--ink-2)}
+.wk-landing .answers{background:var(--card);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.wk-landing .bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:auto auto;gap:24px}
+.wk-landing .cell{border-radius:var(--r-stage);padding:40px;position:relative}
+.wk-landing .cell-k{font-size:18px;font-weight:600;margin-bottom:24px}
+.wk-landing .c-answer{grid-column:span 7;grid-row:span 2;padding:40px 48px 48px}
+.wk-landing .c-rank{grid-column:span 5;display:flex;flex-direction:column}
+.wk-landing .c-src{grid-column:span 5}
+.wk-landing .huge{font:500 140px/.9 var(--font-display);letter-spacing:-.05em;color:var(--you-dark)}
+.wk-landing .cell-s{margin-top:16px;font-size:18px;color:var(--night-muted)}
+.wk-landing .chat{background:var(--page);color:var(--ink);border-radius:16px;box-shadow:0 30px 60px -24px rgba(0,0,0,.45);padding:24px 32px 32px}
+.wk-landing .chat header{display:flex;align-items:center;gap:10px;font-weight:600;font-size:16px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.wk-landing .chat header svg{width:22px;height:22px}
+.wk-landing .ask{margin:24px 0 0 auto;width:fit-content;max-width:85%;background:var(--sunken);padding:12px 18px;border-radius:16px 16px 4px 16px;font-size:18px}
+.wk-landing .reply{margin:24px 0 0;padding-left:28px;font-size:22px;line-height:1.45}
+.wk-landing .reply li{padding:6px 0}
+.wk-landing .reply li::marker{color:var(--muted);font-weight:500}
+.wk-landing .nm{background:var(--sunken);padding:1px 6px;border-radius:5px;font-weight:500}
+.wk-landing .nm.you{background:var(--you);color:#fff;font-weight:600;box-shadow:0 0 0 4px rgba(0,98,122,.18)}
+.wk-landing .srcs{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}
+.wk-landing .srcs span{font-size:16px;padding:5px 11px;border-radius:6px;background:var(--sunken);color:var(--ink-2)}
+.wk-landing .srcs span.you{background:var(--you-wash);color:var(--you);font-weight:500}
+.wk-landing .pin{position:absolute;top:36px;right:48px}
+.wk-landing .cell-foot{margin-top:28px;font-size:20px;color:rgba(247,243,236,.85)}
+.wk-landing .cell-foot b{color:#fff;font-weight:600}
+.wk-landing .pin .tag{width:fit-content;font-size:16px;padding:6px 14px;background:#f7f3ec;color:var(--you);font-weight:600}
+.wk-landing .bars{list-style:none;margin:0;padding:0}
+.wk-landing .bars li{display:grid;grid-template-columns:150px 1fr 32px;align-items:center;gap:14px;padding:10px 0;border-top:1px solid rgba(107,74,18,.18);font-size:16px}
+.wk-landing .meter{display:block;height:8px;border-radius:99px;background:rgba(107,74,18,.14);overflow:hidden}
+.wk-landing .meter i{display:block;height:100%;border-radius:99px;background:rgba(107,74,18,.42)}
+.wk-landing .bars b{font:500 20px/1 var(--font-display);text-align:right}
+.wk-landing .bars li.you span,.wk-landing .bars li.you b{color:var(--you);font-weight:600}
+.wk-landing .bars li.you .meter i,.wk-landing .ranked li.on .meter i{background:var(--you)}
+.wk-landing .rivals{background:var(--night);color:var(--night-text)}
+.wk-landing .rivals .kicker{color:var(--you-dark)}
+.wk-landing .rivals .sub{margin-top:18px;font-size:18px;color:var(--night-muted);max-width:520px}
+.wk-landing .riv-head h2{font-size:46px;max-width:760px;text-wrap:balance}
+.wk-landing .riv-head{display:flex;justify-content:space-between;align-items:flex-end;gap:48px;margin-bottom:56px}
+.wk-landing .duel{margin:0;display:flex;gap:48px;padding-right:8px}
+.wk-landing .duel dt{display:flex;align-items:center;gap:10px;font-size:16px;color:var(--night-muted)}
+.wk-landing .duel .sw{width:14px;height:4px;border-radius:2px;background:var(--c)}
+.wk-landing .duel dd{margin:6px 0 0;font:500 88px/.9 var(--font-display);letter-spacing:-.05em;color:#e0857a}
+.wk-landing .duel .you dd{color:var(--you-dark)}
+.wk-landing .duel .you dt{color:var(--night-text)}
+.wk-landing .sov{margin:0}
+.wk-landing .sov svg,.wk-landing .climb svg{display:block;width:100%;height:auto;overflow:visible}
+.wk-landing .grid-l line{stroke:var(--night-line);stroke-width:1}
+.wk-landing .ax text{font:400 14px var(--font-mono);fill:var(--night-muted)}
+.wk-landing .ends text{font:500 16px var(--font-text)}
+.wk-landing .ends text.you{font-weight:600}
+.wk-landing .area{fill:rgba(91,174,202,.14)}
+.wk-landing .fx-stage{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:64px;align-items:center;padding:64px}
+.wk-landing .fixcard{background:var(--card);border-radius:20px;box-shadow:var(--lift),0 40px 80px -40px rgba(107,74,18,.45);padding:40px 44px}
+.wk-landing .fx-top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px}
+.wk-landing .gain{font:500 120px/.85 var(--font-display);letter-spacing:-.05em;color:var(--you);display:flex;align-items:baseline;gap:10px}
+.wk-landing .gain small{font:400 20px var(--font-mono);letter-spacing:0;color:var(--muted)}
+.wk-landing .fx-meta{font-size:16px;color:var(--muted);text-align:right;line-height:1.6}
+.wk-landing .fixcard h3{margin-top:32px;font-size:30px;line-height:1.15;letter-spacing:-.025em}
+.wk-landing .fx-q{margin-top:20px;padding:16px 18px;border-radius:12px;background:var(--page);box-shadow:var(--ring);font-size:16px}
+.wk-landing .fx-q span{display:block;margin-top:4px;color:var(--lose-ink);font-size:16px}
+.wk-landing .fx-btns{display:flex;gap:10px;margin-top:24px}
+.wk-landing .fx-btns span{white-space:nowrap;font-size:16px;font-weight:500;padding:9px 16px;border-radius:var(--r-btn)}
+.wk-landing .b-ink{background:var(--ink);color:var(--page)}
+.wk-landing .b-line{box-shadow:inset 0 0 0 1px var(--ink)}
+.wk-landing .fx-side h2{font-size:44px}
+.wk-landing .fx-side .sub{margin-top:16px;font-size:18px;color:var(--ink-2)}
+.wk-landing .fx-side .kicker{color:var(--amber-ink)}
+.wk-landing .ranked{list-style:none;margin:32px 0 32px;padding:0}
+.wk-landing .ranked li{display:grid;grid-template-columns:56px 1fr;column-gap:12px;row-gap:8px;padding:14px 0;border-top:1px solid rgba(107,74,18,.22);font-size:16px;align-items:baseline}
+.wk-landing .ranked b{font:500 22px/1 var(--font-display);color:var(--amber-ink)}
+.wk-landing .ranked .meter{grid-column:2}
+.wk-landing .ranked li.on b{color:var(--you)}
+.wk-landing .climb{position:relative;padding:48px 0 40px}
+.wk-landing .climb-n,.wk-landing .climb .week{margin-left:56px;margin-right:56px}
+.wk-landing .climb-n{display:flex;gap:40px;margin-bottom:8px}
+.wk-landing .climb svg{margin-top:24px}
+.wk-landing .climb-n p{display:flex;flex-direction:column}
+.wk-landing .climb-n span{font:400 14px var(--font-mono);color:var(--muted)}
+.wk-landing .climb-n b{font:500 96px/.95 var(--font-display);letter-spacing:-.05em;color:var(--muted)}
+.wk-landing .climb-n .you b{color:var(--you)}
+.wk-landing .climb .grid-l line{stroke:rgba(28,25,21,.12)}
+.wk-landing .climb .ax text{fill:var(--muted)}
+.wk-landing .score{fill:none;stroke:var(--you);stroke-width:5;stroke-linecap:round}
+.wk-landing .dots circle{fill:var(--deep-sand);stroke:var(--you);stroke-width:2.5}
+.wk-landing .dots .last{fill:var(--you);stroke:#fff;stroke-width:3}
+.wk-landing .climb.is-wait .score{stroke-dasharray:1;stroke-dashoffset:1}
+.wk-landing .climb.is-wait .dots,.wk-landing .climb.is-wait .flag{opacity:0}
+.wk-landing .climb.is-in .score{stroke-dasharray:1;stroke-dashoffset:0;transition:stroke-dashoffset 1.1s cubic-bezier(.4,0,.2,1)}
+.wk-landing .climb.is-in .dots,.wk-landing .climb.is-in .flag{opacity:1;transition:opacity .4s .8s}
+.wk-landing .flag{position:absolute;font-size:16px;font-weight:500;background:var(--card);padding:8px 14px;border-radius:10px;box-shadow:var(--lift);white-space:nowrap}
+.wk-landing .flag b{color:var(--you);font-size:22px;font-family:var(--font-display);margin-right:4px}
+.wk-landing .f-last{right:56px;top:150px}
+.wk-landing .f-mid{left:44%;top:390px}
+.wk-landing .week{margin:32px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:24px;border-top:1px solid rgba(28,25,21,.14);padding-top:24px}
+.wk-landing .week dt{font-size:14px;font-weight:600;color:var(--you)}
+.wk-landing .week dd{margin:4px 0 0;font-size:16px;color:var(--ink-2)}
+.wk-landing .week dd b{color:var(--ink);font-weight:600}
+.wk-landing .pricing{background:var(--sunken)}
+.wk-landing .plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap);align-items:stretch}
+.wk-landing .plan-card{background:var(--card);border-radius:var(--r);box-shadow:var(--ring);padding:34px 30px 30px;display:flex;flex-direction:column}
+.wk-landing .plan-card h3{font-size:20px}
+.wk-landing .price{margin-top:14px;font-size:14px;color:var(--muted)}
+.wk-landing .price b{display:block;font-family:var(--font-display);font-size:52px;line-height:1;font-weight:var(--display-weight);letter-spacing:-.04em;color:var(--ink);margin-bottom:6px}
+.wk-landing .for{margin-top:16px;font-size:14px;color:var(--muted);min-height:68px}
+.wk-landing .plan-card dl{margin:22px 0 28px;border-top:1px solid var(--line)}
+.wk-landing .plan-card dl div{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+.wk-landing .plan-card dt{color:var(--muted)}
+.wk-landing .plan-card dd{margin:0;font-weight:500;text-align:right}
+.wk-landing .plan-card .btn{margin-top:auto}
+.wk-landing .is-pick{background:var(--ink);color:var(--page);box-shadow:var(--shadow)}
+.wk-landing .is-pick .price,.wk-landing .is-pick .for,.wk-landing .is-pick dt{color:#c1bdb7}
+.wk-landing .is-pick .price b{color:var(--page)}
+.wk-landing .is-pick dl,.wk-landing .is-pick dl div{border-color:var(--ink-2)}
+.wk-landing .faq .head.l{align-self:start}
+.wk-landing .faq .head .sub a{color:var(--ink);font-weight:500}
+.wk-landing .faq-list{border-top:1px solid var(--line)}
+.wk-landing .faq-list details{border-bottom:1px solid var(--line)}
+.wk-landing .faq-list details p{max-width:68ch}
+.wk-landing .faq-list summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:24px;padding:22px 0;font-size:18px;font-weight:500}
+.wk-landing .faq-list summary::-webkit-details-marker{display:none}
+.wk-landing .faq-list summary::after{content:"";flex:none;width:10px;height:10px;margin-top:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);transition:transform .2s}
+.wk-landing .faq-list details[open] summary::after{transform:rotate(-135deg);margin-top:12px}
+.wk-landing .faq-list details p{padding:0 40px 24px 0;font-size:16px;color:var(--muted)}
+.wk-landing .compare{background:var(--sunken)}
+.wk-landing .compare .head .sub{max-width:560px}
+.wk-landing .cmp-card{background:var(--card);border-radius:var(--r-stage);padding:12px 12px 4px;box-shadow:var(--lift)}
+.wk-landing .cmp{width:100%;border-collapse:separate;border-spacing:0;font-size:16px;line-height:1.4}
+.wk-landing .cmp th,.wk-landing .cmp td{text-align:left;vertical-align:middle;padding:22px 20px;border-top:1px solid var(--line)}
+.wk-landing .cmp thead th{border-top:0;padding:14px 20px 16px;font:500 13px/1 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.wk-landing .cmp tbody th{width:22%;font-size:18px;font-weight:600}
+.wk-landing .cmp td{width:19.5%;color:var(--ink-2)}
+.wk-landing .cmp .ct{display:flex;align-items:center;gap:14px;white-space:nowrap}
+.wk-landing .cmp .ct img{flex:none;width:40px;height:40px;border-radius:10px;box-shadow:0 0 0 1px rgba(28,25,21,.08)}
+.wk-landing .cmp tr.us th,.wk-landing .cmp tr.us td{background:var(--you);color:#fff;border-top:0;padding-top:28px;padding-bottom:28px;font-weight:500}
+.wk-landing .cmp tr.us th{border-radius:16px 0 0 16px}
+.wk-landing .cmp tr.us td:last-child{border-radius:0 16px 16px 0}
+.wk-landing .cmp tr.us b{font-size:22px;font-weight:600;letter-spacing:-.02em}
+.wk-landing .cmp tr.us small{display:block;margin-top:2px;font-size:14px;font-weight:400;color:rgba(255,255,255,.8)}
+.wk-landing .cmp tr.us .ct img{box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+.wk-landing .cmp .ce{display:flex;gap:6px;margin-bottom:8px}
+.wk-landing .cmp .ce svg{width:26px;height:26px;padding:4px;border-radius:8px;background:#fff;box-sizing:border-box}
+.wk-landing .cmp .cb{display:inline-block;background:#fff;color:var(--you);font-weight:600;border-radius:10px;padding:8px 12px}
+.wk-landing .cmp tr.us+tr th,.wk-landing .cmp tr.us+tr td{border-top:0}
+.wk-landing .cmp-note{margin-top:24px;font-size:14px;color:var(--muted)}
+.wk-landing .fit-grid{display:grid;grid-template-columns:7fr 5fr;gap:var(--gap)}
+.wk-landing .fit-grid>div{border-radius:var(--r-stage);padding:40px 44px}
+.wk-landing .fit-yes{background:#cfe0de}
+.wk-landing .fit-no{background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
+.wk-landing .fit-grid h3{font-size:22px;letter-spacing:-.02em;margin-bottom:18px}
+.wk-landing .fit-grid ul{list-style:none;margin:0;padding:0}
+.wk-landing .fit-grid li{position:relative;padding:14px 0 14px 38px;border-top:1px solid rgba(28,25,21,.12);font-size:18px;line-height:1.35}
+.wk-landing .fit-grid li::before{content:"";position:absolute;left:0;top:15px;width:22px;height:22px;border-radius:50%;background:var(--you) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/13px no-repeat}
+.wk-landing .fit-no li{color:var(--ink-2)}
+.wk-landing .fit-no li::before{background:var(--sunken) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c5752' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M7 12h10'/%3E%3C/svg%3E") center/13px no-repeat}
+.wk-landing .menu{display:none;position:relative}
+.wk-landing .menu summary{list-style:none;cursor:pointer;width:44px;height:44px;display:grid;place-items:center;border-radius:8px}
+.wk-landing .menu summary::-webkit-details-marker{display:none}
+.wk-landing .menu summary span,.wk-landing .menu summary span::before,.wk-landing .menu summary span::after{display:block;width:20px;height:2px;border-radius:2px;background:var(--ink);content:"";position:relative}
+.wk-landing .menu summary span::before{position:absolute;top:-6px}
+.wk-landing .menu summary span::after{position:absolute;top:6px}
+.wk-landing .menu-p{position:absolute;right:0;top:52px;min-width:220px;padding:8px;background:var(--card);border-radius:14px;box-shadow:0 20px 50px -20px rgba(0,0,0,.35),0 0 0 1px var(--line);display:flex;flex-direction:column}
+.wk-landing .menu-p a{padding:12px 14px;border-radius:8px;font-size:16px;font-weight:500;color:var(--ink);text-decoration:none}
+.wk-landing .menu-p a:hover{background:var(--sunken)}
+.wk-landing .rv{transform:translateY(18px);transition:transform .7s cubic-bezier(.23,1,.32,1)}
+.wk-landing .rv.in{transform:none}
+.wk-landing .tk-ask ul.rv{transform:none}
+.wk-landing .tk-ask ul.rv li{transform:translateY(14px);transition:transform .6s cubic-bezier(.23,1,.32,1)}
+.wk-landing .tk-ask ul.rv.in li{transform:none}
+.wk-landing .tk-ask ul.rv li:nth-child(2){transition-delay:.07s}
+.wk-landing .tk-ask ul.rv li:nth-child(3){transition-delay:.14s}
+.wk-landing .tk-ask ul.rv li:nth-child(4){transition-delay:.21s}
+.wk-landing .tk-ask ul.rv li:nth-child(5){transition-delay:.28s}
+.wk-landing .closing{padding:0 0 var(--sec)}
+.wk-landing .close-stage{background:var(--you);color:#f7f3ec;border-radius:var(--r-stage);padding:88px 48px 64px;text-align:center}
+.wk-landing .close-stage h2{max-width:900px;margin:0 auto;font-size:56px;text-wrap:balance}
+.wk-landing .close-stage h2 em{font-style:normal;color:#bfe3ee;overflow-wrap:anywhere}
+.wk-landing .close-stage .rate{max-width:760px;margin:40px auto 0}
+.wk-landing .close-stage .rate .btn{flex:none;padding:0 28px}
+.wk-landing .assure{list-style:none;margin:24px 0 0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:10px 32px;font-size:16px;color:rgba(247,243,236,.9)}
+.wk-landing .assure li{display:flex;align-items:center;gap:8px}
+.wk-landing .ticket{margin:56px 0 0;background:var(--card);color:var(--ink);border-radius:20px;box-shadow:0 40px 80px -36px rgba(0,0,0,.5);text-align:left;overflow:hidden}
+.wk-landing .ticket figcaption{padding:20px 28px;border-bottom:1px solid var(--line);font-size:16px;color:var(--ink-2)}
+.wk-landing .ticket figcaption b{color:var(--you);font-weight:600;overflow-wrap:anywhere}
+.wk-landing .tk{display:grid;grid-template-columns:5fr 11fr 4fr 4fr}
+.wk-landing .tk>div{padding:28px;border-left:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
+.wk-landing .tk>div:first-child{border-left:0}
+.wk-landing .tk-l{font-size:14px;font-weight:600;color:var(--ink-2)}
+.wk-landing .tk-s{margin-top:auto;padding-top:20px;font-size:14px;line-height:1.45;color:var(--muted)}
+.wk-landing .tk-big{margin-top:14px;display:flex;align-items:baseline;gap:8px;font:500 104px/0.9 var(--font-display);letter-spacing:-.05em;color:var(--ink)}
+.wk-landing .tk-big small{font:400 18px/1 var(--font-mono);letter-spacing:0;color:var(--muted)}
+.wk-landing .tk-big.you{color:var(--you)}
+.wk-landing .tk-ask{background:var(--amber)}
+.wk-landing .tk-ask ul{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.wk-landing .tk-ask li{background:var(--card);border-radius:14px;padding:16px 12px 14px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;box-shadow:0 1px 0 rgba(107,74,18,.12)}
+.wk-landing .tk-ask .lg svg{display:block;width:44px;height:44px}
+.wk-landing .tk-ask li b{font-size:14px;font-weight:600;line-height:1.25}
+.wk-landing .tk-ask li em{margin-top:auto;font-style:normal;font-size:13px;font-weight:500;color:var(--amber-ink);background:var(--amber);border-radius:99px;padding:3px 10px;white-space:nowrap}
+.wk-landing .tk-ask .tk-s{color:var(--amber-ink)}
+.wk-landing .tk-mono{margin-top:22px;display:flex}
+.wk-landing .tk-mono i{display:grid;place-items:center;width:56px;height:56px;margin-left:-14px;border-radius:50%;border:3px solid var(--card);background:var(--sunken);font:600 24px/1 var(--font-display);font-style:normal;color:var(--ink-2)}
+.wk-landing .tk-mono i:first-child{margin-left:0;background:var(--ink);color:var(--card)}
+.wk-landing .assure li::before{content:"";width:16px;height:16px;flex:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bfe3ee' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/contain no-repeat}
+.wk-landing .closing .kicker{color:#f7f3ec;opacity:.85}
+.wk-landing .closing .rate input{background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35);color:#fff}
+.wk-landing .closing .rate input::placeholder{color:rgba(247,243,236,.75)}
+.wk-landing .closing .rate input:focus{outline-color:#fff}
+.wk-landing .wins{margin:0;grid-column:6 / span 7;background:var(--card);color:var(--ink);border-radius:var(--r-stage);padding:36px 40px;box-shadow:0 40px 80px -30px rgba(0,0,0,.45)}
+.wk-landing .wins-k{font-size:18px;font-weight:600;margin-bottom:12px}
+.wk-landing .wrow{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px 24px;padding:16px 0;border-top:1px solid var(--line)}
+.wk-landing .wq{font-size:18px}
+.wk-landing .wn{font:500 28px/1 var(--font-display);letter-spacing:-.02em;display:flex;align-items:baseline;gap:8px}
+.wk-landing .wn small{font:400 16px var(--font-mono);color:var(--muted)}
+.wk-landing .wrow.top .wq{font-size:22px;font-weight:500}
+.wk-landing .wrow.top .wn{font-size:64px;color:var(--you);letter-spacing:-.04em}
+.wk-landing .wm{grid-column:1 / -1;display:flex;gap:10px}
+.wk-landing .wm svg{width:40px;height:40px}
+.wk-landing .foot{background:var(--night);color:var(--night-text);padding:72px 0 32px}
+.wk-landing .foot .brand{color:var(--night-text)}
+.wk-landing .foot-grid{display:grid;grid-template-columns:4fr 2fr 2fr 2fr 2fr;gap:40px var(--gap)}
+.wk-landing .foot-brand p{margin-top:18px;max-width:300px;font-size:14px;color:var(--night-muted)}
+.wk-landing .foot nav{display:flex;flex-direction:column;gap:10px}
+.wk-landing .foot nav h2{font-family:var(--font-text);font-size:14px;font-weight:600;letter-spacing:0;color:var(--night-text);margin-bottom:6px}
+.wk-landing .foot nav a{padding:3px 0;font-size:14px;color:var(--night-muted);text-decoration:none}
+.wk-landing .foot nav a:hover{color:var(--night-text)}
+.wk-landing .copy{margin:56px auto 0;width:calc(100% - 2*var(--gut));max-width:calc(var(--wrap) - 2*var(--gut));padding:24px 0 0;border-top:1px solid var(--night-line);font-size:14px;color:var(--night-muted)}
+.wk-landing .cta-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.wk-landing .close-stage .cta-row{justify-content:center;margin-top:40px}
+.wk-landing .hero .cta-row .btn{flex:1 1 auto}
+.wk-landing .btn-ghost{background:transparent;color:#f7f3ec;box-shadow:inset 0 0 0 1px rgba(247,243,236,.6)}
+.wk-landing .btn-ghost:hover{background:rgba(255,255,255,.12)}
+.wk-landing .faq-list details p a{color:var(--ink);font-weight:500}
+.wk-landing .week .subj{display:block;width:fit-content;margin-top:10px;padding:6px 12px;border-radius:8px;background:var(--card);box-shadow:var(--ring);font-size:14px;font-weight:500;color:var(--ink)}
+.wk-landing .sc-card{display:grid;grid-template-columns:3fr 9fr;gap:var(--gap);align-items:stretch;background:var(--card);border-radius:var(--r-stage);box-shadow:var(--ring);padding:48px}
+.wk-landing .sc-total{display:flex;flex-direction:column;justify-content:center;gap:16px}
+.wk-landing .sc-big{display:flex;align-items:baseline;gap:10px;font:500 152px/.85 var(--font-display);letter-spacing:-.06em}
+.wk-landing .sc-big small{font:400 20px/1 var(--font-mono);letter-spacing:0;color:var(--muted)}
+.wk-landing .sc-sum{font:400 15px var(--font-mono);color:var(--muted)}
+.wk-landing .sc-parts{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
+.wk-landing .sc-parts li{display:flex;flex-direction:column;background:var(--page);border-radius:16px;padding:24px 22px}
+.wk-landing .sc-n{display:flex;align-items:baseline;gap:8px;font:500 56px/1 var(--font-display);letter-spacing:-.04em}
+.wk-landing .sc-n small{font:400 15px/1 var(--font-mono);letter-spacing:0;color:var(--muted)}
+.wk-landing .sc-parts .meter{margin:18px 0 22px}
+.wk-landing .sc-parts .meter i{background:var(--you)}
+.wk-landing .sc-parts h3{font-size:18px;letter-spacing:-.01em;line-height:1.25}
+.wk-landing .sc-parts li>p:last-child{margin-top:8px;font-size:15px;line-height:1.45;color:var(--muted)}
+@media (max-width:1100px){
+  .wk-landing .sc-card{grid-template-columns:1fr;gap:32px}
+  .wk-landing .sc-parts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wk-landing .tk-ask ul{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media (max-width:700px){
+  .wk-landing .sc-card{padding:28px 20px}
+  .wk-landing .sc-big{font-size:104px}
+  .wk-landing .sc-parts{grid-template-columns:1fr;gap:12px}
+  .wk-landing .cta-row .btn{flex:1 1 100%}
+}
+@media (max-width:1100px){
+  .wk-landing .cmp-card{padding:8px}
+  .wk-landing .cmp thead{display:none}
+  .wk-landing .cmp,.wk-landing .cmp tbody,.wk-landing .cmp tr,.wk-landing .cmp th,.wk-landing .cmp td{display:block;width:auto}
+  .wk-landing .cmp tr{padding:20px 12px;border-top:1px solid var(--line)}
+  .wk-landing .cmp tr.us{padding:20px;border:0;border-radius:16px;background:var(--you)}
+  .wk-landing .cmp tr.us+tr{border-top:0}
+  .wk-landing .cmp th,.wk-landing .cmp td,.wk-landing .cmp tr.us th,.wk-landing .cmp tr.us td{border:0;padding:0;border-radius:0;background:none}
+  .wk-landing .cmp tbody th{width:auto;margin-bottom:14px}
+  .wk-landing .cmp tbody td{width:auto;display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;padding:6px 0}
+  .wk-landing .cmp td::before{content:attr(data-l);font:500 12px/1.7 var(--font-mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+  .wk-landing .cmp tr.us td::before{color:rgba(255,255,255,.75)}
+  .wk-landing .cmp tr.us td>*{grid-column:2}
+  .wk-landing .cmp tr.us td>b{grid-row:1}
+  .wk-landing .cmp tr.us td{padding:8px 0}
+  .wk-landing .cmp .ce{margin-bottom:0}
+  .wk-landing .tk{grid-template-columns:1fr 1fr}
+  .wk-landing .tk-ask{grid-column:1/-1;order:-1;border-left:0!important;border-bottom:1px solid var(--line)}
+  .wk-landing .tk-score{border-left:0!important}
+  .wk-landing .tk-rival,.wk-landing .tk-fix{border-top:1px solid var(--line)}
+  .wk-landing .tk-rival{border-left:0!important;grid-column:1/-1}
+  .wk-landing .tk>.tk-fix{grid-column:2;grid-row:2}
+  .wk-landing .tk-rival{grid-row:3}
+  .wk-landing .hero{display:block}
+  .wk-landing .hero-act{margin-top:24px;max-width:640px}
+  .wk-landing .foot-grid{grid-template-columns:minmax(0,3fr) repeat(4,minmax(0,2fr))}
+  .wk-landing .nav nav{display:none}
+  .wk-landing .menu{display:block}
+  .wk-landing .fit-grid{grid-template-columns:1fr}
+  .wk-landing .nav-act{margin-left:auto}
+  .wk-landing .grid>*{grid-column:1 / -1 !important}
+  .wk-landing .faq .grid,.wk-landing .closing .grid{row-gap:48px}
+  .wk-landing .flow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wk-landing .flow>li:nth-child(n+3)>.piece{margin-top:40px}
+  .wk-landing .engines .wrap{grid-template-columns:1fr;row-gap:0}
+  .wk-landing .engines .eng-label{max-width:none;padding:20px 0 4px;text-align:center}
+  .wk-landing .engines li:first-child{border-left:0}
+  .wk-landing .bento>*{grid-column:1 / -1 !important;grid-row:auto !important}
+  .wk-landing .riv-head,.wk-landing .head.row{flex-direction:column;align-items:flex-start;gap:24px}
+  .wk-landing .head.row .sub{text-align:left}
+  .wk-landing .fx-stage{grid-template-columns:1fr;gap:48px}
+}
+@media (max-width:860px){
+  .wk-landing .plans{grid-template-columns:1fr}
+}
+@media (max-width:700px){
+  .wk-landing{--gut:20px;--sec:80px;--head-gap:40px}
+  .wk-landing .nav-login{display:none}
+  .wk-landing .nav-in{gap:12px}
+  .wk-landing .nav-act{gap:6px}
+  .wk-landing .nav .brand{min-width:0}
+  .wk-landing .fold{padding-top:40px}
+  .wk-landing .fold h1{font-size:38px}
+  .wk-landing .head h2{font-size:32px}
+  .wk-landing .rate{flex-direction:column}
+  .wk-landing .rate input,.wk-landing .rate .btn{flex:none !important;width:100%}
+  .wk-landing .frame-full,.wk-landing .frame-wide{max-width:350px;aspect-ratio:350/525}
+  .wk-landing .frame-narrow{max-width:350px}
+  .wk-landing .frame{margin-left:auto;margin-right:auto}
+  .wk-landing .foot-grid{grid-template-columns:1fr 1fr}
+  .wk-landing .foot-brand{grid-column:1/-1}
+  .wk-landing .stage,.wk-landing .fx-stage,.wk-landing .climb,.wk-landing .cell,.wk-landing .c-answer{padding:24px}
+  .wk-landing .flow{grid-template-columns:1fr}
+  .wk-landing .flow>li+li>.piece{margin-top:40px}
+  .wk-landing .engines ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wk-landing .engines li:last-child{grid-column:1/-1}
+  .wk-landing .engines li{justify-content:flex-start;padding:16px 8px;border-left:0;border-top:1px solid var(--line)}
+  .wk-landing .big{font-size:52px}
+  .wk-landing .huge{font-size:96px}
+  .wk-landing .duel{gap:32px}
+  .wk-landing .duel dd{font-size:64px}
+  .wk-landing .gain{font-size:80px}
+  .wk-landing .fx-top{flex-direction:column}
+  .wk-landing .fx-meta{text-align:left}
+  .wk-landing .fixcard{padding:28px 24px}
+  .wk-landing .fixcard h3{font-size:24px}
+  .wk-landing .reply{font-size:18px}
+  .wk-landing .pin{position:static;margin-top:16px}
+  .wk-landing .bars li{grid-template-columns:120px 1fr 28px}
+  .wk-landing .climb-n b{font-size:64px}
+  .wk-landing .flag{display:none}
+  .wk-landing .week{grid-template-columns:1fr;gap:12px}
+  .wk-landing .close-stage{padding:56px 20px}
+  .wk-landing .close-stage h2{font-size:34px}
+  .wk-landing .tk>div{padding:20px}
+  .wk-landing .tk-ask ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wk-landing .tk-ask li:last-child{grid-column:1/-1}
+  .wk-landing .tk-big{font-size:72px}
+  .wk-landing .ticket figcaption{padding:16px 20px}
+  .wk-landing .sov .ax,.wk-landing .sov .ends text,.wk-landing .climb .ax{display:none}
+  .wk-landing .sov svg{margin-top:8px}
+}
+@media (prefers-reduced-motion:reduce){
+  .wk-landing,.wk-landing *,.wk-landing *::before,.wk-landing *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+.wk-landing{--font-display:"General Sans",ui-sans-serif,system-ui,sans-serif;--font-text:"General Sans",ui-sans-serif,system-ui,sans-serif;--display-weight:500;--display-track:-.035em;--display-leading:1.04}
+.wk-landing .fold h1{font-size:56px}
+.wk-landing .head h2{font-size:46px}
+.wk-landing .fold h1 em{font-style:normal}
+@media (max-width:700px){
+  .wk-landing .fold h1{font-size:40px}
+  .wk-landing .head h2{font-size:32px}
+}
+/* Off the landing the header sits alone in its own .wk-landing wrapper
+   (App.tsx PublicShell); the wrapper is what has to stick, or the header
+   scrolls away with it. */
+.wk-landing:has(> .nav):not(:has(> main)){position:sticky;top:0;z-index:10;background:none}
+/* Off the landing the pages between the chrome sit in the app's own column
+   (theme.ts boxSx, 84rem); the header and footer take that column there, so
+   the logo and the page's first line share a left edge. */
+.wk-landing:not(:has(> main)) .nav-in,.wk-landing:not(:has(> main)) .foot .wrap{max-width:none;width:min(84rem,100% - 2 * clamp(1rem,3.4vw,3rem));padding-left:0;padding-right:0}
+/* fixes, rebuilt around the click (author 2026-11-18: "one click fix … is one of the moat"): three fix cards, each with its button and what the button writes */
+.wk-landing .fx-stage{display:block;padding:64px}
+.wk-landing .fx-head{display:flex;justify-content:space-between;align-items:flex-end;gap:48px;margin-bottom:48px}
+.wk-landing .fx-head h2{font-size:46px;max-width:720px;text-wrap:balance}
+.wk-landing .fx-head .kicker{color:var(--amber-ink)}
+.wk-landing .fx-head .sub{margin:0;max-width:420px;font-size:18px;color:var(--ink-2);text-align:right}
+.wk-landing .acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
+.wk-landing .act{display:flex;flex-direction:column;background:var(--card);border-radius:20px;padding:32px;box-shadow:0 30px 60px -36px rgba(107,74,18,.45),0 0 0 1px rgba(107,74,18,.12)}
+.wk-landing .act-top{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+.wk-landing .act-gain{display:flex;align-items:baseline;gap:8px;font:500 64px/.9 var(--font-display);letter-spacing:-.05em;color:var(--you)}
+.wk-landing .act-gain small{font:400 16px var(--font-mono);letter-spacing:0;color:var(--muted)}
+.wk-landing .act-gain.is-word{font-size:40px;line-height:57.6px;letter-spacing:-.03em}
+.wk-landing .act-kind{font-size:14px;font-weight:600;color:var(--amber-ink);white-space:nowrap}
+.wk-landing .act h3{margin-top:20px;font-size:22px;line-height:1.2;letter-spacing:-.02em;min-height:2.4em}
+.wk-landing .act-btn{margin-top:20px}
+.wk-landing .act-btn span{display:inline-block;white-space:nowrap;font-size:16px;font-weight:500;padding:10px 18px;border-radius:var(--r-btn)}
+.wk-landing .act-out{margin-top:16px;padding:16px 18px;border-radius:12px;background:var(--page);box-shadow:var(--ring);flex:1}
+.wk-landing .act-out p{font-size:15px;line-height:1.5;color:var(--ink-2)}
+.wk-landing .act-out p+p{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.wk-landing .act-out .act-l{font-size:13px;font-weight:600;color:var(--muted)}
+.wk-landing .act-out .act-l+p{border-top:0;padding-top:0;margin-top:6px}
+.wk-landing .act-copy{margin-top:14px;font-size:14px;font-weight:500;color:var(--you)}
+.wk-landing .fx-foot{margin-top:32px;font-size:16px;color:var(--amber-ink);text-align:center}
+/* the rest of what a plan includes, in one quiet row under the climb */
+.wk-landing .also{list-style:none;margin:var(--gap) 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
+.wk-landing .also li{background:var(--card);border-radius:16px;box-shadow:var(--ring);padding:24px}
+.wk-landing .also h3{font-size:18px;letter-spacing:-.01em;line-height:1.25}
+.wk-landing .also p{margin-top:8px;font-size:15px;line-height:1.45;color:var(--muted)}
+@media (max-width:1100px){
+  .wk-landing .fx-head{flex-direction:column;align-items:flex-start;gap:20px}.wk-landing .fx-head .sub{text-align:left}
+  .wk-landing .acts{grid-template-columns:1fr}.wk-landing .act h3{min-height:0}
+  .wk-landing .also{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:700px){
+  .wk-landing .fx-stage{padding:24px}.wk-landing .fx-head h2{font-size:32px}.wk-landing .act{padding:24px}
+  .wk-landing .also{grid-template-columns:1fr;gap:12px}
+}
+/* the header's two doors: Get started filled (primary), Log in the same button in line (secondary) */
+.wk-landing .nav-act{gap:10px}
+.wk-landing .nav-act .btn.nav-login{color:var(--ink)}

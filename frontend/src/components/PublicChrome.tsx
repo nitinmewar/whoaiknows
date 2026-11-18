@@ -1,103 +1,190 @@
+import { useEffect, useRef, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import type { Me } from '../api'
 import { Logo } from './Logo'
 
-// The landing's header and footer, lifted out of Landing.tsx so every public
-// route wears the same chrome. The markup and every class name are the
-// design's, unchanged; the only difference off the landing is where a link
-// points — an in-page `#how` has no target on /login, so it becomes `/#how`
-// and App.tsx's ScrollOnNavigate lands it on the right section.
+// The landing's header and footer, shared by every public route. The markup
+// and class names are the v8 design's (atelier-workspace/whoaiknows/v8); the
+// only difference off the landing is where a section link points: an in-page
+// `#how` has no target on /login, so it becomes `/#how` and App.tsx's
+// ScrollOnNavigate lands it on the right section.
 //
 // Both pieces are rendered inside their own `.wk-landing` element, because the
 // landing's CSS is scoped under that class. Off the landing that wrapper holds
 // only the chrome: the page between them is MUI and must not inherit the
 // landing's element rules.
 
-// On the landing these are native anchors doing the browser's own in-page jump,
-// exactly as before. Off it they are router links to the landing plus a hash.
-function Anchor({ onLanding, to, children, className, ...rest }: {
-  onLanding: boolean; to: string; children: React.ReactNode; className?: string
-} & Record<string, unknown>) {
-  return onLanding
-    ? <a className={className} href={`#${to}`} {...rest}>{children}</a>
-    : <RouterLink className={className} to={`/#${to}`} {...rest}>{children}</RouterLink>
+// One label per target, everywhere it is linked: the header's menus, the phone
+// menu and the footer all read these lists.
+type Item = { to: string; label: string; note: string }
+const REPORT = '/r/usersnap-com-9ff6426c'
+const PRODUCT: Item[] = [
+  { to: '#how', label: 'How it works', note: 'Your website in, every AI answer out' },
+  { to: '#answers', label: 'The answers', note: 'Every answer, with your name marked in it' },
+  { to: '#score', label: 'Your score', note: 'One number, built from four checks' },
+  { to: '#rivals', label: 'Your rivals', note: 'Who is named instead of you' },
+  { to: '#fixes', label: 'One-click fixes', note: 'We write the fix; you paste it' },
+  { to: '#plan', label: 'Weekly tracking', note: 'Every Monday, with what moved' },
+]
+const RESOURCES: Item[] = [
+  { to: REPORT, label: 'A real report', note: 'A full report from a real run' },
+  { to: '#questions', label: 'FAQ', note: 'The short answers before you pay' },
+  { to: '/blog', label: 'Blog', note: 'What we measured, written up in full' },
+  { to: '/about', label: 'About', note: 'Who runs it and how a rating is made' },
+]
+const TOP: Item[] = [
+  { to: '#compare', label: 'Compare tools', note: '' },
+  { to: '#pricing', label: 'Pricing', note: '' },
+]
+
+// On the landing a section link is a native anchor doing the browser's own
+// in-page jump. Off it, it is a router link to the landing plus the hash. A
+// route is a router link on every page.
+function Go({ onLanding, to, children, ...rest }: {
+  onLanding: boolean; to: string; children: React.ReactNode; className?: string; onClick?: () => void
+}) {
+  if (to.startsWith('#')) {
+    return onLanding
+      ? <a href={to} {...rest}>{children}</a>
+      : <RouterLink to={`/${to}`} {...rest}>{children}</RouterLink>
+  }
+  return <RouterLink to={to} {...rest}>{children}</RouterLink>
 }
 
-const navLinks: [string, string][] = [
-  ['how', 'How a rating works'],
-  ['plan', 'What the plan adds'],
-  ['pricing', 'Pricing'],
-]
+const Chevron = () => (
+  <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+)
 
 export function SiteHeader({ session, onLanding = false }: {
   session: Me | null; onLanding?: boolean
 }) {
-  // The header's one action is the filled primary, on every public page and
-  // for both readers ("Get started" signed out, "Dashboard" signed in). It was
-  // a line button that filled with ink only once the hero's own rate action
-  // had scrolled off; the author asked for it to be primary throughout.
-  const cta = 'btn btn-line is-solid'
-  return (
-    <header className="site box">
-      {onLanding
-        ? <a className="wordmark" href="#top"><Logo /></a>
-        : <RouterLink className="wordmark" to="/"><Logo /></RouterLink>}
-      <nav aria-label="Main">
-        <ul>
-          {navLinks.map(([id, label]) => (
-            <li key={id}><Anchor onLanding={onLanding} to={id}>{label}</Anchor></li>
+  // Which menu is pressed open, if any. Hover opens a menu in CSS alone; this
+  // is the keyboard's and the finger's way in, and what aria-expanded reports.
+  const [open, setOpen] = useState<string | null>(null)
+  const [scrolled, setScrolled] = useState(false)
+  const nav = useRef<HTMLElement>(null)
+  const menu = useRef<HTMLDetailsElement>(null)
+
+  // The line under the header appears once the page has scrolled, never at the top.
+  useEffect(() => {
+    const f = () => setScrolled(window.scrollY > 4)
+    f()
+    window.addEventListener('scroll', f, { passive: true })
+    return () => window.removeEventListener('scroll', f)
+  }, [])
+
+  // Escape closes the open menu and keeps focus on its button; a press
+  // anywhere outside the menus closes it too.
+  useEffect(() => {
+    if (!open) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      nav.current?.querySelector<HTMLButtonElement>(`[aria-controls="dd-${open}"]`)?.focus()
+      setOpen(null)
+    }
+    const away = (e: MouseEvent) => {
+      if (!(e.target as Element).closest('.dd')) setOpen(null)
+    }
+    document.addEventListener('keydown', key)
+    document.addEventListener('click', away)
+    return () => { document.removeEventListener('keydown', key); document.removeEventListener('click', away) }
+  }, [open])
+
+  const shut = () => { setOpen(null); (document.activeElement as HTMLElement | null)?.blur() }
+  const dropdown = (id: string, label: string, items: Item[], wide: boolean) => (
+    <div
+      className={`dd${open === id ? ' open' : ''}`}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen((o) => (o === id ? null : o)) }}
+    >
+      <button type="button" className="dd-b" aria-expanded={open === id} aria-controls={`dd-${id}`} onClick={() => setOpen(open === id ? null : id)}>
+        {label}<Chevron />
+      </button>
+      <div className="dd-p" id={`dd-${id}`}>
+        <div className={`dd-in${wide ? ' dd-two' : ''}`}>
+          {items.map((it) => (
+            <Go key={it.to} onLanding={onLanding} to={it.to} onClick={shut}><b>{it.label}</b><span>{it.note}</span></Go>
           ))}
-          <li><RouterLink to="/blog">Blog</RouterLink></li>
-        </ul>
-      </nav>
-      {/* A signed-in customer is offered their dashboard. Anyone else sees the
-          two doors by name, log in and get started (author's ask, 2026-09-24):
-          the button used to read "Rate my site" and open /signup, so a
-          returning customer had no visible way in. The free rating is still
-          reached by the hero form and the footer. */}
-      {session
-        ? <RouterLink className={cta} to="/app" data-nav-cta="">Dashboard</RouterLink>
-        : <div className="site-actions">
-            {/* the secondary: the same button in line, beside the filled primary (author's ask) */}
-            <RouterLink className="btn btn-line" to="/login">Log in</RouterLink>
-            <RouterLink className={cta} to="/signup" data-nav-cta="">Get started</RouterLink>
-          </div>}
+        </div>
+      </div>
+    </div>
+  )
+  const closeMenu = () => menu.current?.removeAttribute('open')
+
+  return (
+    <header className={`nav${scrolled ? ' scrolled' : ''}`}>
+      <div className="nav-in">
+        {onLanding
+          ? <a className="brand" href="#top"><Logo className="logo" /></a>
+          : <RouterLink className="brand" to="/"><Logo className="logo" /></RouterLink>}
+        <nav aria-label="Main" ref={nav}>
+          {dropdown('product', 'Product', PRODUCT, true)}
+          {TOP.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to}>{it.label}</Go>)}
+          {dropdown('resources', 'Resources', RESOURCES, false)}
+        </nav>
+        <div className="nav-act">
+          {/* A signed-in customer is offered their dashboard. Anyone else sees
+              the two doors by name: get started is the filled primary, log in the
+              same button in line beside it. */}
+          {session
+            ? <RouterLink className="btn btn-ink btn-sm" to="/app" data-nav-cta="">Dashboard</RouterLink>
+            : <>
+                <RouterLink className="btn btn-line btn-sm nav-login" to="/login">Log in</RouterLink>
+                <RouterLink className="btn btn-ink btn-sm" to="/signup" data-nav-cta="">Get started</RouterLink>
+              </>}
+          <details className="menu" ref={menu}>
+            <summary aria-label="Menu"><span></span></summary>
+            <div className="menu-p">
+              <p className="menu-h">Product</p>
+              {PRODUCT.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to} onClick={closeMenu}>{it.label}</Go>)}
+              {TOP.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to} onClick={closeMenu}>{it.label}</Go>)}
+              <p className="menu-h">Resources</p>
+              {RESOURCES.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to} onClick={closeMenu}>{it.label}</Go>)}
+              {session
+                ? <RouterLink className="menu-login" to="/app" onClick={closeMenu}>Dashboard</RouterLink>
+                : <RouterLink className="menu-login" to="/login" onClick={closeMenu}>Log in</RouterLink>}
+            </div>
+          </details>
+        </div>
+      </div>
     </header>
   )
 }
 
 export function SiteFooter({ onLanding = false }: { onLanding?: boolean }) {
   return (
-    <footer className="foot box">
-      <div className="foot-grid">
+    <footer className="foot">
+      <div className="wrap foot-grid">
         <div className="foot-brand">
           {onLanding
-            ? <a className="wordmark" href="#top"><Logo /></a>
-            : <RouterLink className="wordmark" to="/"><Logo /></RouterLink>}
+            ? <a className="brand" href="#top"><Logo className="logo" /></a>
+            : <RouterLink className="brand" to="/"><Logo className="logo" /></RouterLink>}
+          <p>Whether AI assistants name your business, and what to change when they don’t.</p>
         </div>
-        <nav className="foot-links" aria-label="Footer">
-          <ul>
-            <li><Anchor onLanding={onLanding} to="how">How a rating works</Anchor></li>
-            <li><Anchor onLanding={onLanding} to="plan">What the plan adds</Anchor></li>
-            <li><Anchor onLanding={onLanding} to="pricing">Pricing</Anchor></li>
-            <li><Anchor onLanding={onLanding} to="questions">Questions</Anchor></li>
-          </ul>
-          <ul><li><RouterLink to="/login">Log in</RouterLink></li><li><RouterLink to="/signup">Start a plan</RouterLink></li></ul>
-          {/* mailto is the design's, unchanged. Privacy and Terms are router
-              links now that both have routes: as plain anchors they were the
-              only full page loads left in the app, and a full load out of
-              /r/<their-domain> hands document.referrer — that customer's
-              domain — to the analytics service. The redaction is fixed at its
-              root in analytics.ts; this stops making the navigation as well. */}
-          <ul><li><a href="mailto:hello@whoaiknows.com">hello@whoaiknows.com</a></li><li><RouterLink to="/privacy">Privacy</RouterLink></li><li><RouterLink to="/terms">Terms</RouterLink></li><li><RouterLink to="/blog">Blog</RouterLink></li></ul>
+        <nav aria-label="Product">
+          <h2>Product</h2>
+          {PRODUCT.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to}>{it.label}</Go>)}
+        </nav>
+        <nav aria-label="Resources">
+          <h2>Resources</h2>
+          {TOP.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to}>{it.label}</Go>)}
+          {RESOURCES.slice(0, 3).map((it) => <Go key={it.to} onLanding={onLanding} to={it.to}>{it.label}</Go>)}
+        </nav>
+        <nav aria-label="Company">
+          <h2>Company</h2>
+          <RouterLink to="/about">About</RouterLink>
+          <a href="mailto:hello@whoaiknows.com">Contact us</a>
+          {/* Router links, not full page loads: a full load out of
+              /r/<their-domain> hands document.referrer, that customer's
+              domain, to the analytics service. */}
+          <RouterLink to="/privacy">Privacy</RouterLink>
+          <RouterLink to="/terms">Terms</RouterLink>
+        </nav>
+        <nav aria-label="Social">
+          <h2>Social</h2>
+          <a href="https://x.com/whoaiknows" rel="noopener">X (Twitter)</a>
         </nav>
       </div>
-      <div className="legal">
-        <p>© 2026 Who AI Knows</p>
-        <ul className="social">
-          <li><a href="https://x.com/whoaiknows" rel="noopener" aria-label="Who AI Knows on X"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14.234 10.162L22.977 0h-2.072l-7.591 8.824L7.251 0H.258l9.168 13.343L.258 24H2.33l8.016-9.318L16.749 24h6.993zm-2.837 3.299l-.929-1.329L3.076 1.56h3.182l5.965 8.532l.929 1.329l7.754 11.09h-3.182z" /></svg></a></li>
-        </ul>
-      </div>
+      <p className="wrap copy">© 2026 Nolabs Tech Pvt Ltd</p>
     </footer>
   )
 }

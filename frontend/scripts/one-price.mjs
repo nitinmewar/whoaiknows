@@ -27,6 +27,9 @@ const EXEMPT = new Set([
   // Dev-only sample data: a made-up bike shop's own prices inside a fake page
   // body, which is a customer's content and not ours.
   'pages/Fixture.tsx',
+  // Other tools' published prices in the landing's comparison table: theirs,
+  // not ours. Nothing we charge may be written in that file.
+  'pages/landing-rivals.ts',
 ])
 
 // "$79", "$1,290", "$129/mo" — a currency amount written into the source. Two

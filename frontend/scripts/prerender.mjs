@@ -42,10 +42,10 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
 const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`
 
-// FAQPage from the rendered <dl class="faq">, so it matches the visible text
+// FAQPage from the rendered questions (each a <details> with its <summary>), so it matches the visible text
 // by construction; SoftwareApplication with offers from the one price source.
 function landingSchema(body) {
-  const faq = [...body.matchAll(/<dt>(.*?)<\/dt><dd>(.*?)<\/dd>/gs)].map(([, q, a]) => ({
+  const faq = [...body.matchAll(/<summary>(.*?)<\/summary><p>(.*?)<\/p><\/details>/gs)].map(([, q, a]) => ({
     '@type': 'Question', name: text(q), acceptedAnswer: { '@type': 'Answer', text: text(a) },
   }))
   if (faq.length < 3) throw new Error(`prerender: the FAQ rendered ${faq.length} questions`)
@@ -54,7 +54,6 @@ function landingSchema(body) {
     applicationCategory: 'BusinessApplication', operatingSystem: 'Web',
     description: shell.match(/<meta name="description" content="([^"]*)"/)[1],
     offers: [
-      { '@type': 'Offer', name: 'First rating', price: '0', priceCurrency: 'USD' },
       ...PLANS.map((p) => ({ '@type': 'Offer', name: p.name, price: amount(p.price).replace(/[$,]/g, ''), priceCurrency: 'USD' })),
     ],
   }
