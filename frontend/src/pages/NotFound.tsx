@@ -21,9 +21,9 @@ export function PublicNotFound() {
     <RouteEmpty
       icon={<CompassIcon />}
       title="That page does not exist"
-      line="The link may be old, or the address may have a typo in it. If you were after a rating, you can run a new one in about a minute."
+      line="The link may be old, or the address may have a typo in it."
     >
-      <Button asChild><RouterLink to="/#closing">Rate your site</RouterLink></Button>
+      <Button asChild><RouterLink to="/#pricing">See plans</RouterLink></Button>
     </RouteEmpty>
   )
 }

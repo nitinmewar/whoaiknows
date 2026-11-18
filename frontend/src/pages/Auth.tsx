@@ -56,7 +56,8 @@ export function AuthHead({ label, head, lead, note, children }: {
     }}>
       <Box>
         <Label>{label}</Label>
-        {note && <Box sx={{ mt: 2, display: { xs: 'none', md: 'block' } }}>{note}</Box>}
+        {/* as tall as the column, so a note that sticks (the legal pages' section list) has room to travel */}
+        {note && <Box sx={{ mt: 2, display: { xs: 'none', md: 'block' }, height: 'calc(100% - 3rem)' }}>{note}</Box>}
       </Box>
       <Box sx={{ minWidth: 0 }}>
         <Typography
@@ -162,14 +163,14 @@ export default function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const help = tab === 0
     ? 'The link works once, and expires in 15 minutes.'
     : signingUp
-      ? 'No card, ever. You can sign in with an email link too.'
+      ? 'No card to create an account; you pay when you pick a plan. You can sign in with an email link too.'
       : 'Forgotten it? Ask for an email link instead — it signs you in just the same.'
 
   return (
     <AuthHead
       label={signingUp ? 'New account' : 'Sign in'}
       head={signingUp ? 'Create your account.' : 'Welcome back.'}
-      lead={signingUp ? 'One email address, no card.' : 'Everything you have rated is still here.'}
+      lead={signingUp ? 'One email address to start.' : 'Everything you have rated is still here.'}
       note={claim ? <Note>Your rating is waiting. Sign in with the address you used for it and we will attach it to your account.</Note> : null}
     >
       <Box sx={formSx}>

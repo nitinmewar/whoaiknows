@@ -22,3 +22,10 @@
   font-style: normal;
   font-display: swap;
 }
+@font-face {
+  font-family: "General Sans";
+  src: url("../assets/fonts/general-sans-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
