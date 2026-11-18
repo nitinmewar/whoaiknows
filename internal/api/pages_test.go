@@ -24,7 +24,7 @@ import (
 // page. /login stays the shell: it is a form, not a page to read.
 func TestMarketingPagesCarryTheirText(t *testing.T) {
 	for path, want := range map[string]string{
-		"/":        "is your business in the answer",
+		"/":        "When buyers ask AI who to choose",
 		"/privacy": "Privacy",
 		"/terms":   "Terms",
 		"/about":   "Sidhanth",
