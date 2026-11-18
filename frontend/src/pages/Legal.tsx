@@ -24,6 +24,10 @@ const BASED_IN = 'India'
 // contracts with and who controls the data, not the two people as individuals.
 // Spec/40 §5 named this change; the footer already carries the short form.
 const COMPANY = 'Nolabs Tech Private Limited'
+// From the company's public registry record (checked 2026-11-18): incorporated
+// 4 April 2025 with RoC-Haryana, status Active, registered office in Gurugram.
+const CIN = 'U62020HR2025PTC130339'
+const REGISTERED = 'Gurugram, Haryana'
 
 // The reading measure for a document. The product's own prose sits at 40ch
 // because it is captions and notes; this is a page someone reads end to end.
@@ -177,7 +181,8 @@ export function PrivacyPage() {
 
       <Section n={1} title="Who this is about">
         <P>
-          Who AI Knows is a product of {COMPANY}, a company in {BASED_IN}, built and run
+          Who AI Knows is a product of {COMPANY} (CIN {CIN}), a company incorporated in {BASED_IN}
+          with its registered office in {REGISTERED}, built and run
           by <Owners />. &ldquo;We&rdquo; on this page means {COMPANY}. We decide what happens
           to the personal data described here, which makes us its controller. Write to us
           at <Mail /> about anything on this page.
@@ -375,7 +380,8 @@ export function TermsPage() {
 
       <Section n={1} title="Who you are agreeing with">
         <P>
-          These terms are between you and {COMPANY}, the company in {BASED_IN} that builds and
+          These terms are between you and {COMPANY} (CIN {CIN}), the company incorporated in
+          {BASED_IN}, with its registered office in {REGISTERED}, that builds and
           runs Who AI Knows. Using Who AI Knows means accepting them. If you
           are agreeing on behalf of a company, you are saying you may.
         </P>
