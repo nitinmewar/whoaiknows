@@ -30,7 +30,7 @@ import (
 func main() {
 	loadDotEnv()
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: geo query|crawl|rate|serve|enqueue ...")
+		fmt.Fprintln(os.Stderr, "usage: geo query|crawl|rate|serve|enqueue|mailpreview ...")
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
@@ -44,6 +44,8 @@ func main() {
 		err = cmdRate(args)
 	case "serve":
 		err = serve()
+	case "mailpreview":
+		err = mailPreview(args)
 	case "enqueue":
 		err = enqueueRuns()
 	default:
