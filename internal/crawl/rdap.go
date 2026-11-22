@@ -22,7 +22,7 @@ var rdapTimeout = 5 * time.Second
 // RDAP (spec/33 §1). Any failure is "": the date explains a score, it never
 // holds one up.
 func (c *Client) Registered(ctx context.Context, host string) string {
-	domain := registrable(host)
+	domain := Registrable(host)
 	if domain == "" {
 		return ""
 	}
@@ -68,7 +68,7 @@ func (c *Client) Registered(ctx context.Context, host string) string {
 
 // ponytail: the last two labels, wrong for .co.uk and friends; a public
 // suffix list when a customer on one shows up.
-func registrable(host string) string {
+func Registrable(host string) string {
 	labels := strings.Split(strings.TrimSuffix(host, "."), ".")
 	if net.ParseIP(host) != nil || len(labels) < 2 {
 		return ""

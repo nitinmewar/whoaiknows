@@ -894,11 +894,17 @@ func applyAnalysis(r *Rating, a llm.Analysis) {
 		copyByID[f.ID] = f
 	}
 	for i := range r.Fixes {
-		if c, ok := copyByID[r.Fixes[i].ID]; ok {
-			if c.Detail != "" {
-				r.Fixes[i].Detail = c.Detail
-			}
+		c, ok := copyByID[r.Fixes[i].ID]
+		if !ok || c.Detail == "" {
+			continue
 		}
+		// Copy that names a site the fix is not about contradicts its title,
+		// so Go's fallback stands (spec/42 §3).
+		if d := strangeDomain(c.Detail, r.Domain, r.Fixes[i].Sources); d != "" {
+			log.Printf("fixes: %s: the writer named %s, keeping the fallback", r.Fixes[i].Key, capChars(d, 80))
+			continue
+		}
+		r.Fixes[i].Detail = c.Detail
 	}
 	types := map[string]llm.SourceType{}
 	for _, s := range a.Sources {
