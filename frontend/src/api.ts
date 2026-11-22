@@ -325,8 +325,11 @@ export const startRun = () => post<{ run: Run }>('/api/site/runs')
 // Share of voice per brand per run, oldest first, as percentages so runs with
 // different numbers of prompts compare. `entered` is the brands that appear in
 // the newest run and did not in the one before it.
-export type SharePoint = { id: number; kind: RunKind; at: string; share: Record<string, number> }
-export const getShareTrend = () => call<{ runs: SharePoint[]; entered: string[] }>('/api/site/share')
+export type SharePoint = { id: number; kind: RunKind; at: string; share: Record<string, number>; answers: number; mentions: Record<string, number> }
+// One brand's move since the run before, judged by the noise rule (spec/43 3).
+export type Change = { before: number; now: number; real: boolean; new: boolean }
+export type ShareTrend = { runs: SharePoint[]; entered: string[]; change: Record<string, Change> | null; comparable: boolean }
+export const getShareTrend = () => call<ShareTrend>('/api/site/share')
 
 // One point per finished run, oldest first, the free rating included.
 // `models` is engine to model slug; absent on ratings stored before it was

@@ -10,7 +10,7 @@ import OnboardingPage from './Onboarding'
 import { sample } from '../sample'
 import { DraftPage } from './Drafts'
 import { Route, Routes } from 'react-router-dom'
-import type { Draft, Fixes, Me, Rating, SharePoint, TrendPoint } from '../api'
+import type { Change, Draft, Fixes, Me, Rating, SharePoint, TrendPoint } from '../api'
 import { usePageTitle } from '../title'
 
 // A fixture Overview, mounted at /app/__fixture in dev only (App.tsx guards
@@ -29,6 +29,7 @@ import { usePageTitle } from '../title'
 //   rivals     only rivals' sites were read → spec/31 §3, the third-party way in
 //   memory     no answer searched the web  → spec/31 §3, answered from memory
 //   read       site read, never named      → spec/31 §3, the fixes change the text
+//   incomparable  last two runs asked different questions → spec/43 §3's note
 
 const q = sample.Queries
 // The run every fixture state was made on; the uncited site registered its
@@ -187,12 +188,28 @@ const trend: TrendPoint[] = [
 ]
 
 // Share of voice per run for the competitors chart: you and five rivals.
+const shareBrands = ['haldenbikes.com', 'River City Bicycles', 'Western Bikeworks', 'Sellwood Cycle Repair', 'Bike Gallery', 'Cat Six Cycles']
+// The last two runs as the API compares them, 50 answers each, one brand in
+// each state the board shows. The flags are what Go's noise rule says:
+// 22 to 11 of 50 is real (a move of 0.22 against two standard errors of
+// 0.18), 5 to 7 is not, and Sellwood was not named in the run before.
+const shareChange: Record<string, Change> = {
+  'haldenbikes.com': { before: 7, now: 7, real: false, new: false },
+  'River City Bicycles': { before: 22, now: 11, real: true, new: false },
+  'Western Bikeworks': { before: 5, now: 7, real: false, new: false },
+  'Sellwood Cycle Repair': { before: 0, now: 4, real: false, new: true },
+  'Bike Gallery': { before: 2, now: 2, real: false, new: false },
+  'Cat Six Cycles': { before: 1, now: 1, real: false, new: false },
+}
 const shareTrend: SharePoint[] = [
   ['2026-08-11', 14, 38, 16, 12, 6, 4], ['2026-08-18', 17, 35, 15, 11, 7, 3], ['2026-08-25', 19, 33, 16, 9, 5, 4],
-  ['2026-09-01', 18, 30, 17, 10, 6, 2], ['2026-09-08', 23, 29, 15, 9, 4, 2],
-].map(([at, ...v], i) => ({
-  id: i + 1, kind: 'weekly', at: `${at}T00:00:00Z`,
-  share: Object.fromEntries(['haldenbikes.com', 'River City Bicycles', 'Western Bikeworks', 'Sellwood Cycle Repair', 'Bike Gallery', 'Cat Six Cycles'].map((b, k) => [b, v[k] as number])),
+  ['2026-09-01', 18, 30, 17, 0, 6, 2], ['2026-09-08', 23, 29, 15, 9, 4, 2],
+].map(([at, ...v], i, all) => ({
+  id: i + 1, kind: 'weekly', at: `${at}T00:00:00Z`, answers: 50,
+  // Zero means not named that run: the brand is absent from the point.
+  share: Object.fromEntries(shareBrands.map((b, k) => [b, v[k] as number]).filter(([, x]) => x)),
+  mentions: i < all.length - 2 ? {} : Object.fromEntries(Object.entries(shareChange)
+    .map(([b, c]) => [b, i === all.length - 1 ? c.now : c.before]).filter(([, x]) => x)),
 }))
 
 const account: Me = {
@@ -270,7 +287,12 @@ export function fixtureAnswer(url: string): Response | null {
   if (url.includes('/api/site/competitors')) {
     return Response.json({ competitors: state === 'bare' ? [] : ['River City Bicycles', 'Western Bikeworks'] })
   }
-  if (url.includes('/api/site/share')) return Response.json({ runs: shareTrend, entered: [] })
+  if (url.includes('/api/site/share')) {
+    // `?state=incomparable`: the last two runs asked different questions.
+    return state === 'incomparable'
+      ? Response.json({ runs: shareTrend, entered: [], change: null, comparable: false })
+      : Response.json({ runs: shareTrend, entered: ['Sellwood Cycle Repair'], change: shareChange, comparable: true })
+  }
   if (url.includes('/api/site/runs')) {
     // `?state=blocked`: the last run was under 24 hours ago (spec/35 §1).
     const next = state === 'blocked' ? { next_run_at: new Date(Date.now() + 5 * 3600e3).toISOString() } : {}

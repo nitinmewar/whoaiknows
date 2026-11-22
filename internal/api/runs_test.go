@@ -383,3 +383,93 @@ func TestShareTrendIsPercentPerRunWithEntrants(t *testing.T) {
 		t.Fatalf("a stranger has no share to read: %d", st)
 	}
 }
+
+// The noise rule from spec/43 §3: a move is real when it is larger than two
+// standard errors of the difference between the two rates.
+func TestRealMoveIsTwoStandardErrors(t *testing.T) {
+	cases := []struct {
+		before, n1, now, n2 int
+		want                bool
+	}{
+		{12, 50, 18, 50, false}, // the spec's worked example: 0.12 < 0.18
+		{12, 50, 24, 50, true},  // 0.24 > 0.186
+		{0, 50, 0, 50, false},   // no move at all
+		// From nothing, the variance is the new side's alone: 0.1×0.9/50 =
+		// 0.0018, two standard errors 0.085, and the move is 0.1. Five answers
+		// out of fifty from zero is real.
+		{0, 50, 5, 50, true},
+		{10, 40, 15, 60, false}, // different n, the same rate: 25% both times
+		{12, 0, 24, 50, false},  // a run with no answers compares with nothing
+	}
+	for _, c := range cases {
+		if got := realMove(c.before, c.n1, c.now, c.n2); got != c.want {
+			t.Errorf("%d/%d → %d/%d: real %v, want %v", c.before, c.n1, c.now, c.n2, got, c.want)
+		}
+	}
+}
+
+// Each point carries its answers and the answers naming each brand, and the
+// response says which moves since the last run are real (spec/43 §3).
+func TestShareTrendSaysWhichMovesAreReal(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+	ctx := context.Background()
+	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
+
+	run := func(queries []string, rows ...rating.SOVRow) {
+		t.Helper()
+		backdate(t, s, site.ID)
+		raw, _ := json.Marshal(rating.Rating{
+			Domain: "acme.com", Queries: queries, ShareOfVoice: rows,
+			Overall:   score.Breakdown{Attempted: 50},
+			PerEngine: []rating.EngineScore{{Engine: "chatgpt", Breakdown: score.Breakdown{Attempted: 25}}, {Engine: "gemini", Breakdown: score.Breakdown{Attempted: 25}}},
+		})
+		id, err := s.DB.CreateRun(ctx, site.ID, "weekly")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DB.FinishRun(ctx, id, raw, 1, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	qs := []string{"best crm", "cheap crm"}
+	run(qs, rating.SOVRow{Brand: "Acme", Own: true, Total: 10}, rating.SOVRow{Brand: "Widgetron", Total: 12}, rating.SOVRow{Brand: "Gizmo", Total: 12})
+	// The same prompts in another order: a set, not a list.
+	run([]string{"cheap crm", "best crm"}, rating.SOVRow{Brand: "Acme", Own: true, Total: 10}, rating.SOVRow{Brand: "Widgetron", Total: 18},
+		rating.SOVRow{Brand: "Gizmo", Total: 24}, rating.SOVRow{Brand: "Newco", Total: 3})
+
+	_, out := c.get("/api/site/share")
+	runs, _ := out["runs"].([]any)
+	if len(runs) != 2 {
+		t.Fatalf("runs: %v", out)
+	}
+	p := runs[1].(map[string]any)
+	if p["answers"] != 50.0 || p["mentions"].(map[string]any)["Acme"] != 10.0 || p["mentions"].(map[string]any)["Gizmo"] != 24.0 {
+		t.Fatalf("answers and mentions per point: %v", p)
+	}
+	if out["comparable"] != true {
+		t.Fatalf("same prompts, same engines: %v", out)
+	}
+	ch, _ := out["change"].(map[string]any)
+	get := func(b string) map[string]any { m, _ := ch[b].(map[string]any); return m }
+	if w := get("Widgetron"); w["before"] != 12.0 || w["now"] != 18.0 || w["real"] != false {
+		t.Fatalf("12 to 18 of 50 is noise: %v", ch)
+	}
+	if g := get("Gizmo"); g["real"] != true {
+		t.Fatalf("12 to 24 of 50 is real: %v", ch)
+	}
+	if n := get("Newco"); n["new"] != true || n["before"] != 0.0 {
+		t.Fatalf("a brand absent last run is new: %v", ch)
+	}
+	if a := get("Acme"); a == nil || a["real"] != false {
+		t.Fatalf("our own brand is compared too: %v", ch)
+	}
+
+	// A different prompt set is not compared, whatever the counts did.
+	run([]string{"best crm", "crm for agencies"}, rating.SOVRow{Brand: "Acme", Own: true, Total: 40}, rating.SOVRow{Brand: "Widgetron", Total: 2})
+	_, out = c.get("/api/site/share")
+	if ch, _ := out["change"].(map[string]any); out["comparable"] != false || len(ch) != 0 {
+		t.Fatalf("different prompts: %v %v", out["comparable"], out["change"])
+	}
+}

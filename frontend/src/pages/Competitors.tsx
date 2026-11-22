@@ -10,7 +10,7 @@ import { CompetitorList, NoSite } from './Lists'
 import { PageHead, RatingGate } from './RatingPages'
 import {
   ApiError, actionable, engineShort, getCompetitors, getOpportunities, getShareTrend, setCompetitors,
-  type Opportunity, type Race, type Rating, type Rival, type SharePoint,
+  type Change, type Opportunity, type Race, type Rating, type Rival, type SharePoint,
 } from '../api'
 import { useTokens } from '../theme'
 import { fullReportLink, limitsFor } from '../plan'
@@ -62,6 +62,27 @@ async function saveTracked(name: string, on: boolean, max: number): Promise<stri
   const rest = competitors.filter((x) => x.toLowerCase() !== name.toLowerCase())
   if (on && rest.length >= max) return 'full'
   return (await setCompetitors(on ? [...rest, name] : rest)).competitors
+}
+
+// The "vs last run" cell: a real move as a signed count, anything inside the
+// noise as "no real change", a brand absent last run as "new".
+function vsLast(c: Change | undefined): string {
+  if (!c) return '–'
+  if (c.new) return 'new'
+  if (!c.real) return 'no real change'
+  const d = c.now - c.before
+  return d > 0 ? `+${d}` : `\u2212${-d}`
+}
+
+// The verdict's sentence for the largest real move, when there is one.
+function biggestMove(change: Record<string, Change> | null, own: string | undefined): string {
+  const [name, c] = Object.entries(change ?? {})
+    .filter(([, c]) => c.real && !c.new)
+    .sort(([a, x], [b, y]) => Math.abs(y.now - y.before) - Math.abs(x.now - x.before) || a.localeCompare(b))[0] ?? []
+  if (!name || !c) return ''
+  const d = c.now - c.before
+  const who = name === own ? 'You were' : `${name} was`
+  return `${who} named in ${Math.abs(d)} ${d > 0 ? 'more' : 'fewer'} answers than last run.`
 }
 
 function RaceLine({ x }: { x: Race }) {
@@ -186,10 +207,18 @@ function Battleground({ r, rivals }: { r: Rating; rivals: Rival[] }) {
   )
 }
 
-function Board({ r, rivals, points, tracked, onTrack, err }: {
+function VsCell({ c }: { c: Change | undefined }) {
+  const s = vsLast(c)
+  return (
+    <TableCell align="right" sx={{ ...tabular, whiteSpace: 'nowrap', color: c?.real || c?.new ? 'text.primary' : 'text.disabled' }}>{s}</TableCell>
+  )
+}
+
+function Board({ r, rivals, points, change, tracked, onTrack, err }: {
   r: Rating
   rivals: Rival[]
   points: SharePoint[]
+  change: Record<string, Change> | null // null hides the column: nothing to compare
   // The live list, or null until it loads. Rival.Tracked is the list as it
   // stood when the run happened, so it cannot decide the control: a rival
   // untracked since then must offer Track again.
@@ -245,6 +274,7 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
             <TableRow>
               <TableCell sx={{ minWidth: 190, ...frozen(t) }}>Brand</TableCell>
               <TableCell align="right">Answers</TableCell>
+              {change && <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} title="Answers naming them against the run before, counted only when larger than the noise">vs last run</TableCell>}
               <TableCell align="right">Share</TableCell>
               <TableCell align="right" title="Average place in the answer's list of brands">Rank</TableCell>
               {engines.map((e) => (
@@ -276,6 +306,7 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
               <TableCell align="right">
                 <MetricCell value={r.Overall.Mentioned} delta={delta(own?.Brand ?? '')} deltaSuffix="%" />
               </TableCell>
+              {change && <VsCell c={own ? change[own.Brand] : undefined} />}
               <TableCell align="right" sx={tabular}>{own && now[own.Brand] !== undefined ? `${now[own.Brand]}%` : '–'}</TableCell>
               <TableCell align="right" sx={tabular}>{ourRank ? ourRank.toFixed(1) : '–'}</TableCell>
               {engines.map((e) => (
@@ -299,6 +330,7 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
                   <TableCell align="right">
                     <MetricCell value={v.Mentions} delta={delta(v.Name)} deltaSuffix="%" />
                   </TableCell>
+                  {change && <VsCell c={change[v.Name]} />}
                   <TableCell align="right" sx={tabular}>{now[v.Name] !== undefined ? `${now[v.Name]}%` : '–'}</TableCell>
                   <TableCell align="right" sx={tabular}>{v.AvgRank ? v.AvgRank.toFixed(1) : '–'}</TableCell>
                   {engines.map((e) => {
@@ -378,6 +410,7 @@ export default function CompetitorsPage() {
   const [points, setPoints] = useState<SharePoint[]>([])
   const [opps, setOpps] = useState<Opportunity[]>([])
   const [entered, setEntered] = useState<string[]>([])
+  const [change, setChange] = useState<Record<string, Change> | null>(null)
   // Which rival the reader has asked to see against your own line.
   const [focus, setFocus] = useState<string | null>(null)
   const [refresh, setRefresh] = useState(0)
@@ -386,7 +419,7 @@ export default function CompetitorsPage() {
   useEffect(() => {
     let cancelled = false
     getCompetitors().then((x) => { if (!cancelled) setTracked(x.competitors) }).catch(() => {})
-    getShareTrend().then((x) => { if (!cancelled) { setPoints(x.runs); setEntered(x.entered) } }).catch(() => {})
+    getShareTrend().then((x) => { if (!cancelled) { setPoints(x.runs); setEntered(x.entered); setChange(x.comparable ? x.change : null) } }).catch(() => {})
     getOpportunities().then((x) => { if (!cancelled) setOpps(x.opportunities) }).catch(() => {})
     return () => { cancelled = true }
   }, [refresh])
@@ -421,6 +454,7 @@ export default function CompetitorsPage() {
               : 'No rival is named more often than you.',
             never.length ? `No answer has named you beside ${never[0].Name}.` : '',
             entered.length ? `${entered.slice(0, 2).join(' and ')} turned up for the first time this run.` : '',
+            biggestMove(change, r.ShareOfVoice?.find((x) => x.Own)?.Brand),
           ].filter(Boolean).join(' ')
           const { lines, labels } = shareLines(points, r.ShareOfVoice?.find((x) => x.Own)?.Brand ?? r.Domain, rivals)
           return (
@@ -460,7 +494,12 @@ export default function CompetitorsPage() {
                 </Typography>
               ) : (
                 <>
-                  <Board r={r} rivals={rivals} points={points} tracked={tracked} onTrack={track} err={err} />
+                  {points.length >= 2 && !change && (
+                    <Typography variant="body2" color="text.secondary">
+                      Your questions or engines changed, so this run is not compared with the last one.
+                    </Typography>
+                  )}
+                  <Board r={r} rivals={rivals} points={points} change={change} tracked={tracked} onTrack={track} err={err} />
                   <Battleground r={r} rivals={rivals} />
                 </>
               )}
