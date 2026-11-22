@@ -65,6 +65,9 @@ export type Rival = {
   Credited: string; Edge: string; Move: string
 }
 
+// One prompt, us against the rival most engines named there (spec/43 1).
+export type Race = { Query: string; You: number; Leader: string; Them: number; Engines: number }
+
 // Wins, Absent and Engines arrived with spec/32; stored ratings lack them.
 export type Competitor = {
   Name: string; Mentions: number
@@ -156,6 +159,7 @@ export type Rating = {
   Claims: ClaimRow[] | null
   ShareOfVoice: SOVRow[] | null
   Rivals: Rival[] | null
+  Races?: Race[] // derived when served, so absent only on the public page
   Pages?: PageNote[] | null // tracked runs made after spec 16
   Scouts?: Scout[] | null // weekly runs made after spec 25
   BotAudit?: BotAudit | null // claimed sites only; never on a free rating

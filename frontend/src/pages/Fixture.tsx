@@ -88,6 +88,14 @@ const rating: Rating = {
       Sources: null, Credited: '', Edge: '', Move: '',
     },
   ],
+  // What Go derives from the Results and Rivals above (rating.Races): two
+  // prompts lost, two won.
+  Races: [
+    { Query: q[3], You: 0, Leader: 'River City Bicycles', Them: 4, Engines: 4 },
+    { Query: q[1], You: 1, Leader: 'River City Bicycles', Them: 3, Engines: 4 },
+    { Query: q[2], You: 4, Leader: 'Bike Gallery', Them: 2, Engines: 4 },
+    { Query: q[0], You: 2, Leader: 'River City Bicycles', Them: 1, Engines: 3 },
+  ],
   Diagnoses: [
     {
       Query: q[1], Named: 0, Attempted: 4,

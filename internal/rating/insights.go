@@ -951,3 +951,75 @@ func applyAnalysis(r *Rating, a llm.Analysis) {
 		}
 	}
 }
+
+// Race is one prompt: how many engines named us there against the rival they
+// named most (spec/43 §1). Derived at serve time, never stored.
+type Race struct {
+	Query   string
+	You     int    // engines naming us, the board's own test
+	Leader  string // the rival named by the most engines; ties go to board order
+	Them    int    // engines naming the leader
+	Engines int    // engines that answered this prompt
+}
+
+func (x Race) Losing() bool  { return x.Them > x.You }
+func (x Race) Winning() bool { return x.You > 0 && x.You >= x.Them }
+
+// Races is one row per prompt at least one engine answered: losing first, by
+// lead, then winning, then the prompts nobody was named on.
+func Races(r *Rating) []Race {
+	at := map[string]int{}
+	var out []Race
+	for _, res := range r.Results {
+		if res.Missing {
+			continue
+		}
+		i, ok := at[res.Query]
+		if !ok {
+			i = len(out)
+			at[res.Query] = i
+			out = append(out, Race{Query: res.Query})
+		}
+		out[i].Engines++
+		if res.Mentioned {
+			out[i].You++
+		}
+	}
+	for i := range out {
+		for _, v := range r.Rivals {
+			if n := v.ByPrompt[out[i].Query]; n > out[i].Them {
+				out[i].Leader, out[i].Them = v.Name, n
+			}
+		}
+	}
+	return sortRaces(out)
+}
+
+func sortRaces(rs []Race) []Race {
+	group := func(x Race) int {
+		switch {
+		case x.Losing():
+			return 0
+		case x.Winning():
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(rs, func(i, j int) bool {
+		a, b := rs[i], rs[j]
+		if group(a) != group(b) {
+			return group(a) < group(b)
+		}
+		if group(a) == 0 && a.Them-a.You != b.Them-b.You {
+			return a.Them-a.You > b.Them-b.You
+		}
+		if group(a) == 0 && a.Them != b.Them {
+			return a.Them > b.Them
+		}
+		if group(a) == 1 && a.You != b.You {
+			return a.You > b.You
+		}
+		return a.Query < b.Query
+	})
+	return rs
+}

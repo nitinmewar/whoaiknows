@@ -17,11 +17,10 @@ import (
 // run's cost are the paid report and our own numbers, not the summary's.
 func strip(raw []byte) (any, bool) {
 	var rt rating.Rating
-	if json.Unmarshal(raw, &rt) != nil {
+	if !unmarshalRating(raw, &rt) {
 		return nil, false
 	}
 	rt.Answers, rt.CostUSD, rt.Profile.Aliases = nil, 0, nil
-	rating.MarkRivals(&rt)
 	return rt, true
 }
 
@@ -47,13 +46,14 @@ func (s *Server) latestRating(ctx context.Context, site db.Site) (rating.Rating,
 	return rt, unmarshalRating(row.Result, &rt), nil
 }
 
-// unmarshalRating decodes a stored rating and marks its rivals, which an old
-// rating predates (spec/41 §1).
+// unmarshalRating decodes a stored rating, marks its rivals and derives its
+// races, which an old rating predates (spec/41 §1, spec/43 §1).
 func unmarshalRating(raw []byte, rt *rating.Rating) bool {
 	if json.Unmarshal(raw, rt) != nil {
 		return false
 	}
 	rating.MarkRivals(rt)
+	rt.Races = rating.Races(rt)
 	return true
 }
 

@@ -33,6 +33,7 @@ func TestThePublicRatingIsADecisionPerField(t *testing.T) {
 		"Claims":        "public: what engines get wrong about the customer",
 		"ShareOfVoice":  "public: the five rows",
 		"Rivals":        "public: the rival who wins",
+		"Races":         "public: never stored and not derived on /api/r/{slug}; it is Results and Rivals regrouped",
 		"Opportunities": "public, truncated by the handler to three (spec/22 §0)",
 		"Pages":         "public: nil on a free run, never read there",
 		"BotAudit":      "public: nil on a free run, never audited there",

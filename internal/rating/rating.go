@@ -178,6 +178,7 @@ type Rating struct {
 	Claims       []ClaimRow
 	ShareOfVoice []SOVRow
 	Rivals       []Rival
+	Races        []Race `json:",omitempty"` // filled when served, never stored (spec/43 §1)
 	// Opportunities are the external pages cited beside a rival and not us
 	// (spec/22 §4.1); the free rating shows the first three.
 	Opportunities []Opportunity

@@ -4,12 +4,12 @@ import { Alert, Box, Button, Stack, Table, TableBody, TableCell, TableHead, Tabl
 import { useApp } from '../AppLayout'
 import Chart, { Legend, type Line } from '../components/Chart'
 import { EngineLogo } from '../components/EngineLogo'
-import { BrandRow, Card, CardHead, Figure, MetricCell, Scroller, Tag, frozen, tabular } from '../components/ui'
+import { BrandRow, Card, CardHead, Figure, MetricCell, PageLink, Scroller, Tag, frozen, tabular } from '../components/ui'
 import { CompetitorList, NoSite } from './Lists'
 import { PageHead, RatingGate } from './RatingPages'
 import {
-  ApiError, engineShort, getCompetitors, getShareTrend, setCompetitors,
-  type Rating, type Rival, type SharePoint,
+  ApiError, actionable, engineShort, getCompetitors, getOpportunities, getShareTrend, setCompetitors,
+  type Opportunity, type Race, type Rating, type Rival, type SharePoint,
 } from '../api'
 import { useTokens } from '../theme'
 import { fullReportLink, limitsFor } from '../plan'
@@ -47,6 +47,68 @@ function shareLines(points: SharePoint[], own: string, rivals: Rival[]): { lines
 // The battleground: one row per prompt, one column per brand, each cell the
 // number of engines that named that brand on that prompt. It is the densest
 // true thing on the page and needs no prose.
+function RaceLine({ x }: { x: Race }) {
+  return (
+    <Typography variant="body2" color="text.secondary" sx={{ ...tabular }}>
+      {x.Leader ? `${x.Leader} on ${x.Them} of ${x.Engines} engines, you on ${x.You}` : `You on ${x.You} of ${x.Engines} engines`}
+    </Typography>
+  )
+}
+
+// The prompts a rival holds, read off the grid so nobody has to scan it, and
+// under each the most-cited pages on that prompt that do not name you yet
+// (spec/43 1). The rank is the page's place in the Fixes page's ranking.
+function RacesCard({ races, opps }: { races: Race[]; opps: Opportunity[] }) {
+  const losing = races.filter((x) => x.Them > x.You)
+  const winning = races.filter((x) => x.You > 0 && x.You >= x.Them)
+  const ranked = opps.map((o, rank) => ({ o, rank: rank + 1 }))
+  const pagesFor = (q: string) => ranked.filter(({ o }) => o.Answers > 0 && o.Queries?.includes(q) && !o.WithUs && actionable(o)).slice(0, 2)
+  if (!losing.length && !winning.length) return null
+  return (
+    <Card sx={{ p: 2.5 }}>
+      <CardHead
+        pad={2.5}
+        title="Prompts you are losing"
+        sub={losing.length
+          ? 'Where a rival is named by more engines than you, biggest lead first. Under each, the most-cited pages on that prompt that do not name you yet.'
+          : 'No rival is named by more engines than you on any prompt.'}
+      />
+      <Stack sx={{ gap: 2 }}>
+        {losing.map((x) => (
+          <Box key={x.Query} sx={{ minWidth: 0 }}>
+            <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Typography sx={{ fontWeight: 500, minWidth: 0 }}>{x.Query}</Typography>
+              {!x.You && <Tag tone="bad">Absent</Tag>}
+            </Stack>
+            <RaceLine x={x} />
+            {pagesFor(x.Query).map(({ o, rank }) => (
+              <Stack key={o.URL} direction="row" sx={{ gap: 1, alignItems: 'baseline', flexWrap: 'wrap', mt: 0.75, minWidth: 0, fontSize: 14 }}>
+                <PageLink url={o.URL} host={o.Host} />
+                <Typography component={RouterLink} to="/app/fixes#most-cited" variant="body2" color="text.secondary" sx={{ ...tabular, whiteSpace: 'nowrap' }}>
+                  #{rank} of the most-cited pages
+                </Typography>
+              </Stack>
+            ))}
+          </Box>
+        ))}
+      </Stack>
+      {winning.length > 0 && (
+        <Box component="details" sx={{ mt: losing.length ? 2.5 : 0, '& > summary': { cursor: 'pointer', color: 'text.secondary', fontSize: 14 } }}>
+          <summary>Prompts you win ({winning.length})</summary>
+          <Stack sx={{ gap: 1.5, mt: 1.5 }}>
+            {winning.map((x) => (
+              <Box key={x.Query} sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 500 }}>{x.Query}</Typography>
+                <RaceLine x={x} />
+              </Box>
+            ))}
+          </Stack>
+        </Box>
+      )}
+    </Card>
+  )
+}
+
 function Battleground({ r, rivals }: { r: Rating; rivals: Rival[] }) {
   const t = useTokens()
   const engines = r.PerEngine.filter((e) => e.Attempted > 0).length || 1
@@ -297,6 +359,7 @@ export default function CompetitorsPage() {
   const maxRivals = limitsFor(me.user).rivals
   const [tracked, setTracked] = useState<string[] | null>(null)
   const [points, setPoints] = useState<SharePoint[]>([])
+  const [opps, setOpps] = useState<Opportunity[]>([])
   const [entered, setEntered] = useState<string[]>([])
   // Which rival the reader has asked to see against your own line.
   const [focus, setFocus] = useState<string | null>(null)
@@ -307,6 +370,7 @@ export default function CompetitorsPage() {
     let cancelled = false
     getCompetitors().then((x) => { if (!cancelled) setTracked(x.competitors) }).catch(() => {})
     getShareTrend().then((x) => { if (!cancelled) { setPoints(x.runs); setEntered(x.entered) } }).catch(() => {})
+    getOpportunities().then((x) => { if (!cancelled) setOpps(x.opportunities) }).catch(() => {})
     return () => { cancelled = true }
   }, [refresh])
 
@@ -361,6 +425,8 @@ export default function CompetitorsPage() {
                   <Typography sx={{ fontSize: { xs: 15, md: 17 }, lineHeight: 1.5, maxWidth: '62ch', pt: { md: 1.5 } }}>{verdict}</Typography>
                 </Box>
               )}
+
+              <RacesCard races={r.Races ?? []} opps={opps} />
 
               {points.length >= 2 && (
                 <Card sx={{ p: 2.5 }}>

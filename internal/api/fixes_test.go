@@ -381,3 +381,34 @@ func TestAStoredRatingGetsItsRivalsAtReadTime(t *testing.T) {
 		t.Fatalf("rivals at read time: %v", got)
 	}
 }
+
+// Races are derived when the rating is served, so a rating stored before
+// spec 43 has them on the Competitors page without a re-run.
+func TestAStoredRatingGetsItsRacesAtReadTime(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ownerWithSite(t, s, c)
+	ctx := context.Background()
+	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
+	backdate(t, s, site.ID)
+	id, err := s.DB.CreateRun(ctx, site.ID, "weekly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"Domain":"acme.com","Results":[` +
+		`{"Engine":"chatgpt","Query":"best crm","Mentioned":false},` +
+		`{"Engine":"gemini","Query":"best crm","Mentioned":true}],` +
+		`"Rivals":[{"Name":"Semrush","Mentions":2,"ByPrompt":{"best crm":2}}]}`)
+	if err := s.DB.FinishRun(ctx, id, raw, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, out := c.get("/api/site/latest")
+	races, _ := out["rating"].(map[string]any)["Races"].([]any)
+	if len(races) != 1 {
+		t.Fatalf("races: %v", out["rating"])
+	}
+	x := races[0].(map[string]any)
+	if x["Query"] != "best crm" || x["Leader"] != "Semrush" || x["Them"] != 2.0 || x["You"] != 1.0 || x["Engines"] != 2.0 {
+		t.Fatalf("race: %v", x)
+	}
+}
