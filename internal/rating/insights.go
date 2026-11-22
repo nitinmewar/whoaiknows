@@ -174,6 +174,18 @@ func host(raw string) string {
 	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 }
 
+func queriesOf(r *Rating, idx []int) []string {
+	seen := map[string]bool{}
+	var qs []string
+	for _, i := range idx {
+		if q := r.Results[i].Query; !seen[q] {
+			seen[q] = true
+			qs = append(qs, q)
+		}
+	}
+	return qs
+}
+
 // fixCandidates builds fixes from evidence. Copy is filled by the LLM later;
 // the rule-based title and detail stay as the fallback.
 func fixCandidates(r *Rating, m *match.Matcher) []Fix {
@@ -183,17 +195,6 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		k, _ := kindOf(f.Key)
 		f.Effort, f.Bucket = k.Effort, k.Bucket
 		fixes = append(fixes, f)
-	}
-	queriesOf := func(idx []int) []string {
-		seen := map[string]bool{}
-		var qs []string
-		for _, i := range idx {
-			if q := r.Results[i].Query; !seen[q] {
-				seen[q] = true
-				qs = append(qs, q)
-			}
-		}
-		return qs
 	}
 
 	for _, f := range auditFixes(r.BotAudit) {
@@ -232,51 +233,9 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 	}
 	// llms.txt carries no weight (spec/03), so it is never a fix; the artifact stays as an optional extra.
 
-	// Presence: hosts cited in answers that do not name us, one fix per host.
-	// Competitor-owned hosts are skipped: nobody gets listed on a rival's site.
-	type hostHits struct {
-		idx []int
-	}
-	byHost := map[string]*hostHits{}
-	for i, a := range r.Answers {
-		res := r.Results[i]
-		if res.Missing || res.Mentioned {
-			continue
-		}
-		seen := map[string]bool{}
-		for _, u := range a.CitedURLs {
-			h := host(u)
-			if h == "" || seen[h] || m.Mentioned("", []string{"https://" + h + "/"}) || competitorHost(h, r.Competitors) {
-				continue
-			}
-			seen[h] = true
-			if byHost[h] == nil {
-				byHost[h] = &hostHits{}
-			}
-			byHost[h].idx = append(byHost[h].idx, i)
-		}
-	}
-	var hosts []string
-	for h := range byHost {
-		hosts = append(hosts, h)
-	}
-	sort.Slice(hosts, func(i, j int) bool {
-		a, b := len(byHost[hosts[i]].idx), len(byHost[hosts[j]].idx)
-		return a > b || a == b && hosts[i] < hosts[j]
-	})
-	for i, h := range hosts {
-		if i == 3 || len(byHost[h].idx) < 2 {
-			break
-		}
-		idx := byHost[h].idx
-		add(Fix{Key: "presence:" + h, Category: "presence", Title: "Get mentioned on " + h, Sources: []string{h}, Queries: queriesOf(idx), Converts: len(idx),
-			Detail:  "Engines read this site before answering these queries and you are not on it. Being listed or discussed there is the fastest way into those answers.",
-			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) { flip(rs, idx) })})
-	}
-
 	// Content: text on our site converts only answers whose engine read the
 	// site and still did not name us. An answer that never opened the site is
-	// won on the pages it did read, the presence fixes (spec/30 §1).
+	// won on the pages it did read, the earn fix (spec/30 §1, spec/42 §1).
 	var readIdx []int
 	for i, res := range r.Results {
 		if !res.Missing && res.Cited && !res.Named {
@@ -293,7 +252,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		if unstructured {
 			detail += structure
 		}
-		add(Fix{Key: "faq", Category: "content", Title: "Answer the questions where engines read your site but do not name you", Artifact: "faq_page", Queries: queriesOf(readIdx),
+		add(Fix{Key: "faq", Category: "content", Title: "Answer the questions where engines read your site but do not name you", Artifact: "faq_page", Queries: queriesOf(r, readIdx),
 			Detail: detail, Converts: len(readIdx),
 			EstGain: r.gain(func(rs []score.Result, s *score.Signals) {
 				flip(rs, readIdx)
@@ -331,7 +290,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 				top = b
 			}
 		}
-		add(Fix{Key: "comparison", Category: "content", Title: "Publish a comparison page against " + top, Artifact: "comparison", Queries: queriesOf(vsIdx), Displaces: top, Converts: len(vsIdx),
+		add(Fix{Key: "comparison", Category: "content", Title: "Publish a comparison page against " + top, Artifact: "comparison", Queries: queriesOf(r, vsIdx), Displaces: top, Converts: len(vsIdx),
 			Detail: "Engines answer comparison queries from pages that compare directly. Without one, they lean on the competitor's page and put them first.",
 			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) {
 				flip(rs, vsIdx)
@@ -349,7 +308,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		}
 	}
 	if len(wrongIdx) > 0 {
-		add(Fix{Key: "accuracy", Category: "accuracy", Title: "Correct the facts engines get wrong about you", Queries: queriesOf(wrongIdx), Converts: len(wrongIdx),
+		add(Fix{Key: "accuracy", Category: "accuracy", Title: "Correct the facts engines get wrong about you", Queries: queriesOf(r, wrongIdx), Converts: len(wrongIdx),
 			Detail: "Some answers describe you inaccurately. State prices, features and location plainly on your site so engines stop guessing.",
 			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) {
 				for _, i := range wrongIdx {
@@ -358,6 +317,12 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			})})
 	}
 
+	return keepFixes(fixes)
+}
+
+// keepFixes sorts, filters and caps the candidates. Run calls it again when
+// the earn fix joins the list, so that fix competes for the cap the same way.
+func keepFixes(fixes []Fix) []Fix {
 	// Audit findings sort first: a crawler that cannot fetch the site at all
 	// is measured, and outranks any modelled gain (spec/22 §5).
 	sort.SliceStable(fixes, func(i, j int) bool {
@@ -935,11 +900,17 @@ func applyAnalysis(r *Rating, a llm.Analysis) {
 		copyByID[f.ID] = f
 	}
 	for i := range r.Fixes {
-		if c, ok := copyByID[r.Fixes[i].ID]; ok {
-			if c.Detail != "" {
-				r.Fixes[i].Detail = c.Detail
-			}
+		c, ok := copyByID[r.Fixes[i].ID]
+		if !ok || c.Detail == "" {
+			continue
 		}
+		// Copy that names a site the fix is not about contradicts its title,
+		// so Go's fallback stands (spec/42 §3).
+		if d := strangeDomain(c.Detail, r.Domain, r.Fixes[i].Sources); d != "" {
+			log.Printf("fixes: %s: the writer named %s, keeping the fallback", r.Fixes[i].Key, capChars(d, 80))
+			continue
+		}
+		r.Fixes[i].Detail = c.Detail
 	}
 	types := map[string]llm.SourceType{}
 	for _, s := range a.Sources {

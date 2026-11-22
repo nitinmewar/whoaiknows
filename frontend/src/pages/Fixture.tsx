@@ -119,20 +119,22 @@ const rating: Rating = {
     ...f,
     Effort: (['S', 'M', 'L'] as const)[i % 3],
     Bucket: f.Category === 'presence' ? 'earn' as const : f.Category === 'technical' ? 'technical' as const : 'create' as const,
-    Detail: f.Detail || 'Engines answered this question four times and cited a review site every time; nothing on your own domain answers it.',
+    Detail: f.Detail || (f.Key === 'presence'
+      ? `Engines read 6 pages that do not name you on ${f.Queries?.length ?? 0} of ${sample.Overall.Attempted} answers. The most read is yelp.com (4 answers). Most-cited pages lists every one with a draft pitch.`
+      : 'Engines answered this question four times and cited a review site every time; nothing on your own domain answers it.'),
     Displaces: i === 0 ? 'River City Bicycles' : '',
     Converts: f.Key === 'llms' ? 0 : f.Queries?.length ?? 0,
   })),
 }
 
 // Spec/30 §0's run: the engines never opened the site, so on-site content
-// converts nothing and only the presence fix changes answers.
+// converts nothing and only the earn fix changes answers.
 const uncited: Rating = {
   ...rating,
   Overall: { ...rating.Overall, Cited: 0 },
   Detail: { ...rating.Detail, Registered: sixDaysBefore },
   Results: rating.Results.map((x) => ({ ...x, Cited: false, OwnURLs: null })),
-  Fixes: rating.Fixes!.map((f) => (f.Key.startsWith('presence:') ? f : { ...f, Converts: 0 })),
+  Fixes: rating.Fixes!.map((f) => (f.Key === 'presence' ? f : { ...f, Converts: 0 })),
   Sources: [
     ...rating.Sources!,
     { Host: 'rivercitybicycles.com', Count: 4, Own: false, Rival: true, Type: 'competitor', URLs: ['https://rivercitybicycles.com/fitting'], Action: '' },
