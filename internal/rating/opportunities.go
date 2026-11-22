@@ -1,11 +1,13 @@
 package rating
 
 import (
+	"context"
 	"net/url"
 	"regexp"
 	"sort"
 	"strings"
 
+	"geo/internal/crawl"
 	"geo/internal/match"
 )
 
@@ -16,6 +18,7 @@ type Opportunity struct {
 	URL, Host, Kind string   // kind: community|video|review|listicle|homepage|reference|other
 	Answers         int      // answers citing it
 	WithUs          int      `json:",omitempty"` // of those, answers that named us
+	Advertise       string   `json:",omitempty"` // the host's advertising page, when it links one (spec/41 §3)
 	Queries         []string // the questions those answers were for
 	Competitors     []string // brands named in those answers, by count
 	Engines         []string
@@ -27,6 +30,9 @@ const (
 	maxOpportunities = 40
 	// maxOpportunityBrands is how many rivals the card names before "and others".
 	maxOpportunityBrands = 5
+	// maxAdvertiseHosts bounds the homepage fetches a run makes for the
+	// advertise flag (spec/41 §3).
+	maxAdvertiseHosts = 15
 )
 
 // oppHostKinds is the host half of the kind lookup; everything else falls to
@@ -189,4 +195,46 @@ func Kind(raw string) string {
 		return "other"
 	}
 	return oppKind(host(raw), u.Path, "")
+}
+
+// advertiseLinks flags the top placement hosts that link an advertising page.
+// A cited page this run already read is used first; otherwise the host's
+// homepage is fetched once, since footers carry the link. A failed fetch
+// flags nothing: "not found" is not "does not sell" (spec/41 §3).
+func advertiseLinks(ctx context.Context, r *Rating, got map[string]crawl.PageResult, fetch func(context.Context, []string) map[string]crawl.PageResult) {
+	placement := func(o Opportunity) bool { return o.Kind == "listicle" || o.Kind == "other" }
+	link := map[string]string{}
+	home := map[string]string{} // homepage URL -> host
+	var homes []string
+	for _, o := range r.Opportunities {
+		if _, seen := link[o.Host]; seen || !placement(o) || len(link) == maxAdvertiseHosts {
+			continue
+		}
+		link[o.Host] = ""
+		for u, res := range got {
+			if res.Page.Advertise != "" && host(u) == o.Host {
+				link[o.Host] = res.Page.Advertise
+				break
+			}
+		}
+		if p, err := url.Parse(o.URL); err == nil && link[o.Host] == "" {
+			h := p.Scheme + "://" + p.Host + "/"
+			home[h] = o.Host
+			homes = append(homes, h)
+		}
+	}
+	if len(homes) > 0 {
+		ctx, cancel := context.WithTimeout(ctx, pageFetchBudget)
+		defer cancel()
+		for u, res := range fetch(ctx, homes) {
+			if res.Err == nil && home[u] != "" {
+				link[home[u]] = res.Page.Advertise
+			}
+		}
+	}
+	for i, o := range r.Opportunities {
+		if placement(o) {
+			r.Opportunities[i].Advertise = link[o.Host]
+		}
+	}
 }

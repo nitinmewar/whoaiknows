@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Box, Button, Skeleton, Stack, Typography } from '@mui/material'
+import { Box, Button, Link, Skeleton, Stack, Typography } from '@mui/material'
 import { Card, MetricTabs, PageLink, SiteMark, Tag, tabular } from './ui'
 import {
   actionable, citedIn, engineShort, externalShareLine, getOpportunities, kindLabel, missingFromYou, oppActions,
-  oppStatusLabel, requestOutreach, setOpportunityStatus, type Opportunity,
+  oppStatusLabel, requestOutreach, safeURL, setOpportunityStatus, type Opportunity,
 } from '../api'
 import type { Tone } from '../theme'
 import { busyAction } from './busy'
@@ -19,6 +19,9 @@ function OppRow({ o, rank, onList }: { o: Opportunity; rank?: number; onList: (l
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const status = oppStatusLabel[o.Status ?? '']
+  // We read a link, so that is all the row claims: no price, no promise of a
+  // place on this page, and nothing when no link was found (spec/41 3).
+  const ad = o.Advertise ? safeURL(o.Advertise) : null
 
   async function run(work: () => Promise<void>) {
     setBusy(true)
@@ -46,6 +49,11 @@ function OppRow({ o, rank, onList }: { o: Opportunity; rank?: number; onList: (l
         {o.Competitors?.length ? ` · names ${o.Competitors.join(', ')}` : ''}
         {o.Engines?.length ? ` · ${o.Engines.map((e) => engineShort[e] ?? e).join(', ')}` : ''}
       </Typography>
+      {ad && (
+        <Link variant="body2" href={ad} target="_blank" rel="noopener noreferrer nofollow" sx={{ minWidth: 0, width: 'fit-content' }}>
+          This site has an advertising page
+        </Link>
+      )}
       {actionable(o) && <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
         <Button size="small" variant="outlined"
           {...busyAction(busy, 'Drafting', 'Draft outreach')}

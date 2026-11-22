@@ -511,6 +511,9 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	// from an ordinary page when the path says nothing (spec/22 §4.1), and
 	// after the rivals, so the cap never counts a rival's page (spec/41 §1).
 	r.Opportunities = opportunities(r, m)
+	if o.ReadPages {
+		advertiseLinks(ctx, r, got, d.Crawler.Pages)
+	}
 	if wErr != nil {
 		log.Printf("rating %s: artifacts: %v", domain, wErr)
 	}

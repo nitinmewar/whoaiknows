@@ -82,7 +82,7 @@ export type OppKind = 'community' | 'video' | 'review' | 'listicle' | 'homepage'
 export type OppStatus = 'new' | 'contacted' | 'won' | 'skip'
 export type Opportunity = {
   URL: string; Host: string; Kind: OppKind
-  Answers: number; WithUs?: number; Queries: string[] | null; Competitors: string[] | null; Engines: string[] | null
+  Answers: number; WithUs?: number; Advertise?: string; Queries: string[] | null; Competitors: string[] | null; Engines: string[] | null
   Status?: OppStatus; WonRunID?: number | null; UpdatedAt?: string
 }
 

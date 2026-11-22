@@ -14,8 +14,9 @@ type Page struct {
 	URL, Title, Description, Text string
 	Headings                      []string `json:"-"`
 	Paragraphs                    []string `json:"-"`
-	Tables                        int      `json:"-"` // comparison tables: the most cited page shape
-	Lang                          string   `json:"-"` // <html lang>, as written; the free rating infers its market from it
+	Tables                        int      `json:"-"`          // comparison tables: the most cited page shape
+	Lang                          string   `json:"-"`          // <html lang>, as written; the free rating infers its market from it
+	Advertise                     string   `json:",omitempty"` // the site's own advertising page, if it links one (spec/41 §3)
 }
 
 // SignalDetail is the evidence behind the content signals, for the report.

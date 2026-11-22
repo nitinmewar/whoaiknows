@@ -1,9 +1,12 @@
 package rating
 
 import (
+	"context"
 	"fmt"
+	"strings"
 	"testing"
 
+	"geo/internal/crawl"
 	"geo/internal/engine"
 	"geo/internal/llm"
 	"geo/internal/match"
@@ -272,6 +275,60 @@ func TestOpportunityKindsHomepageAndReference(t *testing.T) {
 		r.Answers[0].CitedURLs = []string{u}
 		if got := opp(opportunities(r, m), u).Kind; got != want {
 			t.Errorf("%s: opportunity kind %q want %q", u, got, want)
+		}
+	}
+}
+
+// Only listicle and other hosts are looked at, at most 15, one homepage per
+// host; a cited page already read with an advertise link is used instead of
+// a fetch, and a community host is never flagged (spec/41 §3).
+func TestAdvertiseLinksReadOneHomepagePerPlacementHost(t *testing.T) {
+	r := &Rating{}
+	for i := range 17 {
+		h := fmt.Sprintf("site%02d.example", i)
+		r.Opportunities = append(r.Opportunities, Opportunity{URL: "https://" + h + "/best-x", Host: h, Kind: "listicle", Answers: 20 - i})
+	}
+	r.Opportunities = append(r.Opportunities,
+		Opportunity{URL: "https://site00.example/other-post", Host: "site00.example", Kind: "other", Answers: 1},
+		Opportunity{URL: "https://www.reddit.com/r/x/1", Host: "reddit.com", Kind: "community", Answers: 30},
+		Opportunity{URL: "https://g2.com/x", Host: "g2.com", Kind: "review", Answers: 25},
+	)
+	got := map[string]crawl.PageResult{
+		"https://site01.example/best-x": {Page: crawl.Page{Advertise: "https://site01.example/advertise"}},
+		"https://www.reddit.com/r/x/1":  {Page: crawl.Page{Advertise: "https://www.reddit.com/advertising"}},
+	}
+	var asked []string
+	fetch := func(_ context.Context, urls []string) map[string]crawl.PageResult {
+		asked = append(asked, urls...)
+		out := map[string]crawl.PageResult{}
+		for _, u := range urls {
+			if u == "https://site00.example/" {
+				out[u] = crawl.PageResult{Page: crawl.Page{Advertise: "https://site00.example/media-kit"}}
+			}
+		}
+		return out
+	}
+	advertiseLinks(context.Background(), r, got, fetch)
+
+	if len(asked) != 14 {
+		t.Fatalf("15 hosts, one already read: 14 homepages, got %d: %v", len(asked), asked)
+	}
+	for _, u := range asked {
+		if !strings.HasSuffix(u, ".example/") || u == "https://site01.example/" || u == "https://site15.example/" || u == "https://site16.example/" {
+			t.Fatalf("a homepage of a top-15 placement host only: %s", u)
+		}
+	}
+	want := map[string]string{
+		"https://site00.example/best-x":     "https://site00.example/media-kit",
+		"https://site00.example/other-post": "https://site00.example/media-kit",
+		"https://site01.example/best-x":     "https://site01.example/advertise",
+		"https://site02.example/best-x":     "",
+		"https://www.reddit.com/r/x/1":      "",
+		"https://g2.com/x":                  "",
+	}
+	for _, o := range r.Opportunities {
+		if w, ok := want[o.URL]; ok && o.Advertise != w {
+			t.Errorf("%s: Advertise %q want %q", o.URL, o.Advertise, w)
 		}
 	}
 }

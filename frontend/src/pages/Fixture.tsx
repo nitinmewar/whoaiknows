@@ -275,6 +275,10 @@ export function fixtureAnswer(url: string): Response | null {
       URL: 'https://www.yelp.com/search?find_desc=bike+fitting&find_loc=Portland', Host: 'yelp.com', Kind: 'review',
       Answers: 6, Queries: [q[1], q[3]], Competitors: ['River City Bicycles'], Engines: ['chatgpt', 'perplexity'],
     }, {
+      URL: 'https://pdxcyclist.example/top-bike-fitters-portland', Host: 'pdxcyclist.example', Kind: 'listicle',
+      Answers: 5, Queries: [q[1]], Competitors: ['River City Bicycles'], Engines: ['gemini'],
+      Advertise: 'https://pdxcyclist.example/advertise',
+    }, {
       URL: 'https://www.bikeportland.org/2026/04/02/best-bike-shops-in-portland', Host: 'bikeportland.org', Kind: 'listicle',
       Answers: 5, WithUs: 2, Queries: [q[0], q[1]], Competitors: ['Western Bikeworks'], Engines: ['chatgpt', 'gemini'],
     }, {

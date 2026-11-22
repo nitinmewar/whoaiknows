@@ -2,6 +2,8 @@ package crawl
 
 import (
 	"bytes"
+	"net/url"
+	"regexp"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -15,9 +17,27 @@ type extracted struct {
 
 func words(s string) int { return len(strings.Fields(s)) }
 
+// adRe is how a site names the page that sells space on it (spec/41 §3).
+var adRe = regexp.MustCompile(`(?i)\b(advertise|advertising|sponsored|sponsorship|write for us|guest post|media kit)\b`)
+
+// advertiseLink is href resolved against the page when it is a same-site
+// http(s) link whose path or anchor text names an advertising page. The page
+// is untrusted, so the result is capped like every cited URL.
+func advertiseLink(base *url.URL, href, text string) string {
+	u, err := base.Parse(href)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || !sameSite(base.Host, u.Host) {
+		return ""
+	}
+	if s := u.String(); len(s) <= 300 && (adRe.MatchString(u.Path) || adRe.MatchString(text)) {
+		return s
+	}
+	return ""
+}
+
 // extract pulls title, meta description, visible text, links and JSON-LD.
 func extract(pageURL string, raw []byte) extracted {
 	e := extracted{Page: Page{URL: pageURL}}
+	base, _ := url.Parse(pageURL)
 	doc, err := html.Parse(bytes.NewReader(raw))
 	if err != nil {
 		return e
@@ -79,6 +99,11 @@ func extract(pageURL string, raw []byte) extracted {
 			case "a":
 				if h := attr(n, "href"); h != "" {
 					e.Links = append(e.Links, h)
+					if e.Advertise == "" && base != nil {
+						var b strings.Builder
+						inner(n, &b)
+						e.Advertise = advertiseLink(base, h, b.String())
+					}
 				}
 			}
 		}
