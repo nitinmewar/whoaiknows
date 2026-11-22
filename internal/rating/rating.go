@@ -440,9 +440,6 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		linkPages(r)
 		finishStage("pages", len(got))
 	}
-	// After the pages, because a read page's title is what tells a ranked list
-	// from an ordinary page when the path says nothing (spec/22 §4.1).
-	r.Opportunities = opportunities(r, m)
 	// Ranked once the diagnoses know which pages were read, and before the
 	// writer sees the candidates, so its copy lands on the ranked ids.
 	r.Fixes = rankFixes(r.Fixes, o.Fixed, r.Diagnoses)
@@ -510,6 +507,10 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	}
 	// After the analysis, because the host type comes from it.
 	MarkRivals(r)
+	// After the pages, because a read page's title is what tells a ranked list
+	// from an ordinary page when the path says nothing (spec/22 §4.1), and
+	// after the rivals, so the cap never counts a rival's page (spec/41 §1).
+	r.Opportunities = opportunities(r, m)
 	if wErr != nil {
 		log.Printf("rating %s: artifacts: %v", domain, wErr)
 	}

@@ -421,6 +421,7 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "corrupt result"})
 			return
 		}
+		rating.MarkRivals(&rt)
 		if lost := rt.Public(); lost != nil {
 			out["lost"] = lost
 		}

@@ -143,3 +143,51 @@ func TestSiteOpportunitiesListAndStatus(t *testing.T) {
 		t.Fatalf("this week's page first, the contacted one still listed: %v", urls)
 	}
 }
+
+// An old stored rating listed a rival's own page. Served now, neither the
+// public page nor the site list carries it, even after the customer marked
+// it contacted (spec/41 §1).
+func TestStoredRivalOpportunitiesAreNeverServed(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ctx := context.Background()
+	slug, _, _, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: "acme.com", Email: "owner@b.co", IPHash: "ip"}, &s.Limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _ := s.DB.ClaimJob(ctx)
+	rt := rating.Rating{
+		Domain: "acme.com", Queries: []string{"best crm"},
+		Competitors: []rating.Competitor{{Name: "SSL.com", Mentions: 3}},
+		Sources:     []rating.Source{{Host: "ssl.com", Count: 2}, {Host: "docs.ssl.com", Count: 1}, {Host: "g2.com", Count: 1}},
+		Opportunities: []rating.Opportunity{
+			{URL: "https://www.ssl.com/guide", Host: "ssl.com", Kind: "other", Answers: 2},
+			{URL: "https://g2.com/x", Host: "g2.com", Kind: "review", Answers: 1},
+		},
+	}
+	raw, _ := json.Marshal(rt)
+	if err := s.DB.FinishRating(ctx, job.Payload.RatingID, raw, 0.4, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, out := c.get("/api/r/" + slug)
+	for _, x := range out["rating"].(map[string]any)["Opportunities"].([]any) {
+		if u := x.(map[string]any)["URL"]; u != "https://g2.com/x" {
+			t.Fatalf("the public page served a rival's page: %v", u)
+		}
+	}
+
+	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@b.co")
+	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
+	for _, u := range []string{"https://www.ssl.com/guide", "https://docs.ssl.com/old"} {
+		if err := s.DB.UpsertOpportunityStatus(ctx, site.ID, u, "contacted"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, out := c.get("/api/site/opportunities")
+	if urls := oppURLs(t, out); st != 200 || len(urls) != 1 || urls[0] != "https://g2.com/x" {
+		t.Fatalf("only g2.com is not a rival's page: %d %v", st, urls)
+	}
+}

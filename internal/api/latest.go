@@ -32,7 +32,7 @@ func (s *Server) latestRating(ctx context.Context, site db.Site) (rating.Rating,
 	var rt rating.Rating
 	run, err := s.DB.LatestRun(ctx, site.ID)
 	if err == nil {
-		return rt, json.Unmarshal(run.Result, &rt) == nil, nil
+		return rt, unmarshalRating(run.Result, &rt), nil
 	}
 	if !errors.Is(err, db.ErrNotFound) {
 		return rt, false, err
@@ -44,7 +44,17 @@ func (s *Server) latestRating(ctx context.Context, site db.Site) (rating.Rating,
 	if err != nil || row.Status != "done" {
 		return rt, false, nil
 	}
-	return rt, json.Unmarshal(row.Result, &rt) == nil, nil
+	return rt, unmarshalRating(row.Result, &rt), nil
+}
+
+// unmarshalRating decodes a stored rating and marks its rivals, which an old
+// rating predates (spec/41 §1).
+func unmarshalRating(raw []byte, rt *rating.Rating) bool {
+	if json.Unmarshal(raw, rt) != nil {
+		return false
+	}
+	rating.MarkRivals(rt)
+	return true
 }
 
 // getLatest is what every dashboard page renders: the newest finished tracked

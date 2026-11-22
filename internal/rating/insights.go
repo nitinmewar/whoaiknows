@@ -389,12 +389,16 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 func competitorHost(h string, comps []Competitor) bool {
 	label, _, _ := strings.Cut(h, ".")
 	for _, c := range comps {
-		if joined := strings.ReplaceAll(brandKey(c.Name), " ", ""); len(joined) >= 4 && (label == joined || strings.HasPrefix(label, joined) && len(label)-len(joined) <= 3) {
+		key := brandKey(c.Name)
+		if strings.Contains(key, ".") && (h == key || strings.HasSuffix(h, "."+key)) {
+			return true // "SSL.com" owns ssl.com and its subdomains
+		}
+		if joined := strings.ReplaceAll(key, " ", ""); len(joined) >= 4 && (label == joined || strings.HasPrefix(label, joined) && len(label)-len(joined) <= 3) {
 			return true
 		}
 		// Single-word brands match their own token; multi-word brands only
 		// match joined ("simpleanalytics"), never a generic word like "simple".
-		if toks := strings.Fields(brandKey(c.Name)); len(toks) == 1 && len(toks[0]) >= 4 {
+		if toks := strings.Fields(key); len(toks) == 1 && len(toks[0]) >= 4 {
 			if tok := toks[0]; label == tok || strings.HasPrefix(label, tok) && len(label)-len(tok) <= 3 {
 				return true
 			}
@@ -403,12 +407,46 @@ func competitorHost(h string, comps []Competitor) bool {
 	return false
 }
 
-// MarkRivals flags a rival's own site. The API runs it on stored ratings too,
-// which predate the flag (spec/31 §1).
+// MarkRivals flags a rival's own site and drops its opportunities. The API
+// runs it on stored ratings too, which predate the flag (spec/31 §1, spec/41 §1).
 func MarkRivals(r *Rating) {
 	for i, s := range r.Sources {
 		r.Sources[i].Rival = !s.Own && (s.Type == "competitor" || competitorHost(s.Host, r.Competitors))
 	}
+	rival := rivalHosts(r)
+	kept := r.Opportunities[:0]
+	for _, o := range r.Opportunities {
+		if !underRival(rival, o.Host) {
+			kept = append(kept, o)
+		}
+	}
+	r.Opportunities = kept
+}
+
+// IsRivalHost reports whether h, or a parent domain of it, is a source
+// MarkRivals flagged: docs.digicert.com goes with digicert.com.
+func IsRivalHost(r *Rating, h string) bool { return underRival(rivalHosts(r), h) }
+
+func rivalHosts(r *Rating) map[string]bool {
+	out := map[string]bool{}
+	for _, s := range r.Sources {
+		if s.Rival {
+			out[s.Host] = true
+		}
+	}
+	return out
+}
+
+// underRival walks h's parents while two labels remain, so a bare TLD is
+// never a rival.
+func underRival(rival map[string]bool, h string) bool {
+	for strings.Contains(h, ".") {
+		if rival[h] {
+			return true
+		}
+		_, h, _ = strings.Cut(h, ".")
+	}
+	return false
 }
 
 // diagnoses lists every query at least one engine did not name us for.

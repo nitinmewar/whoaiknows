@@ -183,3 +183,66 @@ func TestCitedWithUsIsThePagesCitedInAnswersThatNameUs(t *testing.T) {
 		t.Fatalf("only answers that name us count: %v", got)
 	}
 }
+
+// The list and the Sources page never disagree: a host flagged Rival there,
+// by the Go rule or by the model's competitor type, is no opportunity
+// (spec/41 §1).
+func TestOpportunitiesSkipEveryRivalSource(t *testing.T) {
+	r, m := oppFixture()
+	r.Competitors = append(r.Competitors, Competitor{Name: "SSL.com", Mentions: 2})
+	r.Answers[0].CitedURLs = append(r.Answers[0].CitedURLs, "https://www.ssl.com/guide", "https://rivalsite.io/compare")
+	r.Sources = sources(r.Answers, m)
+	for i := range r.Sources {
+		if r.Sources[i].Host == "rivalsite.io" {
+			r.Sources[i].Type = "competitor"
+		}
+	}
+	MarkRivals(r)
+	os := opportunities(r, m)
+	for _, u := range []string{"https://www.ssl.com/guide", "https://rivalsite.io/compare"} {
+		if opp(os, u).URL != "" {
+			t.Errorf("%s is a rival's own page: %+v", u, os)
+		}
+	}
+	if opp(os, "https://g2.com/x").URL == "" {
+		t.Fatal("only rival hosts are dropped")
+	}
+}
+
+// A stored rating loses its rival rows without a re-run (spec/41 §1).
+func TestMarkRivalsDropsRivalOpportunitiesFromAStoredRating(t *testing.T) {
+	r := &Rating{
+		Competitors: []Competitor{{Name: "SSL.com"}},
+		Sources:     []Source{{Host: "ssl.com"}, {Host: "rivalsite.io", Type: "competitor"}, {Host: "g2.com"}},
+		Opportunities: []Opportunity{
+			{URL: "https://www.ssl.com/guide", Host: "ssl.com"},
+			{URL: "https://g2.com/x", Host: "g2.com"},
+			{URL: "https://rivalsite.io/compare", Host: "rivalsite.io"},
+		},
+	}
+	MarkRivals(r)
+	if len(r.Opportunities) != 1 || r.Opportunities[0].Host != "g2.com" {
+		t.Fatalf("only g2.com is not a rival: %+v", r.Opportunities)
+	}
+}
+
+// A rival's subdomains go with it: docs.digicert.com is DigiCert's page when
+// the model labelled digicert.com a competitor (spec/41 §1).
+func TestOpportunitiesSkipARivalsSubdomains(t *testing.T) {
+	r, m := oppFixture()
+	r.Answers[0].CitedURLs = append(r.Answers[0].CitedURLs, "https://digicert.com/", "https://docs.digicert.com/x")
+	r.Sources = sources(r.Answers, m)
+	for i := range r.Sources {
+		if r.Sources[i].Host == "digicert.com" {
+			r.Sources[i].Type = "competitor"
+		}
+	}
+	MarkRivals(r)
+	os := opportunities(r, m)
+	if opp(os, "https://docs.digicert.com/x").URL != "" {
+		t.Fatalf("a rival's subdomain is the rival's page: %+v", os)
+	}
+	if !IsRivalHost(r, "dev.digicert.com") || IsRivalHost(r, "com") || IsRivalHost(r, "g2.com") {
+		t.Fatal("the parent walk stops at two labels and only claims the rival's tree")
+	}
+}

@@ -70,6 +70,7 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 		queries, engines, brands *counter
 	}
 	by, order := map[string]*acc{}, []string{}
+	rival := rivalHosts(r)
 	for i, a := range r.Answers {
 		if i >= len(r.Results) {
 			break
@@ -106,7 +107,7 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 			h := strings.TrimPrefix(strings.ToLower(p.Hostname()), "www.")
 			// A rival's own site is not an opportunity: nobody gets listed
 			// on a competitor's page (spec/28).
-			if seen[u] || m.Mentioned("", []string{u}) || competitorHost(h, r.Competitors) {
+			if seen[u] || m.Mentioned("", []string{u}) || competitorHost(h, r.Competitors) || underRival(rival, h) {
 				continue // ours, already counted for this one answer, or a rival's own host
 			}
 			seen[u] = true

@@ -169,3 +169,13 @@ func TestCompetitorsCountWhereEachRivalWinsAndFallsShort(t *testing.T) {
 		t.Fatalf("pinned: %+v", p[:2])
 	}
 }
+
+// A brand that is a domain owns that domain and its subdomains (spec/41 §1).
+func TestCompetitorHostDomainBrands(t *testing.T) {
+	comps := []Competitor{{Name: "SSL.com"}}
+	for h, want := range map[string]bool{"ssl.com": true, "www.ssl.com": true, "app.ssl.com": true, "notssl.com": false, "ssl.co": false} {
+		if got := competitorHost(h, comps); got != want {
+			t.Errorf("%s: got %v want %v", h, got, want)
+		}
+	}
+}
