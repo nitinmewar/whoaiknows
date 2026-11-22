@@ -14,7 +14,7 @@ const kindTone: Record<string, Tone> = {
   homepage: 'neutral', reference: 'neutral', other: 'neutral',
 }
 
-function OppRow({ o, rank, onList }: { o: Opportunity; rank?: number; onList: (list: Opportunity[]) => void }) {
+export function OppRow({ o, rank, onList }: { o: Opportunity; rank?: number; onList: (list: Opportunity[]) => void }) {
   const nav = useNavigate()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')

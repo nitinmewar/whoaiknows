@@ -1,6 +1,6 @@
 import { Dashboard } from './Overview'
 import { FixesPage, SourcesPage } from './RatingPages'
-import CompetitorsPage from './Competitors'
+import CompetitorsPage, { RivalPage } from './Competitors'
 import PerceptionPage from './Perception'
 import RunsPage from './Runs'
 import BillingPage from './Billing'
@@ -61,7 +61,11 @@ const rating: Rating = {
     {
       Name: 'River City Bicycles', Tracked: true, Mentions: 11, ByEngine: { chatgpt: 3, gemini: 3, perplexity: 2, aio: 3 },
       ByPrompt: { [q[0]]: 1, [q[1]]: 3, [q[3]]: 4 }, AvgRank: 1.4, Prompts: 3, Takes: [q[3]], Both: [q[0]], HeadWins: 1,
-      Sources: [{ Host: 'yelp.com', URL: 'https://yelp.com/biz/river-city', Count: 6 }],
+      Sources: [{ Host: 'yelp.com', URL: 'https://yelp.com/biz/river-city', Count: 6 }, { Host: 'rivercitybicycles.com', URL: 'https://rivercitybicycles.com/fitting', Count: 3, Own: true }],
+      Quotes: [
+        { Engine: 'perplexity', Query: q[3], Text: 'River City Bicycles builds custom gravel frames in-house and is the shop most Portland riders recommend for a first build.' },
+        { Engine: 'chatgpt', Query: q[1], Text: 'For a professional fitting, River City Bicycles offers a two-hour session with a published price of $225.' },
+      ],
       Credited: 'Same-day fittings and a published price list.',
       Edge: 'Named ahead of you where an engine lists you both.',
       Move: 'Publish a fitting page that states the price and the session length.',
@@ -327,6 +331,12 @@ const pages: Record<string, () => React.JSX.Element> = {
   settings: SettingsPage,
   // DraftPage reads its id from the route, so it gets one of its own.
   draft: () => <Routes location="/app/__fixture/1"><Route path=":id" element={<DraftPage />} /></Routes>,
+  // `&name=` picks the rival; one not on the board shows the not-named state.
+  rival: () => (
+    <Routes location={`/app/__fixture/${encodeURIComponent(new URLSearchParams(location.search).get('name') ?? 'River City Bicycles')}`}>
+      <Route path=":name" element={<RivalPage />} />
+    </Routes>
+  ),
 }
 
 const outreachDraft: Draft = {

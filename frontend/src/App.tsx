@@ -26,6 +26,7 @@ const AppLayout = lazy(() => import('./AppLayout'))
 const Overview = lazy(() => import('./pages/Overview'))
 const QueriesPage = lazy(() => import('./pages/Lists').then((m) => ({ default: m.QueriesPage })))
 const CompetitorsPage = lazy(() => import('./pages/Competitors'))
+const RivalPage = lazy(() => import('./pages/Competitors').then((m) => ({ default: m.RivalPage })))
 const FixesPage = lazy(() => import('./pages/RatingPages').then((m) => ({ default: m.FixesPage })))
 const SourcesPage = lazy(() => import('./pages/RatingPages').then((m) => ({ default: m.SourcesPage })))
 const RunsPage = lazy(() => import('./pages/Runs'))
@@ -158,6 +159,7 @@ export default function App() {
             )}
             <Route path="queries" element={<QueriesPage />} />
             <Route path="competitors" element={<CompetitorsPage />} />
+            <Route path="competitors/:name" element={<RivalPage />} />
             <Route path="sources" element={<SourcesPage />} />
             <Route path="perception" element={<PerceptionPage />} />
             <Route path="fixes" element={<FixesPage />} />

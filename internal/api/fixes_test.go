@@ -382,9 +382,9 @@ func TestAStoredRatingGetsItsRivalsAtReadTime(t *testing.T) {
 	}
 }
 
-// Races are derived when the rating is served, so a rating stored before
+// Races and quotes are derived when the rating is served, so a rating stored before
 // spec 43 has them on the Competitors page without a re-run.
-func TestAStoredRatingGetsItsRacesAtReadTime(t *testing.T) {
+func TestAStoredRatingGetsItsRacesAndQuotesAtReadTime(t *testing.T) {
 	s, srv := testServer(t)
 	c := newClient(t, srv)
 	ownerWithSite(t, s, c)
@@ -396,8 +396,10 @@ func TestAStoredRatingGetsItsRacesAtReadTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := []byte(`{"Domain":"acme.com","Results":[` +
-		`{"Engine":"chatgpt","Query":"best crm","Mentioned":false},` +
-		`{"Engine":"gemini","Query":"best crm","Mentioned":true}],` +
+		`{"Engine":"chatgpt","Query":"best crm","Mentioned":false,"Brands":["Semrush"]},` +
+		`{"Engine":"gemini","Query":"best crm","Mentioned":true,"Brands":["Semrush"]}],` +
+		`"Answers":[{"engine":"chatgpt","query":"best crm","text":"Semrush is the usual pick."},` +
+		`{"engine":"gemini","query":"best crm","text":"Acme or Semrush."}],` +
 		`"Rivals":[{"Name":"Semrush","Mentions":2,"ByPrompt":{"best crm":2}}]}`)
 	if err := s.DB.FinishRun(ctx, id, raw, 1, ""); err != nil {
 		t.Fatal(err)
@@ -410,5 +412,11 @@ func TestAStoredRatingGetsItsRacesAtReadTime(t *testing.T) {
 	x := races[0].(map[string]any)
 	if x["Query"] != "best crm" || x["Leader"] != "Semrush" || x["Them"] != 2.0 || x["You"] != 1.0 || x["Engines"] != 2.0 {
 		t.Fatalf("race: %v", x)
+	}
+	// Quotes are cut from the answers before the summary drops them.
+	rv := out["rating"].(map[string]any)["Rivals"].([]any)[0].(map[string]any)
+	qs, _ := rv["Quotes"].([]any)
+	if len(qs) != 1 || qs[0].(map[string]any)["Text"] != "Semrush is the usual pick." {
+		t.Fatalf("quotes: %v", rv)
 	}
 }

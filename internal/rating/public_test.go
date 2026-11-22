@@ -152,3 +152,14 @@ func TestPublicSkipsQuestionsWeAreNamedOn(t *testing.T) {
 		t.Errorf("named there, so nothing is lost: %+v", lost)
 	}
 }
+
+// A quote is engine text about a rival: the paid report, like the answers it
+// is cut from (spec/43 §2).
+func TestPublicDropsRivalQuotes(t *testing.T) {
+	r := publicFixture()
+	r.Rivals = []Rival{{Name: "Widgetron", Quotes: []Quote{{Engine: "chatgpt", Query: "q", Text: "Widgetron wins."}}}}
+	r.Public()
+	if r.Rivals[0].Quotes != nil || r.Rivals[0].Name != "Widgetron" {
+		t.Fatalf("quotes left on the public rating: %+v", r.Rivals[0])
+	}
+}

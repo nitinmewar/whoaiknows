@@ -56,14 +56,17 @@ export type Signals = {
 export type SignalDetail = { Words: number; QuestionHeading: string; CitableWords: number; Registered?: string } // Registered: YYYY-MM-DD, runs after spec 33
 // A rival on the competitor board: what the engines did with them, and the
 // writer model's read of why. Go field names, no json tags on rating.Rating.
-export type RivalSource = { Host: string; URL: string; Count: number }
+export type RivalSource = { Host: string; URL: string; Count: number; Own?: boolean }
 export type Rival = {
   Name: string; Tracked: boolean; Mentions: number
   ByEngine: Record<string, number>; ByPrompt: Record<string, number>
   AvgRank: number; Prompts: number; Takes: string[] | null; Both: string[] | null; HeadWins: number
   Sources: RivalSource[] | null
   Credited: string; Edge: string; Move: string
+  Quotes?: Quote[] // derived when served; engine text, shown as plain text only
 }
+
+export type Quote = { Engine: string; Query: string; Text: string }
 
 // One prompt, us against the rival most engines named there (spec/43 1).
 export type Race = { Query: string; You: number; Leader: string; Them: number; Engines: number }

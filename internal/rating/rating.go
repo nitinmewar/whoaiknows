@@ -135,6 +135,7 @@ type RivalSource struct {
 	Host  string
 	URL   string // one page actually cited on that host
 	Count int
+	Own   bool `json:",omitempty"` // the rival's own site, marked when served
 }
 
 // Rival is one competitor's board row: how often the engines name them, where
@@ -155,10 +156,14 @@ type Rival struct {
 	Both     []string       // queries where one answer named both of us
 	HeadWins int            // of Both, queries where they were listed first
 	Sources  []RivalSource
-	Credited string // what assistants credit them with
-	Edge     string // how we stand where an assistant named us both
-	Move     string // the one thing to publish to take a slot
+	Credited string  // what assistants credit them with
+	Edge     string  // how we stand where an assistant named us both
+	Move     string  // the one thing to publish to take a slot
+	Quotes   []Quote `json:",omitempty"` // filled when served, never stored (spec/43 §2)
 }
+
+// Quote is one engine's words about a rival. Engine text: shown as plain text.
+type Quote struct{ Engine, Query, Text string }
 
 type Rating struct {
 	Domain       string

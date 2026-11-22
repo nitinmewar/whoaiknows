@@ -1,6 +1,9 @@
 package rating
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func raceOn(rs []Race, q string) (Race, bool) {
 	for _, x := range rs {
@@ -94,5 +97,81 @@ func TestRaceOrderWithinEachList(t *testing.T) {
 	}
 	if s != want {
 		t.Fatalf("order: %s, want %s", s, want)
+	}
+}
+
+// Quotes are what the engines said about a rival, in their own words: at most
+// three, one per prompt, and the answers that skipped us first.
+func TestQuotesPreferTheAnswersThatSkipUs(t *testing.T) {
+	r, m := fixture()
+	for i := range r.Answers {
+		r.Answers[i].Text = "On " + r.Answers[i].Query + ", widgetron is the pick for most teams."
+	}
+	// A fourth prompt where only gemini answered and named Widgetron.
+	r.Queries = append(r.Queries, "widget glue")
+	r.Answers = append(r.Answers, r.Answers[4])
+	r.Answers[6].Query, r.Answers[6].Text = "widget glue", "Widgetron sells glue too."
+	r.Results = append(r.Results, Result{Engine: "gemini", Query: "widget glue", Brands: []string{"Widgetron"}})
+	r.ShareOfVoice = shareOfVoice(r, m, nil)
+	r.Rivals = rivals(r, nil)
+	Quotes(r)
+
+	w := rivalNamed(r.Rivals, "Widgetron")
+	if len(w.Quotes) != 3 {
+		t.Fatalf("at most 3: %+v", w.Quotes)
+	}
+	seen := map[string]bool{}
+	for _, q := range w.Quotes {
+		if seen[q.Query] {
+			t.Fatalf("one per prompt: %+v", w.Quotes)
+		}
+		seen[q.Query] = true
+		if !strings.Contains(strings.ToLower(q.Text), "widgetron") {
+			t.Fatalf("a quote names its rival: %q", q.Text)
+		}
+		if len([]rune(q.Text)) > 300 {
+			t.Fatalf("capped: %d runes", len([]rune(q.Text)))
+		}
+	}
+	// gemini skipped us on both of the first two prompts; the glue answer did
+	// too. chatgpt named us on both, so it comes in only if room is left.
+	for _, q := range w.Quotes {
+		if q.Engine != "gemini" {
+			t.Fatalf("answers without us come first: %+v", w.Quotes)
+		}
+	}
+	if w.Quotes[0].Query != "best widgets for teams" || w.Quotes[2].Query != "widget glue" {
+		t.Fatalf("result order within the group: %+v", w.Quotes)
+	}
+}
+
+// An answer that names the rival only in its brand list, never in its text,
+// has nothing to quote, and excerpt's fallback to the opening is no quote.
+func TestQuotesNeedTheRivalInTheText(t *testing.T) {
+	r, m := fixture()
+	for i := range r.Answers {
+		r.Answers[i].Text = "A long answer about widgets that names nobody in particular."
+	}
+	r.Answers[3].Text = "WIDGETRON leads here."
+	r.ShareOfVoice = shareOfVoice(r, m, nil)
+	r.Rivals = rivals(r, nil)
+	Quotes(r)
+	if g := rivalNamed(r.Rivals, "Gizmo"); g.Quotes != nil {
+		t.Fatalf("named in no answer text, no quote: %+v", g.Quotes)
+	}
+	w := rivalNamed(r.Rivals, "Widgetron")
+	if len(w.Quotes) != 1 || w.Quotes[0].Text != "WIDGETRON leads here." || w.Quotes[0].Engine != "gemini" {
+		t.Fatalf("one quote, case-insensitive: %+v", w.Quotes)
+	}
+}
+
+// The rival page says how often their own site was cited; which source is
+// their own is the same host rule MarkRivals uses, never a second copy.
+func TestMarkRivalsFlagsEachRivalsOwnSite(t *testing.T) {
+	r := &Rating{Rivals: []Rival{{Name: "Widgetron", Sources: []RivalSource{{Host: "reviews.example", Count: 2}, {Host: "widgetron.com", Count: 1}}}}}
+	MarkRivals(r)
+	s := r.Rivals[0].Sources
+	if s[0].Own || !s[1].Own {
+		t.Fatalf("own site: %+v", s)
 	}
 }

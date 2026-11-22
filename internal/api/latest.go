@@ -47,13 +47,14 @@ func (s *Server) latestRating(ctx context.Context, site db.Site) (rating.Rating,
 }
 
 // unmarshalRating decodes a stored rating, marks its rivals and derives its
-// races, which an old rating predates (spec/41 §1, spec/43 §1).
+// races and quotes, which an old rating predates (spec/41 §1, spec/43 §1).
 func unmarshalRating(raw []byte, rt *rating.Rating) bool {
 	if json.Unmarshal(raw, rt) != nil {
 		return false
 	}
 	rating.MarkRivals(rt)
 	rt.Races = rating.Races(rt)
+	rating.Quotes(rt)
 	return true
 }
 

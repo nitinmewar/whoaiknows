@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link as RouterLink, useParams } from 'react-router-dom'
+import { Alert, Box, Button, Link, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
 import Chart, { Legend, type Line } from '../components/Chart'
 import { EngineLogo } from '../components/EngineLogo'
+import { OppRow } from '../components/Earn'
 import { BrandRow, Card, CardHead, Figure, MetricCell, PageLink, Scroller, Tag, frozen, tabular } from '../components/ui'
 import { CompetitorList, NoSite } from './Lists'
 import { PageHead, RatingGate } from './RatingPages'
@@ -13,6 +14,7 @@ import {
 } from '../api'
 import { useTokens } from '../theme'
 import { fullReportLink, limitsFor } from '../plan'
+import { usePageTitle } from '../title'
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 
@@ -47,6 +49,21 @@ function shareLines(points: SharePoint[], own: string, rivals: Rival[]): { lines
 // The battleground: one row per prompt, one column per brand, each cell the
 // number of engines that named that brand on that prompt. It is the densest
 // true thing on the page and needs no prose.
+const rivalPath = (name: string) => `/app/competitors/${encodeURIComponent(name)}`
+
+function RivalLink({ name, children }: { name: string; children: ReactNode }) {
+  return <Link component={RouterLink} to={rivalPath(name)} color="inherit" underline="hover" sx={{ minWidth: 0 }}>{children}</Link>
+}
+
+// Tracked on the rating is the list as it stood when the run happened, so the
+// list is read again before it is written. 'full' when adding would pass the cap.
+async function saveTracked(name: string, on: boolean, max: number): Promise<string[] | 'full'> {
+  const { competitors } = await getCompetitors()
+  const rest = competitors.filter((x) => x.toLowerCase() !== name.toLowerCase())
+  if (on && rest.length >= max) return 'full'
+  return (await setCompetitors(on ? [...rest, name] : rest)).competitors
+}
+
 function RaceLine({ x }: { x: Race }) {
   return (
     <Typography variant="body2" color="text.secondary" sx={{ ...tabular }}>
@@ -145,7 +162,7 @@ function Battleground({ r, rivals }: { r: Rating; rivals: Rival[] }) {
               <TableCell sx={{ minWidth: 240, ...frozen(t) }}>Prompt</TableCell>
               <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>You</TableCell>
               {shown.map((v) => (
-                <TableCell key={v.Name} align="center" sx={{ whiteSpace: 'nowrap' }}>{v.Name}</TableCell>
+                <TableCell key={v.Name} align="center" sx={{ whiteSpace: 'nowrap' }}><RivalLink name={v.Name}>{v.Name}</RivalLink></TableCell>
               ))}
             </TableRow>
           </TableHead>
@@ -276,7 +293,7 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
                   <TableCell data-barrow="1" sx={{ ...frozen(t), ...bar(v.Name), whiteSpace: 'normal', minWidth: 190 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
                       <Box component="span" sx={{ color: 'text.disabled', width: 14, flex: 'none', ...tabular }}>{i + 1}</Box>
-                      <BrandRow name={v.Name} wrap suffix={isTracked ? <Tag>tracked</Tag> : undefined} />
+                      <RivalLink name={v.Name}><BrandRow name={v.Name} wrap suffix={isTracked ? <Tag>tracked</Tag> : undefined} /></RivalLink>
                     </Stack>
                   </TableCell>
                   <TableCell align="right">
@@ -374,17 +391,14 @@ export default function CompetitorsPage() {
     return () => { cancelled = true }
   }, [refresh])
 
-  // Tracked on the rating is the list as it stood when the run happened, so
-  // the list is read again before it is written.
   async function track(name: string) {
     setErr(null)
     try {
-      const { competitors } = await getCompetitors()
-      if (competitors.length >= maxRivals) {
+      const saved = await saveTracked(name, true, maxRivals)
+      if (saved === 'full') {
         setErr(`You already track ${maxRivals}. Remove one below to make room.`)
         return
       }
-      const { competitors: saved } = await setCompetitors([...competitors, name])
       setTracked(saved)
       setRefresh((n) => n + 1)
     } catch (x) {
@@ -463,5 +477,165 @@ export default function CompetitorsPage() {
         <CompetitorList level="section" refresh={refresh} />
       </Box>
     </Stack>
+  )
+}
+
+// Everything about one rival in one place (spec/43 2). Engine text is
+// untrusted: quotes render as plain text, never HTML or Markdown.
+export function RivalPage() {
+  const name = useParams().name ?? ''
+  const { me } = useApp()
+  const max = limitsFor(me.user).rivals
+  const [tracked, setTracked] = useState<string[] | null>(null)
+  const [points, setPoints] = useState<SharePoint[]>([])
+  const [opps, setOpps] = useState<Opportunity[]>([])
+  const [focus, setFocus] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  usePageTitle(name || null)
+
+  useEffect(() => {
+    let cancelled = false
+    getCompetitors().then((x) => { if (!cancelled) setTracked(x.competitors) }).catch(() => {})
+    getShareTrend().then((x) => { if (!cancelled) setPoints(x.runs) }).catch(() => {})
+    getOpportunities().then((x) => { if (!cancelled) setOpps(x.opportunities) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  async function toggle(on: boolean) {
+    setErr(null)
+    try {
+      const saved = await saveTracked(name, on, max)
+      if (saved === 'full') setErr(`You already track ${max}. Remove one on the Competitors page to make room.`)
+      else setTracked(saved)
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : 'Could not save that. Try again.')
+    }
+  }
+
+  if (!me.site) return <NoSite />
+  const back = <Button component={RouterLink} to="/app/competitors" variant="outlined" size="small">All competitors</Button>
+  return (
+    <RatingGate>
+      {(r) => {
+        const rivals = r.Rivals ?? []
+        const slot = rivals.findIndex((x) => x.Name === name)
+        const v = rivals[slot]
+        if (!v) {
+          return (
+            <Stack sx={{ gap: 2 }}>
+              <PageHead title={name} action={back} />
+              <Typography color="text.secondary">Not named in your latest run.</Typography>
+            </Stack>
+          )
+        }
+        const isTracked = tracked === null ? v.Tracked : tracked.some((x) => x.toLowerCase() === v.Name.toLowerCase())
+        const engines = r.PerEngine.filter((e) => e.Attempted > 0)
+        const them = (q: string) => v.ByPrompt?.[q] ?? 0
+        const races = (r.Races ?? []).filter((x) => x.You > 0 || them(x.Query) > 0)
+        const ranked = opps.map((o, i) => ({ o, rank: i + 1 })).filter(({ o }) => o.Answers > 0 && o.Competitors?.includes(v.Name)).slice(0, 10)
+        const site = v.Sources?.find((s) => s.Own)
+        const why = [['Credited with', v.Credited], ['Where you are both named', v.Edge], ['The move', v.Move]].filter(([, x]) => x)
+        const { lines, labels } = shareLines(points, r.ShareOfVoice?.find((x) => x.Own)?.Brand ?? r.Domain, [v])
+        // Keep the rival's own hue from the board's chart.
+        if (lines[1] && slot < 5) lines[1].slot = slot
+        return (
+          <Stack sx={{ gap: 2.5 }}>
+            <PageHead
+              title={v.Name}
+              lead={`Named in ${v.Mentions} of ${r.Overall.Attempted} answers${v.AvgRank ? `, average rank ${v.AvgRank.toFixed(1)}` : ''}.`}
+              action={<>
+                <Button size="small" variant={isTracked ? 'text' : 'contained'} disabled={!isTracked && (tracked?.length ?? 0) >= max} onClick={() => toggle(!isTracked)}>
+                  {isTracked ? 'Untrack' : 'Track'}
+                </Button>
+                {back}
+              </>}
+            />
+            {err && <Alert severity="error">{err}</Alert>}
+            <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
+              {engines.map((e) => (
+                <Stack key={e.Engine} direction="row" sx={{ gap: 0.75, alignItems: 'center', ...tabular, color: v.ByEngine?.[e.Engine] ? 'text.primary' : 'text.disabled' }}
+                  title={engineShort[e.Engine] ?? e.Engine}>
+                  <EngineLogo engine={e.Engine} size={16} />
+                  {v.ByEngine?.[e.Engine] ?? 0}
+                </Stack>
+              ))}
+            </Stack>
+
+            <Card sx={{ p: 0, overflow: 'hidden' }}>
+              <Box sx={{ px: 2, pt: 2 }}>
+                <CardHead title="You against them, prompt by prompt" sub="Engines naming each of you, on the prompts where either of you is named." />
+              </Box>
+              {races.length ? (
+                <Box sx={{ overflowX: 'auto' }}>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ width: '100%' }}>Prompt</TableCell>
+                        <TableCell align="center">You</TableCell>
+                        <TableCell align="center">{v.Name}</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {races.map((x) => (
+                        <TableRow key={x.Query}>
+                          <TableCell sx={{ whiteSpace: 'normal', minWidth: 160 }}>{x.Query}</TableCell>
+                          <TableCell align="center" sx={{ ...tabular, color: x.You ? 'text.primary' : 'text.disabled' }}>{x.You || '·'}</TableCell>
+                          <TableCell align="center" sx={{ ...tabular, color: them(x.Query) > x.You ? 'error.main' : them(x.Query) ? 'text.primary' : 'text.disabled' }}>{them(x.Query) || '·'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Box>
+              ) : <Typography color="text.secondary" sx={{ px: 2, pb: 2 }}>Neither of you was named on any prompt this run.</Typography>}
+            </Card>
+
+            <Card sx={{ p: 2.5 }}>
+              <CardHead pad={2.5} title="What the engines say about them" />
+              {v.Quotes?.length ? (
+                <Stack sx={{ gap: 2 }}>
+                  {v.Quotes.map((q) => (
+                    <Box key={q.Query} component="figure" sx={{ m: 0, minWidth: 0 }}>
+                      <Typography component="blockquote" sx={{ m: 0, overflowWrap: 'anywhere' }}>“{q.Text}”</Typography>
+                      <Typography component="figcaption" variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        {engineShort[q.Engine] ?? q.Engine} · {q.Query}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Stack>
+              ) : <Typography color="text.secondary">No answer text this run names them.</Typography>}
+            </Card>
+
+            <Stack sx={{ gap: 1.5, minWidth: 0 }}>
+              <Typography variant="h4" component="h2">Pages cited when they are named</Typography>
+              {site && <Typography variant="body2" color="text.secondary">Their own site, {site.Host}, was cited in {site.Count} {site.Count === 1 ? 'answer' : 'answers'}.</Typography>}
+              {ranked.map(({ o, rank }) => <OppRow key={o.URL} o={o} rank={rank} onList={setOpps} />)}
+              {!ranked.length && <Typography color="text.secondary">No page in the most-cited ranking names them.</Typography>}
+            </Stack>
+
+            {why.length > 0 && (
+              <Card sx={{ p: 2.5 }}>
+                <CardHead pad={2.5} title="Why they win" />
+                <Stack sx={{ gap: 1.5 }}>
+                  {why.map(([label, text]) => (
+                    <Box key={label}>
+                      <Typography variant="body2" color="text.secondary">{label}</Typography>
+                      <Typography>{text}</Typography>
+                    </Box>
+                  ))}
+                </Stack>
+              </Card>
+            )}
+
+            {points.length >= 2 && (
+              <Card sx={{ p: 2.5 }}>
+                <CardHead pad={2.5} title="Share of voice over time" sub={`Their line against yours, over ${points.length} runs.`} />
+                <Chart lines={lines} labels={labels} max={Math.max(20, ...lines.flatMap((l) => l.values.map((x) => x ?? 0)))} suffix="%" focus={focus} onFocus={setFocus} />
+                <Box className="sr-only"><Legend lines={lines} focus={focus} onFocus={setFocus} /></Box>
+              </Card>
+            )}
+          </Stack>
+        )
+      }}
+    </RatingGate>
   )
 }

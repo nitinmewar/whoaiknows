@@ -407,8 +407,9 @@ func competitorHost(h string, comps []Competitor) bool {
 	return false
 }
 
-// MarkRivals flags a rival's own site and drops its opportunities. The API
-// runs it on stored ratings too, which predate the flag (spec/31 §1, spec/41 §1).
+// MarkRivals flags a rival's own site, drops its opportunities and marks each
+// rival's own host among its sources. The API runs it on stored ratings too,
+// which predate the flags (spec/31 §1, spec/41 §1, spec/43 §2).
 func MarkRivals(r *Rating) {
 	for i, s := range r.Sources {
 		r.Sources[i].Rival = !s.Own && (s.Type == "competitor" || competitorHost(s.Host, r.Competitors))
@@ -421,6 +422,11 @@ func MarkRivals(r *Rating) {
 		}
 	}
 	r.Opportunities = kept
+	for _, v := range r.Rivals {
+		for i, s := range v.Sources {
+			v.Sources[i].Own = competitorHost(s.Host, []Competitor{{Name: v.Name}})
+		}
+	}
 }
 
 // IsRivalHost reports whether h, or a parent domain of it, is a source
@@ -1022,4 +1028,35 @@ func sortRaces(rs []Race) []Race {
 		return a.Query < b.Query
 	})
 	return rs
+}
+
+const maxQuotes, quoteRunes = 3, 300
+
+// Quotes fills each rival's Quotes from the answer texts: the answers that
+// named them and not us first, then the rest, in result order, one per prompt.
+// A passage must contain the rival's name, since excerpt falls back to the
+// opening when it does not.
+func Quotes(r *Rating) {
+	merged := map[string]int{}
+	for _, c := range r.Competitors {
+		merged[c.Name] = c.Mentions
+	}
+	for i := range r.Rivals {
+		v := &r.Rivals[i]
+		key, name := brandKey(v.Name), strings.ToLower(v.Name)
+		seen := map[string]bool{}
+		for _, withUs := range []bool{false, true} {
+			for j, res := range r.Results {
+				if len(v.Quotes) == maxQuotes || res.Missing || res.Mentioned != withUs || seen[res.Query] || j >= len(r.Answers) || rivalIndex(res.Brands, key, merged) < 0 {
+					continue
+				}
+				text := excerpt(r.Answers[j].Text, []string{v.Name}, quoteRunes)
+				if !strings.Contains(strings.ToLower(text), name) {
+					continue
+				}
+				seen[res.Query] = true
+				v.Quotes = append(v.Quotes, Quote{Engine: res.Engine, Query: res.Query, Text: text})
+			}
+		}
+	}
 }

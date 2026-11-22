@@ -63,7 +63,7 @@ const PUBLIC_PATHS = new Set(['/', ...Object.keys(PUBLIC)])
 // A path under a section that takes an id (/app/runs/12, /app/drafts/7) is a
 // real screen; anything else under /app is not. The public side has exactly
 // the paths above plus /r/{slug}, which names itself once it loads.
-const withID = ['/app/runs/', '/app/drafts/']
+const withID = ['/app/runs/', '/app/drafts/', '/app/competitors/']
 
 // An article is a known path only if the build wrote it; any other
 // /blog/<slug> is the not-found screen, as Go's 404 says.
