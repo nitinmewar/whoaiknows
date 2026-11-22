@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { POSTS } from './blog.gen'
+import { FEATURES } from './features'
 
 // The tab said "Who AI Knows — AI Search Visibility & GEO Tool" on every screen
 // of the signed-in app, because index.html's title was the only one most routes
@@ -47,6 +48,7 @@ const PUBLIC: Record<string, string> = {
   '/terms': 'Terms',
   '/about': 'About',
   '/blog': 'Blog',
+  ...Object.fromEntries(FEATURES.map((f) => [f.path, f.name])),
 }
 
 // The landing is the brand itself: it keeps index.html's full title, which is

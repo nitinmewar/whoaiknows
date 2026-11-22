@@ -12,6 +12,8 @@ import MagicVerifyPage from './pages/MagicVerify'
 import { AppNotFound, PublicNotFound } from './pages/NotFound'
 import { PrivacyPage, TermsPage } from './pages/Legal'
 import AboutPage from './pages/About'
+import FeaturePage from './pages/Feature'
+import { FEATURES } from './features'
 import { BlogIndex, BlogPost } from './pages/Blog'
 import { ConsentBanner } from './components/Consent'
 
@@ -145,6 +147,7 @@ export default function App() {
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms" element={<TermsPage />} />
             <Route path="/about" element={<AboutPage />} />
+            {FEATURES.map((f) => <Route key={f.path} path={f.path} element={<FeaturePage />} />)}
             <Route path="/blog" element={<BlogIndex />} />
             <Route path="/blog/:slug" element={<BlogPost />} />
             {/* Every public path that matches nothing. Inside PublicShell, so

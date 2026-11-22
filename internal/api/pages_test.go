@@ -24,10 +24,14 @@ import (
 // page. /login stays the shell: it is a form, not a page to read.
 func TestMarketingPagesCarryTheirText(t *testing.T) {
 	for path, want := range map[string]string{
-		"/":        "When buyers ask AI who to choose",
-		"/privacy": "Privacy",
-		"/terms":   "Terms",
-		"/about":   "Sidhanth",
+		"/":                                "When buyers ask AI who to choose",
+		"/privacy":                         "Privacy",
+		"/terms":                           "Terms",
+		"/about":                           "Sidhanth",
+		"/features/ai-competitor-analysis": "Ridgevote",
+		"/features/ai-citation-analysis":   "Missing from you",
+		"/features/ai-visibility-fixes":    "Reaches",
+		"/features/ai-visibility-tracking": "every Monday",
 	} {
 		body := get(t, path).Body.String()
 		if !strings.Contains(body, "<h1") || !strings.Contains(body, want) {
@@ -55,7 +59,9 @@ func TestEachMarketingPageOwnsItsHead(t *testing.T) {
 	if home == nil {
 		t.Fatal("/ has no description")
 	}
-	for path, name := range map[string]string{"/privacy": "Privacy", "/terms": "Terms", "/about": "About"} {
+	for path, name := range map[string]string{"/privacy": "Privacy", "/terms": "Terms", "/about": "About",
+		"/features/ai-competitor-analysis": "AI competitor analysis", "/features/ai-citation-analysis": "AI citation analysis",
+		"/features/ai-visibility-fixes": "AI visibility fixes", "/features/ai-visibility-tracking": "AI visibility tracking"} {
 		body := get(t, path).Body.String()
 		if !regexp.MustCompile(`property="og:url" content="https://[^"/]+` + path + `"`).MatchString(body) {
 			t.Errorf("%s does not carry its own og:url", path)
@@ -209,7 +215,7 @@ func TestTheBareShellIsNeverIndexed(t *testing.T) {
 			t.Errorf("%s is the shell without noindex", path)
 		}
 	}
-	for _, path := range []string{"/", "/privacy", "/terms", "/about"} {
+	for _, path := range append([]string{"/", "/privacy", "/terms", "/about"}, featurePaths...) {
 		if body := get(t, path).Body.String(); strings.Contains(body, "noindex") {
 			t.Errorf("%s is a marketing page and must stay indexable", path)
 		}

@@ -8,8 +8,9 @@ import App from './App'
 import { titleFor } from './title'
 import { PLANS, amount } from './plan'
 import { POSTS } from './blog.gen'
+import { FEATURES } from './features'
 
-export { PLANS, POSTS, amount, titleFor }
+export { FEATURES, PLANS, POSTS, amount, titleFor }
 
 export function render(path: string) {
   return renderToString(
