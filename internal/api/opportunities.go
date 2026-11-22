@@ -16,19 +16,6 @@ import (
 // plan (spec/22 §0).
 const publicOpportunities = 3
 
-// missingFromUs is the "Missing from you" view (spec/41 §4): pages no answer
-// named us beside, without homepages and reference pages, which nobody adds
-// a vendor to.
-func missingFromUs(os []rating.Opportunity) []rating.Opportunity {
-	var out []rating.Opportunity
-	for _, o := range os {
-		if o.WithUs == 0 && o.Kind != "homepage" && o.Kind != "reference" {
-			out = append(out, o)
-		}
-	}
-	return out
-}
-
 // Opportunity is one row of the list a customer works through: what this run
 // counted, plus the status that survives runs (spec/22 §4.2). A row the run no
 // longer cites keeps its place and reads zero answers.

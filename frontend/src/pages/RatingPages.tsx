@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink, useLocation } from 'react-router-dom'
 import { Alert, Box, Button as MuiButton, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
@@ -214,6 +214,9 @@ export function UnreadNote({ r, at }: { r: Rating; at?: string }) {
 export function FixesPage() {
   const [saved, setSaved] = useState<Fixes>({ fixes: [], candidates: [] })
   const [earnOpen, setEarnOpen] = useState(false)
+  // The earn fix links here; ScrollOnNavigate scrolls, this opens (spec/42 §1).
+  const { hash, key } = useLocation()
+  useEffect(() => { if (hash === '#most-cited') setEarnOpen(true) }, [hash, key])
   useEffect(() => {
     let cancelled = false
     getFixesDone().then((r) => { if (!cancelled) setSaved(r) }).catch(() => {})
@@ -253,7 +256,7 @@ export function FixesPage() {
                 )}
                 {answers.map((f, i) => <FixCard key={f.Key || f.ID} {...props(f)} lead={i === 0} />)}
                 {/* The ranking of cited pages, kept one click away (spec/41 4). */}
-                <Collapsible open={earnOpen} onOpenChange={setEarnOpen}>
+                <Collapsible id="most-cited" open={earnOpen} onOpenChange={setEarnOpen} className="scroll-mt-20">
                   <CollapsibleTrigger className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-ink">
                     <ChevronDownIcon className={cn('size-3.5 transition-transform duration-150', earnOpen && 'rotate-180')} />
                     Most-cited pages

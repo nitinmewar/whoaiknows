@@ -514,6 +514,13 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	if o.ReadPages {
 		advertiseLinks(ctx, r, got, d.Crawler.Pages)
 	}
+	// The earn fix reads the ranking and its advertise flags, so it joins
+	// here, after the writer: no copy can contradict it, and the writer's ids
+	// have already landed. It competes for the cap and the rank like any other
+	// fix, so the list is kept and ranked again (spec/42 §1).
+	if f, ok := earnFix(r); ok {
+		r.Fixes = rankFixes(keepFixes(append(r.Fixes, f)), o.Fixed, r.Diagnoses)
+	}
 	if wErr != nil {
 		log.Printf("rating %s: artifacts: %v", domain, wErr)
 	}

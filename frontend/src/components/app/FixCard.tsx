@@ -26,7 +26,7 @@ const shortDate = (iso: string) =>
 // re-reading the customer's own site, and saying "we re-read it within a day"
 // about them would be a promise the worker never keeps.
 // ponytail: duplicated in Go when the Monday brief ships — move it, do not copy it.
-const unverifiable = (key: string) => key === 'comparison' || key === 'accuracy' || key.startsWith('presence:')
+const unverifiable = (key: string) => key === 'comparison' || key === 'accuracy' || key === 'presence' || key.startsWith('presence:')
 
 const verifyLine = (f: Fix, page: string): string => {
   const where = page ? page.replace(/^https?:\/\//, '') : 'the page'
@@ -246,7 +246,10 @@ function FixBody({ fix: f, rating, domain, done, onChange, diagnoses }: Props) {
   // The one action, whichever the fix has: an open draft, paste, outreach, or
   // a rewrite. Rewrite and outreach are model calls, so they need a live plan.
   let action: ReactNode = null
-  if (f.Key.startsWith('rewrite:') && f.Artifact) {
+  if (f.Key === 'presence') {
+    // The earn fix is the ranking's summary; the pages and their pitches are there (spec/42 §1).
+    action = <Button asChild size="sm"><RouterLink to="/app/fixes#most-cited">See the most-cited pages</RouterLink></Button>
+  } else if (f.Key.startsWith('rewrite:') && f.Artifact) {
     action = <Button asChild size="sm"><RouterLink to={`/app/drafts/${f.Artifact}`}>Open the draft</RouterLink></Button>
   } else if (art) {
     action = (

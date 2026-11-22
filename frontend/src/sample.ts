@@ -53,7 +53,7 @@ export const sample: Rating = {
   Headline: 'Halden wins comparison and custom-build queries but loses every "near me" fitting query to River City Bicycles, which engines pull from Yelp and Reddit.',
   Diagnoses: null,
   Fixes: [
-    { ID: 1, Key: 'presence:yelp.com', Category: 'presence', Title: 'Get listed on Yelp and the r/Portland bike threads', Detail: '', Queries: [queries[1], queries[3]], Sources: ['yelp.com', 'reddit.com'], Displaces: '', EstGain: 14, Artifact: '' },
+    { ID: 1, Key: 'presence', Category: 'presence', Title: 'Get onto the pages engines read for your questions', Detail: '', Queries: [queries[1], queries[3]], Sources: ['yelp.com', 'reddit.com'], Displaces: '', EstGain: 14, Artifact: '' },
     { ID: 2, Key: 'faq', Category: 'content', Title: 'Publish a bike fitting FAQ page', Detail: '', Queries: [queries[1]], Sources: null, Displaces: '', EstGain: 9, Artifact: 'faq_page' },
     { ID: 3, Key: 'llms', Category: 'technical', Title: 'Publish /llms.txt', Detail: '', Queries: null, Sources: null, Displaces: '', EstGain: 4, Artifact: 'llms_txt' },
   ],
