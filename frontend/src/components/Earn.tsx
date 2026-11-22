@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Box, Button, Skeleton, Stack, Typography } from '@mui/material'
-import { Card, PageLink, SiteMark, Tag, tabular } from './ui'
+import { Card, MetricTabs, PageLink, SiteMark, Tag, tabular } from './ui'
 import {
-  citedIn, engineShort, externalShareLine, getOpportunities, kindLabel, oppActions, oppStatusLabel,
-  requestOutreach, setOpportunityStatus, type Opportunity,
+  actionable, citedIn, engineShort, externalShareLine, getOpportunities, kindLabel, missingFromYou, oppActions,
+  oppStatusLabel, requestOutreach, setOpportunityStatus, type Opportunity,
 } from '../api'
 import type { Tone } from '../theme'
 import { busyAction } from './busy'
 
 const kindTone: Record<string, Tone> = {
-  community: 'neutral', video: 'neutral', review: 'neutral', listicle: 'neutral', other: 'neutral',
+  community: 'neutral', video: 'neutral', review: 'neutral', listicle: 'neutral',
+  homepage: 'neutral', reference: 'neutral', other: 'neutral',
 }
 
-function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) => void }) {
+function OppRow({ o, rank, onList }: { o: Opportunity; rank?: number; onList: (list: Opportunity[]) => void }) {
   const nav = useNavigate()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -34,8 +35,10 @@ function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) =
   return (
     <Card sx={{ display: 'grid', gap: 1, minWidth: 0 }}>
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
+        {rank && <Typography variant="body2" color="text.secondary" sx={{ ...tabular, minWidth: '2ch' }}>{rank}</Typography>}
         <PageLink url={o.URL} host={o.Host} />
         <Tag tone={kindTone[o.Kind] ?? 'neutral'}>{kindLabel[o.Kind] ?? o.Kind}</Tag>
+        {!!o.WithUs && <Tag tone="good">You're on it</Tag>}
         {status && <Tag tone={o.Status === 'won' ? 'good' : 'neutral'}>{status}</Tag>}
       </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ ...tabular, minWidth: 0 }}>
@@ -43,7 +46,7 @@ function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) =
         {o.Competitors?.length ? ` · names ${o.Competitors.join(', ')}` : ''}
         {o.Engines?.length ? ` · ${o.Engines.map((e) => engineShort[e] ?? e).join(', ')}` : ''}
       </Typography>
-      <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
+      {actionable(o) && <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
         <Button size="small" variant="outlined"
           {...busyAction(busy, 'Drafting', 'Draft outreach')}
           onClick={() => run(async () => nav(`/app/drafts/${(await requestOutreach(o.URL)).id}`))} />
@@ -52,17 +55,18 @@ function OppRow({ o, onList }: { o: Opportunity; onList: (list: Opportunity[]) =
             {...busyAction(busy, 'Saving', a.label)}
             onClick={() => run(async () => onList((await setOpportunityStatus(o.URL, a.to)).opportunities))} />
         ))}
-      </Stack>
+      </Stack>}
       {err && <Typography variant="body2" sx={{ color: 'error.main' }}>{err}</Typography>}
     </Card>
   )
 }
 
-// The pages engines cite for a rival and never for us, ranked as the API ranks
-// them: by how many answers cite them, which is also the only reason a row
-// gives (spec/22 4.1).
+// The pages engines cite on your questions, ranked as the API ranks them: by
+// how many answers cite them, which is also the only reason a row gives
+// (spec/41 2, 4). "Missing from you" is the default view.
 export function EarnSection({ share, anyCitations }: { share?: number; anyCitations: boolean }) {
   const [list, setList] = useState<Opportunity[] | null>(null)
+  const [view, setView] = useState<'missing' | 'all'>('missing')
   const [err, setErr] = useState('')
   useEffect(() => {
     let off = false
@@ -72,15 +76,27 @@ export function EarnSection({ share, anyCitations }: { share?: number; anyCitati
     return () => { off = true }
   }, [])
   const line = externalShareLine(share, anyCitations)
+  // The rank is the page's place in the whole ranking; a worked row this run
+  // no longer cites has none.
+  const ranked = (list ?? []).map((o, i) => ({ o, rank: o.Answers > 0 ? i + 1 : undefined }))
+  const shown = view === 'all' ? ranked : ranked.filter(({ o }) => missingFromYou(o))
   return (
     <Stack sx={{ gap: 1.5, minWidth: 0 }}>
       {line && <Typography color="text.secondary">{line}</Typography>}
       {err && <Typography variant="body2" sx={{ color: 'error.main' }}>{err}</Typography>}
       {!list && !err && <Skeleton variant="rounded" height={96} />}
-      {list?.length === 0 && (
-        <Typography color="text.secondary">No external pages are citing competitors on your questions yet.</Typography>
+      {!!list?.length && (
+        <div>
+          <MetricTabs value={view} onChange={setView} size="sm"
+            options={[{ value: 'missing', label: 'Missing from you' }, { value: 'all', label: 'All' }]} />
+        </div>
       )}
-      {(list ?? []).map((o) => <OppRow key={o.URL} o={o} onList={setList} />)}
+      {list && shown.length === 0 && (
+        <Typography color="text.secondary">
+          {list.length ? 'Every cited page already names you, or is a homepage or a reference page.' : 'No external pages are cited on your questions yet.'}
+        </Typography>
+      )}
+      {shown.map(({ o, rank }) => <OppRow key={o.URL} o={o} rank={rank} onList={setList} />)}
     </Stack>
   )
 }
@@ -92,7 +108,7 @@ export function EarnTeaser({ list, total }: { list: Opportunity[]; total: number
   const more = total - list.length
   return (
     <Box sx={{ mt: 4 }}>
-      <Typography variant="h4" component="h2" sx={{ mb: 1.5 }}>Pages to earn a mention on</Typography>
+      <Typography variant="h4" component="h2" sx={{ mb: 1.5 }}>Most-cited pages missing you</Typography>
       <Stack sx={{ gap: 1 }}>
         {list.map((o) => (
           <Card key={o.URL} sx={{ p: 1.5, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>

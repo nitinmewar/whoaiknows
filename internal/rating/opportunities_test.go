@@ -42,7 +42,7 @@ func opp(os []Opportunity, url string) Opportunity {
 	return Opportunity{}
 }
 
-func TestOpportunitiesArePagesCitedBesideARivalAndNotBesideUs(t *testing.T) {
+func TestOpportunitiesRankEveryCitedPageAndCountTheOnesWithUs(t *testing.T) {
 	r, m := oppFixture()
 	os := opportunities(r, m)
 
@@ -56,14 +56,17 @@ func TestOpportunitiesArePagesCitedBesideARivalAndNotBesideUs(t *testing.T) {
 	if len(g2.Competitors) != 1 || g2.Competitors[0] != "Widgetron" {
 		t.Fatalf("the brands named in those answers: %+v", g2.Competitors)
 	}
-	if opp(os, "https://capterra.com/acme").URL != "" {
-		t.Fatal("a page cited in an answer that names us is not an opportunity")
+	if c := opp(os, "https://capterra.com/acme"); c.Answers != 1 || c.WithUs != 1 {
+		t.Fatalf("a page cited in an answer that names us is ranked, and counted as with us: %+v", c)
 	}
 	if opp(os, "https://blog.acme.com/post").URL != "" {
 		t.Fatal("our own subdomain is never an opportunity")
 	}
-	if opp(os, "https://nobody.example/z").URL != "" {
-		t.Fatal("an answer naming no rival yields no opportunity")
+	if n := opp(os, "https://nobody.example/z"); n.Answers != 1 || n.WithUs != 0 || len(n.Competitors) != 0 {
+		t.Fatalf("every answer counts, whoever it names (spec/41 §2): %+v", n)
+	}
+	if g2.WithUs != 0 {
+		t.Fatalf("no answer citing g2 named us: %+v", g2)
 	}
 	for url, want := range map[string]string{
 		"https://www.reddit.com/r/crm/1":        "community",
@@ -115,7 +118,7 @@ func TestOpportunitiesNameOnlyBoardBrands(t *testing.T) {
 
 // The rank is the count of citing answers, then the spread of questions, then
 // the URL: no domain authority is claimed anywhere (spec/22 §4.1).
-func TestOpportunitiesRankByAnswersThenQuestionsThenURLAndCapAt25(t *testing.T) {
+func TestOpportunitiesRankByAnswersThenQuestionsThenURLAndCapAt40(t *testing.T) {
 	r := &Rating{Domain: "acme.com", Profile: llm.Profile{Name: "Acme Widgets"}, Competitors: []Competitor{{Name: "Widgetron"}}}
 	m := match.New("Acme Widgets", "acme.com", nil)
 	add := func(q, url string) {
@@ -129,13 +132,13 @@ func TestOpportunitiesRankByAnswersThenQuestionsThenURLAndCapAt25(t *testing.T) 
 	add("q1", "https://narrow.example/a")
 	add("q1", "https://one.example/b")
 	add("q1", "https://one.example/a")
-	// Thirty more single-answer pages, so the cap has something to cut.
-	for i := range 30 {
+	// Fifty more single-answer pages, so the cap has something to cut.
+	for i := range 50 {
 		add("q1", fmt.Sprintf("https://zz%02d.example/", i))
 	}
 	os := opportunities(r, m)
-	if len(os) != 25 {
-		t.Fatalf("capped at 25, got %d", len(os))
+	if len(os) != 40 {
+		t.Fatalf("capped at 40, got %d", len(os))
 	}
 	want := []string{"https://spread.example/a", "https://narrow.example/a", "https://one.example/a", "https://one.example/b"}
 	for i, u := range want {
@@ -244,5 +247,31 @@ func TestOpportunitiesSkipARivalsSubdomains(t *testing.T) {
 	}
 	if !IsRivalHost(r, "dev.digicert.com") || IsRivalHost(r, "com") || IsRivalHost(r, "g2.com") {
 		t.Fatal("the parent walk stops at two labels and only claims the rival's tree")
+	}
+}
+
+// Homepages and reference pages are found from the URL alone; a known host
+// keeps its own kind (spec/41 §2).
+func TestOpportunityKindsHomepageAndReference(t *testing.T) {
+	for u, want := range map[string]string{
+		"https://c2pa.org/":                                 "homepage",
+		"https://c2pa.org":                                  "homepage",
+		"https://spec.c2pa.org/specifications/x.html":       "reference",
+		"https://acme.dev/docs/setup":                       "reference",
+		"https://acme.dev/whitepaper.PDF":                   "reference",
+		"https://en.wikipedia.org/wiki/Content_credentials": "reference",
+		"https://aibuzz.blog/ai-watermarking-vs-metadata/":  "listicle",
+		"https://www.reddit.com/":                           "community",
+		"https://g2.com/":                                   "review",
+		"https://acme.dev/specialists":                      "other",
+	} {
+		if got := Kind(u); got != want {
+			t.Errorf("%s: Kind %q want %q", u, got, want)
+		}
+		r, m := oppFixture()
+		r.Answers[0].CitedURLs = []string{u}
+		if got := opp(opportunities(r, m), u).Kind; got != want {
+			t.Errorf("%s: opportunity kind %q want %q", u, got, want)
+		}
 	}
 }

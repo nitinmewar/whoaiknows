@@ -9,13 +9,13 @@ import (
 	"geo/internal/match"
 )
 
-// Opportunity is an external page the engines cite when they recommend a rival
-// and not us: somewhere a mention could be earned (spec/22 §4.1). No domain
-// authority is claimed anywhere; the count of citing answers is the rank and
-// the reason the card gives.
+// Opportunity is an external page the engines cite on our questions, ranked
+// (spec/41 §2). No domain authority is claimed anywhere; the count of citing
+// answers is the rank and the reason the card gives.
 type Opportunity struct {
-	URL, Host, Kind string   // kind: community|video|review|listicle|other
+	URL, Host, Kind string   // kind: community|video|review|listicle|homepage|reference|other
 	Answers         int      // answers citing it
+	WithUs          int      `json:",omitempty"` // of those, answers that named us
 	Queries         []string // the questions those answers were for
 	Competitors     []string // brands named in those answers, by count
 	Engines         []string
@@ -24,7 +24,7 @@ type Opportunity struct {
 const (
 	// maxOpportunities is a list a customer can work through, not every page
 	// the web has.
-	maxOpportunities = 25
+	maxOpportunities = 40
 	// maxOpportunityBrands is how many rivals the card names before "and others".
 	maxOpportunityBrands = 5
 )
@@ -41,6 +41,9 @@ var oppHostKinds = map[string]string{
 // listicleRe is what a ranked list calls itself, in a path or a title.
 var listicleRe = regexp.MustCompile(`(?i)\b(best|top|alternatives?|vs|compare|comparison|reviews?)\b`)
 
+// referenceRe is a path segment that marks documentation or a specification.
+var referenceRe = regexp.MustCompile(`(?i)(^|/)(docs|documentation|specs?|specifications?|wiki|api|reference)(/|\.|$)`)
+
 func oppKind(h, path, title string) string {
 	if k, ok := oppHostKinds[h]; ok {
 		return k
@@ -48,14 +51,23 @@ func oppKind(h, path, title string) string {
 	if h == "stackexchange.com" || strings.HasSuffix(h, ".stackexchange.com") {
 		return "community"
 	}
+	if h == "wikipedia.org" || strings.HasSuffix(h, ".wikipedia.org") {
+		return "reference"
+	}
+	if path == "" || path == "/" {
+		return "homepage"
+	}
+	if referenceRe.MatchString(path) || strings.HasSuffix(strings.ToLower(path), ".pdf") {
+		return "reference"
+	}
 	if listicleRe.MatchString(path) || listicleRe.MatchString(title) {
 		return "listicle"
 	}
 	return "other"
 }
 
-// opportunities lists the pages cited in answers that name a rival and not us,
-// on hosts that are not ours. Go only: no model sees this.
+// opportunities ranks the pages cited in every answer, on hosts that are not
+// ours or a rival's. Go only: no model sees this.
 func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 	titles := map[string]string{}
 	for _, p := range r.Pages {
@@ -76,7 +88,7 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 			break
 		}
 		res := r.Results[i]
-		if res.Missing || res.Mentioned {
+		if res.Missing {
 			continue
 		}
 		// A rival is one the board recognises: a brand the judge extracted but
@@ -92,9 +104,6 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 				continue
 			}
 			rivals = append(rivals, b)
-		}
-		if len(rivals) == 0 {
-			continue // a judge failure, or no named brand on the board, so the answer counts for nobody
 		}
 		seen := map[string]bool{}
 		for _, u := range a.CitedURLs {
@@ -118,6 +127,9 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 				by[u], order = x, append(order, u)
 			}
 			x.o.Answers++
+			if res.Mentioned {
+				x.o.WithUs++
+			}
 			x.queries.add(res.Query)
 			x.engines.add(res.Engine)
 			for _, b := range rivals {

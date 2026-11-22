@@ -274,6 +274,18 @@ export function fixtureAnswer(url: string): Response | null {
     return Response.json({ opportunities: [{
       URL: 'https://www.yelp.com/search?find_desc=bike+fitting&find_loc=Portland', Host: 'yelp.com', Kind: 'review',
       Answers: 6, Queries: [q[1], q[3]], Competitors: ['River City Bicycles'], Engines: ['chatgpt', 'perplexity'],
+    }, {
+      URL: 'https://www.bikeportland.org/2026/04/02/best-bike-shops-in-portland', Host: 'bikeportland.org', Kind: 'listicle',
+      Answers: 5, WithUs: 2, Queries: [q[0], q[1]], Competitors: ['Western Bikeworks'], Engines: ['chatgpt', 'gemini'],
+    }, {
+      URL: 'https://en.wikipedia.org/wiki/Bicycle_fitting', Host: 'en.wikipedia.org', Kind: 'reference',
+      Answers: 4, Queries: [q[1]], Competitors: [], Engines: ['gemini'],
+    }, {
+      URL: 'https://www.reddit.com/r/portland/comments/abc/bike_fit/', Host: 'reddit.com', Kind: 'community',
+      Answers: 3, Queries: [q[3]], Competitors: ['River City Bicycles'], Engines: ['perplexity'], Status: 'contacted',
+    }, {
+      URL: 'https://riverbikes.example/', Host: 'riverbikes.example', Kind: 'homepage',
+      Answers: 2, Queries: [q[0]], Competitors: ['River City Bicycles'], Engines: ['chatgpt'],
     }] })
   }
   if (url.includes('/api/site/drafts/')) return Response.json({ draft: outreachDraft })

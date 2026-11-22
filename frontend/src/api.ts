@@ -74,15 +74,15 @@ export type Competitor = {
 // Rival: a rival's own site (spec/31 §1). Missing on ratings stored before it.
 export type Source = { Host: string; Count: number; Own: boolean; Type: string; URLs: string[] | null; Action: string; Rival?: boolean }
 
-// An external page the engines cite when they recommend a rival and not us:
-// somewhere a mention can be earned (spec/22 4.1). Go field names, no json
-// tags on rating.Opportunity; the status fields are promoted from
-// db.Opportunity and are absent on the public rating, which shows no controls.
-export type OppKind = 'community' | 'video' | 'review' | 'listicle' | 'other'
+// An external page the engines cite on your questions, ranked (spec/41 2).
+// Go field names, no json tags on rating.Opportunity; WithUs is omitted when
+// 0 and on old ratings. The status fields are promoted from db.Opportunity and
+// are absent on the public rating, which shows no controls.
+export type OppKind = 'community' | 'video' | 'review' | 'listicle' | 'homepage' | 'reference' | 'other'
 export type OppStatus = 'new' | 'contacted' | 'won' | 'skip'
 export type Opportunity = {
   URL: string; Host: string; Kind: OppKind
-  Answers: number; Queries: string[] | null; Competitors: string[] | null; Engines: string[] | null
+  Answers: number; WithUs?: number; Queries: string[] | null; Competitors: string[] | null; Engines: string[] | null
   Status?: OppStatus; WonRunID?: number | null; UpdatedAt?: string
 }
 
@@ -470,8 +470,14 @@ export const bucketLabel: Record<Bucket, string> = {
 }
 
 export const kindLabel: Record<string, string> = {
-  community: 'Community', video: 'Video', review: 'Review site', listicle: 'Listicle', other: 'Other',
+  community: 'Community', video: 'Video', review: 'Review site', listicle: 'Listicle',
+  homepage: 'Homepage', reference: 'Reference', other: 'Other',
 }
+
+// Nobody adds a vendor to a homepage or a spec, so those rows offer no
+// outreach and stay out of "Missing from you" (spec/41 2, 4).
+export const actionable = (o: Opportunity) => o.Kind !== 'homepage' && o.Kind !== 'reference'
+export const missingFromYou = (o: Opportunity) => !o.WithUs && actionable(o)
 
 // The count is the reason a page is on the list, so it is the only thing the
 // row says about why (spec/22 4.1); nothing here is estimated.
@@ -484,12 +490,6 @@ export const citedIn = (answers: number, queries?: number) =>
 export const externalShareLine = (share: number | undefined, anyCitations: boolean) =>
   share == null || !anyCitations ? null
     : `${Math.round(share * 100)}% of the pages engines cite on your questions are not yours.`
-
-// How many external pages cite a rival and not us: counted from the measured
-// list itself (Rating.Opportunities), never from the fix cards, which are
-// capped at eight. No such page, no line.
-export const earnLine = (pages: number) =>
-  pages ? `${pages} ${pages === 1 ? 'page cites' : 'pages cite'} competitors on your questions` : null
 
 // A site that never says who it is for leaves us inferring its buyer, and
 // the report says so (spec/24 3). Ratings stored before it carry no verdict

@@ -252,11 +252,11 @@ export function FixesPage() {
                   <p className="text-sm text-muted-foreground">No fix in this run changes an answer. The pages below are where rivals get named.</p>
                 )}
                 {answers.map((f, i) => <FixCard key={f.Key || f.ID} {...props(f)} lead={i === 0} />)}
-                {/* The pages that cite rivals and not you, kept one click away. */}
+                {/* The ranking of cited pages, kept one click away (spec/41 4). */}
                 <Collapsible open={earnOpen} onOpenChange={setEarnOpen}>
                   <CollapsibleTrigger className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-ink">
                     <ChevronDownIcon className={cn('size-3.5 transition-transform duration-150', earnOpen && 'rotate-180')} />
-                    Pages that cite competitors and not you
+                    Most-cited pages
                   </CollapsibleTrigger>
                   <CollapsibleContent className="mt-3">
                     <EarnSection share={r.Overall.ExternalShare} anyCitations={!!r.Sources?.length} />
