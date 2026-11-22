@@ -17,7 +17,7 @@ import {
   type Diagnosis, type FixDone, type Fixes, type FixState, type Rating, type RatingRow, type TrendPoint,
 } from '../api'
 import { fullReportLink, planMeta } from '../plan'
-import { citedQueries, coverageLine, domainAgeDays, losses, rankFixes, unreadLine, wins, type Loss } from '../overview'
+import { citedQueries, coverageLine, domainAgeDays, losses, rankFixes, reaches, unreadLine, wins, type Loss } from '../overview'
 import { UnreadNote } from './RatingPages'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
@@ -635,9 +635,9 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
                     {nextTwo.map((f) => (
                       <li key={f.Key || f.ID} className="flex min-w-0 flex-wrap items-baseline gap-2 border-t border-rule py-2.5 first:border-t-0">
                         <span className="min-w-0 flex-1 text-sm">{f.Title}</span>
-                        {f.EstGain > 0 && (
-                          <span className="flex-none font-mono text-sm tabular-nums text-muted-foreground">+{f.EstGain} pts</span>
-                        )}
+                        {f.Converts ? (
+                          <span className="flex-none text-[13px] text-muted-foreground">{reaches(f, r.Overall.Attempted)}</span>
+                        ) : null}
                       </li>
                     ))}
                   </ul>

@@ -12,6 +12,7 @@ import {
   type Bucket, type Diagnosis, type Fix, type FixDone, type Fixes, type Rating,
 } from '../../api'
 import { busyAction } from '../busy'
+import { reaches } from '../../overview'
 
 // The fix, spec/30 §4: the SAME component on the Overview and the Fixes page.
 // A fix that changes answers is a card (`FixCard`); hygiene is a one-line row
@@ -163,23 +164,19 @@ const bucketOf = (f: Fix): Bucket =>
 // for older ratings decides the grouping and never reaches the screen.
 function meta(f: Fix, attempted: number): string[] {
   return [
-    f.Converts ? `Changes ${f.Converts} of ${attempted} answers` : '',
+    reaches(f, attempted),
     whereLabel[bucketOf(f)],
     f.Effort ? effortLabel[f.Effort] : '',
   ].filter(Boolean)
 }
 
-const points = (f: Fix) =>
-  f.EstGain > 0 ? <span className="flex-none font-mono text-sm tabular-nums text-muted-foreground">+{f.EstGain} pts</span> : null
-
-// A fix worth answers: title and points first, the rest under it.
+// A fix worth answers: title first, the rest under it.
 export function FixCard({ lead, ...p }: Props & { lead?: boolean }) {
   const f = p.fix
   return (
     <article className="min-w-0 rounded-md border border-rule bg-card p-4 md:p-5">
       <div className="flex min-w-0 items-baseline gap-3">
         <h3 className={cn('min-w-0 flex-1 font-medium leading-snug', lead ? 'text-lg' : 'text-base')}>{f.Title}</h3>
-        {points(f)}
       </div>
       <p className="mt-1 text-[13px] text-muted-foreground">{meta(f, p.rating.Overall.Attempted).join(' · ')}</p>
       <FixBody {...p} />
@@ -199,7 +196,6 @@ export function FixRow(p: Props) {
           <ChevronDownIcon className={cn('size-3.5 flex-none text-muted-foreground transition-transform duration-150', open && 'rotate-180')} />
           <span className="min-w-0 flex-1 text-sm">{f.Title}</span>
           {p.done && <Badge tone={p.done.verified_at ? 'good' : 'neutral'}>{p.done.verified_at ? 'Verified' : 'Done'}</Badge>}
-          {points(f)}
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="min-w-0 px-4 pb-4 pl-10">

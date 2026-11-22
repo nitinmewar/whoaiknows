@@ -273,7 +273,7 @@ export function FixesPage() {
                 <div className="min-w-0">
                   <h2 className="text-xl font-normal leading-tight tracking-[-0.018em]">Readable to AI</h2>
                   <p className="mt-1 max-w-[72ch] text-sm text-muted-foreground">
-                    These make your site easier for assistants to read. They are worth their points and nothing more.
+                    These make your site easier for assistants to read.
                   </p>
                 </div>
                 {hygiene.length > 0 && (

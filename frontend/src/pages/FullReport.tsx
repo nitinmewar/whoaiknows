@@ -11,9 +11,10 @@ import {
   ApiError, band, categoryLabel, engineShort, getFullRating, getRunReport, signalRows, sourceTypeLabel,
   type Answer, type Artifact, type Rating, type RatingRow, type Result,
 } from '../api'
-import { EngineStrip, Gain, PanelSkeleton, QueryGrid, ScoreRing, TableSkeleton, bandTone } from '../components/ResultView'
+import { EngineStrip, PanelSkeleton, QueryGrid, ScoreRing, TableSkeleton, bandTone } from '../components/ResultView'
 import { Skeleton } from '@/components/ui/skeleton'
 import { usePageTitle } from '../title'
+import { reaches } from '../overview'
 import { EngineName } from '../components/EngineLogo'
 import { Card, CopyButton, Stat, StatRow, Tag, tabular } from '../components/ui'
 import { mono, useTokens } from '../theme'
@@ -133,7 +134,7 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
   const sov = r.ShareOfVoice ?? []
   const sovMax = Math.max(1, ...sov.flatMap((row) => engines.map((e) => row.ByEngine[e] ?? 0)))
   const aheadOfYou = sov.filter((row) => !row.Own && row.Total > (sov[0]?.Total ?? 0)).length
-  const totalGain = (r.Fixes ?? []).reduce((a, f) => a + (f.EstGain || 0), 0)
+  const fixCount = r.Fixes?.length ?? 0
   const artifacts = r.Artifacts ?? []
   const openArtifact = (kind: string) => {
     const i = artifacts.findIndex((a) => a.Kind === kind)
@@ -173,7 +174,7 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
           <StatRow>
             <Stat label="answers name you" value={`${r.Overall.Mentioned}/${r.Overall.Attempted}`} tone={`${b.color}.main`} />
             <Stat label={aheadOfYou === 1 ? 'competitor named more' : 'competitors named more'} value={String(aheadOfYou)} tone={aheadOfYou ? 'error.main' : 'success.main'} />
-            <Stat label="points available from fixes" value={`+${totalGain}`} />
+            <Stat label={fixCount === 1 ? 'fix to make' : 'fixes to make'} value={String(fixCount)} />
             <Stat label={r.Claims?.length === 1 ? 'wrong claim about you' : 'wrong claims about you'} value={String(r.Claims?.length ?? 0)} tone={r.Claims?.length ? 'warning.main' : 'success.main'} />
           </StatRow>
         </Box>
@@ -206,7 +207,7 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
         </Box>
       </Section>
 
-      <Section id="fixes" title="Fixes, ranked by expected gain" lead="Each gain is your score recomputed with that fix applied, so the order is the order to work in.">
+      <Section id="fixes" title="Fixes, in the order to work in" lead="Each count is the answers that left you out and that the fix reaches.">
         {r.Fixes?.length ? (
           <Stack spacing={2}>
             {r.Fixes.map((f, i) => {
@@ -215,13 +216,13 @@ function Report({ r, slug }: { r: Rating; slug?: string }) {
                 <Paper key={f.ID} sx={{ p: { xs: 2, md: 3 }, display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'auto 1fr' }, gap: { xs: 1.5, sm: 3 } }}>
                   <Box sx={{ display: 'flex', flexDirection: { xs: 'row', sm: 'column' }, gap: 1, alignItems: { xs: 'center', sm: 'flex-start' }, minWidth: 96 }}>
                     <Typography color="text.secondary" sx={tabular}>{String(i + 1).padStart(2, '0')}</Typography>
-                    <Gain points={f.EstGain} />
                   </Box>
                   <Box sx={{ minWidth: 0 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
                       <Typography variant="h4" component="h3" sx={{ fontSize: 16 }}>{f.Title}</Typography>
                       <Tag>{categoryLabel[f.Category] ?? f.Category}</Tag>
                     </Stack>
+                    {f.Converts ? <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{reaches(f, r.Overall.Attempted)}</Typography> : null}
                     <Typography sx={{ mt: 1, maxWidth: '75ch' }}>{f.Detail}</Typography>
                     {(f.Queries?.length || f.Sources?.length || f.Displaces) ? (
                       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75, mt: 1.5 }}>

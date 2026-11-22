@@ -94,6 +94,11 @@ export function citedQueries(results: Result[]): CitedQuery[] {
 // hygiene.
 export const converts = (f: Fix): number => f.Converts ?? (f.Queries?.length ? 1 : 0)
 
+// What a fix is worth to a reader: the answers that left you out and that it
+// reaches. A count, never points (spec/42 §2); a signal-only fix has none.
+export const reaches = (f: Fix, attempted: number): string =>
+  f.Converts ? `Reaches ${f.Converts} of ${attempted} answers` : ''
+
 // Fixes that change answers first, each group by points. The Overview's top
 // fix and the Fixes page's first card are the same fix because of this.
 export const rankFixes = (fixes: Fix[]): Fix[] =>
