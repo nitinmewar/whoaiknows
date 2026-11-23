@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"geo/internal/auth"
 	"geo/internal/db"
+	"geo/internal/mail"
 )
 
 const magicTTL = 15 * time.Minute
@@ -56,8 +56,7 @@ func (s *Server) magic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	link := s.BaseURL + "/auth/magic?token=" + raw
-	body := fmt.Sprintf("Sign in to Who AI Knows.\n\n%s\n\nThe link works once and expires in 15 minutes.\nIf you did not ask for it, you can ignore this email.\n", link)
-	if err := s.Mail.Send(ctx, email, "Your sign-in link for Who AI Knows", body); err != nil {
+	if err := s.Mail.Send(ctx, email, mail.SignIn(link)); err != nil {
 		log.Printf("magic link send: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "we could not send the email, please try again"})
 		return

@@ -1,0 +1,117 @@
+/* The public report, /r/:slug (2026-11-19: "this is still the old one"). The
+   landing's system, on the page the landing's "See a real report" opens: the
+   score card, the amber bars, the answer in a chat frame on ink, the fix card
+   on sand, the closing stage. Scoped under .wk-landing like landing.css. */
+.wk-landing.rp{background:none;display:flex;flex-direction:column;gap:var(--gap);min-width:0}
+.wk-landing.rp>*{min-width:0}
+.wk-landing .rp-head{max-width:980px;margin-bottom:24px}
+.wk-landing .rp-head h1{display:flex;align-items:center;gap:16px;font-size:52px;line-height:1.06;text-wrap:balance}
+.wk-landing .rp-head h1 span{min-width:0;overflow-wrap:anywhere}
+.wk-landing .rp-head h1 img{border-radius:10px}
+.wk-landing .rp-lead{margin-top:18px;font-size:20px;line-height:1.5;color:var(--ink-2)}
+.wk-landing .rp-note{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:16px 20px;border-radius:var(--r);background:var(--card);box-shadow:var(--ring);font-size:16px}
+.wk-landing .rp-warn{background:var(--amber);color:var(--amber-ink);box-shadow:none}
+.wk-landing .rp-score{grid-template-columns:4fr 8fr;gap:48px}
+.wk-landing .rp-score .sc-parts{grid-template-columns:repeat(3,minmax(0,1fr))}
+.wk-landing .rp-score .sc-parts h2{font-size:18px;letter-spacing:-.01em;line-height:1.25}
+.wk-landing .rp-right{display:flex;flex-direction:column;justify-content:center;gap:28px;min-width:0}
+.wk-landing .rp-headline{font-size:20px;line-height:1.5;color:var(--ink-2);max-width:60ch}
+.wk-landing .rp-sec,.wk-landing .rp-offer{padding:0}
+.wk-landing .rp-fine{display:flex;flex-direction:column;gap:4px;padding:0 4px;font-size:14px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.wk-landing .rp-duo{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:var(--gap);margin-top:calc(var(--sec) / 2 - var(--gap))}
+.wk-landing .rp-duo .cell-k{margin-bottom:8px;font-family:var(--font-text);font-size:18px;font-weight:600;letter-spacing:0;line-height:1.6}
+.wk-landing .rp-cell-sub{margin-bottom:24px;font-size:18px;color:var(--amber-ink)}
+.wk-landing .rp-rivals{display:flex;flex-direction:column}
+.wk-landing .rp-rivals .bars{flex:1;display:grid;grid-auto-rows:1fr;margin-top:8px}
+.wk-landing .rp-rivals .bars li{grid-template-columns:minmax(0,210px) 1fr 32px;padding:14px 0}
+.wk-landing .rp-brand,.wk-landing .rp-host{display:flex;align-items:center;gap:10px;min-width:0}
+.wk-landing .rp-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A monogram (ui.tsx BrandMark) is a Tailwind `grid` box, and the landing has a 12-column `.grid` of its own: without this the letter sits in the first of twelve columns, outside its tile. */
+.wk-landing.rp span.grid{grid-template-columns:none;column-gap:0}
+.wk-landing .rp-brand i{flex:none;width:14px;font:400 14px/1 var(--font-mono);font-style:normal;color:var(--amber-ink)}
+.wk-landing .rp-brand .tag,.wk-landing .rp-host .tag{padding:1px 7px;font-size:13px;background:var(--you);color:#fff}
+.wk-landing .rp-lost .cell-k{margin-bottom:24px}
+.wk-landing .rp-lost .ask{font-size:17px;line-height:1.45}
+.wk-landing .rp-excerpt{margin:24px 0 0;padding-left:16px;border-left:2px solid var(--line);font-size:17px;line-height:1.6;color:var(--ink-2);overflow-wrap:anywhere}
+.wk-landing .rp-excerpt mark{background:var(--lose);color:var(--lose-ink);padding:1px 6px;border-radius:5px;font-weight:600}
+.wk-landing .rp-cited{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:20px;font-size:15px;color:var(--muted)}
+.wk-landing .rp-cited a,.wk-landing .rp-list a{color:var(--ink);text-decoration-color:var(--line);text-underline-offset:3px}
+.wk-landing .rp-lost .cell-foot{font-size:18px}
+.wk-landing .rp-lost .pin{top:32px;right:40px}
+.wk-landing .rp-lost .pin .tag{background:var(--lose);color:var(--lose-ink)}
+.wk-landing .rp-move{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:64px;align-items:center;padding:64px}
+.wk-landing .rp-move .fx-top{align-items:center}
+.wk-landing .rp-k{font-size:16px;font-weight:600;color:var(--amber-ink)}
+.wk-landing .rp-move .fixcard h3{margin-top:20px}
+.wk-landing .rp-move .fx-q{font-size:17px;line-height:1.5}
+.wk-landing .rp-move .fx-q span{margin-top:8px}
+.wk-landing .rp-lock{display:flex;align-items:flex-start;gap:12px;margin-top:24px;padding-top:20px;border-top:1px solid var(--line);font-size:16px;color:var(--ink-2)}
+.wk-landing .rp-lock svg{flex:none;width:22px;height:22px;margin-top:2px;fill:none;stroke:var(--amber-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.wk-landing .rp-offer h2{font-size:44px;overflow-wrap:anywhere;text-wrap:balance}
+.wk-landing .rp-offer .sub{margin-top:16px;font-size:18px;color:var(--ink-2)}
+.wk-landing .rp-sec{margin-top:calc(var(--sec) / 2 - var(--gap))}
+.wk-landing .rp-sec>h2,.wk-landing .rp-pair h2{font-size:32px;letter-spacing:-.03em}
+.wk-landing .rp-sec>h2{margin-bottom:28px}
+.wk-landing .rp-engines{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--gap)}
+.wk-landing .rp-engines li{display:flex;flex-direction:column;background:var(--card);border-radius:20px;box-shadow:var(--ring);padding:28px}
+.wk-landing .rp-eng{display:flex;align-items:center;gap:10px;margin-bottom:28px;font-size:17px;font-weight:500}
+.wk-landing .rp-engines .meter{margin:18px 0 16px;background:var(--sunken)}
+.wk-landing .rp-engines .meter i{background:var(--you)}
+.wk-landing .rp-vis,.wk-landing .rp-none{font-size:15px;color:var(--muted)}
+.wk-landing .rp-grid{width:100%;border-collapse:separate;border-spacing:0;font-size:16px;line-height:1.45}
+.wk-landing .rp-grid th,.wk-landing .rp-grid td{text-align:left;vertical-align:middle;padding:18px 20px;border-top:1px solid var(--line)}
+.wk-landing .rp-grid thead th{border-top:0;padding:14px 20px 16px;font-size:14px;font-weight:500;color:var(--muted);white-space:nowrap}
+.wk-landing .rp-th{display:flex;align-items:center;gap:8px}
+.wk-landing .rp-grid tbody th{font-weight:400;color:var(--ink)}
+.wk-landing .rp-grid td{width:12.5%;white-space:nowrap}
+.wk-landing .rp-td-l{display:none}
+.wk-landing .rp-miss{font-size:15px;color:var(--muted)}
+.wk-landing .rp-grid .tag{font-size:14px}
+.wk-landing .rp-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);margin-top:calc(var(--sec) / 2 - var(--gap))}
+.wk-landing .rp-list{list-style:none;margin:24px 0 0;padding:0}
+.wk-landing .rp-list li{display:grid;grid-template-columns:minmax(0,220px) 1fr 32px;align-items:center;gap:14px;padding:16px 0;border-top:1px solid var(--line);font-size:17px}
+.wk-landing .rp-list .meter{background:var(--sunken)}
+.wk-landing .rp-list .meter i{background:rgba(28,25,21,.4)}
+.wk-landing .rp-list li.you .meter i{background:var(--you)}
+.wk-landing .rp-list b{font:500 20px/1 var(--font-display);text-align:right}
+.wk-landing .rp-earn li{grid-template-columns:minmax(0,1fr) auto}
+.wk-landing .rp-why{font-size:15px;color:var(--muted);white-space:nowrap}
+.wk-landing .ab-card .rp-more{margin-top:0;padding-top:16px;border-top:1px solid var(--line);font-size:15px;color:var(--muted)}
+.wk-landing .rp-close{margin-top:calc(var(--sec) / 2 - var(--gap));padding:72px 48px 64px}
+.wk-landing .rp-share{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px 20px;margin-top:8px;font-size:14px;color:var(--muted)}
+@media (max-width:1100px){
+  .wk-landing .rp-score{grid-template-columns:1fr;gap:32px}
+  .wk-landing .rp-duo,.wk-landing .rp-move,.wk-landing .rp-pair{grid-template-columns:minmax(0,1fr)}
+  .wk-landing .rp-move{gap:40px;padding:40px}
+  .wk-landing .rp-grid thead{display:none}
+  .wk-landing .rp-grid,.wk-landing .rp-grid tbody,.wk-landing .rp-grid tr,.wk-landing .rp-grid th{display:block;width:auto}
+  .wk-landing .rp-grid tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;padding:20px 12px;border-top:1px solid var(--line)}
+  .wk-landing .rp-grid tr:first-child{border-top:0}
+  .wk-landing .rp-grid tbody th{grid-column:1/-1;padding:0 0 4px;border:0;font-size:17px}
+  .wk-landing .rp-grid td{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;width:auto;padding:0;border:0;white-space:normal}
+  .wk-landing .rp-td-l{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--ink-2)}
+}
+@media (max-width:700px){
+  .wk-landing .rp-head h1{font-size:32px;gap:12px;align-items:flex-start}
+  .wk-landing .rp-head h1 img{width:32px!important;height:32px!important;margin-top:2px}
+  .wk-landing .rp-lead{font-size:18px}
+  .wk-landing .rp-score .sc-parts{grid-template-columns:1fr}
+  .wk-landing .rp-duo,.wk-landing .rp-sec,.wk-landing .rp-pair,.wk-landing .rp-close{margin-top:32px}
+  .wk-landing .rp-rivals .bars li{grid-template-columns:minmax(0,1fr) 64px 28px}
+  .wk-landing .rp-move .fx-top{flex-direction:row}
+  .wk-landing .chat{padding:20px}
+  .wk-landing .rp-lost .ask{max-width:100%}
+  .wk-landing .rp-lost .pin{margin-top:20px}
+  .wk-landing .rp-move{padding:20px;gap:32px}
+  .wk-landing .rp-offer h2{font-size:30px}
+  .wk-landing .rp-sec>h2,.wk-landing .rp-pair h2{font-size:26px}
+  .wk-landing .rp-grid tr{grid-template-columns:minmax(0,1fr)}
+  .wk-landing .rp-list li{grid-template-columns:minmax(0,1fr) 56px 28px}
+  .wk-landing .rp-earn li{grid-template-columns:minmax(0,1fr)}
+  .wk-landing .rp-close{padding:48px 20px}
+  .wk-landing .rp-engines{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .wk-landing .rp-engines li{padding:20px 16px}
+  .wk-landing .rp-eng{margin-bottom:20px;font-size:15px;gap:8px}
+  .wk-landing .rp-engines .sc-n{font-size:44px}
+  .wk-landing .rp-vis{font-size:14px}
+}

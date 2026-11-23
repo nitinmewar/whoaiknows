@@ -1,0 +1,87 @@
+{{/*
+  Every mail's HTML part. Email clients drop <style> and web fonts, so the
+  styles are inline, the layout is tables, and the page reads in order with
+  every style stripped. Colours are the site's tokens (landing.css): sand for
+  the page and the ink, you-10 only for the reader's own business.
+*/}}
+
+{{define "top"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{.Subject}}</title>
+</head>
+<body style="margin:0;padding:0;background:#f7f3ec;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#f7f3ec;">{{.Preheader}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f7f3ec" style="background:#f7f3ec;">
+<tr><td align="center" style="padding:28px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1c1915;">
+<tr><td style="padding:0 4px 12px;font-size:13px;line-height:20px;font-weight:500;color:#1c1915;">Who AI Knows</td></tr>
+<tr><td bgcolor="#ffffff" style="background:#ffffff;border:1px solid #e1ddd7;border-radius:12px;padding:28px 24px;font-size:15px;line-height:24px;">
+{{end}}
+
+{{define "bottom"}}
+</td></tr>
+<tr><td style="padding:16px 4px 0;font-size:12px;line-height:18px;color:#5c5752;">{{.Why}}{{if .Unsubscribe}} <a href="{{.Unsubscribe}}" style="color:#5c5752;text-decoration:underline;">Unsubscribe</a>{{end}}</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>{{end}}
+
+{{define "domain"}}<span style="color:#00627a;">{{.}}</span>{{end}}
+
+{{define "score"}}<p style="margin:0 0 16px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#1c1915;"><span style="font-size:44px;line-height:48px;">{{.}}</span><span style="font-size:15px;color:#5c5752;">/100</span></p>{{end}}
+
+{{define "button"}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0;"><tr><td bgcolor="#00627a" style="background:#00627a;border-radius:8px;"><a href="{{.URL}}" style="display:inline-block;padding:12px 20px;font-size:15px;line-height:20px;font-weight:500;color:#ffffff;text-decoration:none;border-radius:8px;">{{.Label}}</a></td></tr></table>{{end}}
+
+{{/* The hidden comma separates rivals when styles are stripped. */}}
+{{define "chips"}}{{range $i, $n := .}}{{if $i}}<span style="display:none;">, </span>{{end}}<span style="display:inline-block;margin:6px 6px 0 0;padding:2px 8px;background:#eae6df;border-radius:6px;font-size:13px;line-height:20px;color:#1c1915;">{{$n}}</span>{{end}}{{end}}
+
+{{define "fix"}}{{if .}}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0;border-top:1px solid #e1ddd7;"><tr><td style="padding:20px 0 0;">
+<p style="margin:0 0 4px;font-size:13px;line-height:20px;color:#5c5752;">The fix with the most to gain</p>
+<p style="margin:0;font-size:15px;line-height:24px;font-weight:500;color:#1c1915;">{{.Title}} <span style="display:inline-block;padding:0 8px;background:#eae6df;border-radius:6px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:22px;font-weight:400;white-space:nowrap;">+{{.EstGain}} points</span></p>
+</td></tr></table>{{end}}{{end}}
+
+{{define "lead0"}}{{template "top" .}}
+{{template "score" .Score}}
+<h1 style="margin:0 0 12px;font-size:22px;line-height:30px;font-weight:500;">{{template "domain" .Domain}} scores {{.Score}} out of 100</h1>
+<p style="margin:0;">{{.Headline}}</p>
+{{if .Rivals}}<p style="margin:24px 0 4px;font-size:13px;line-height:20px;color:#5c5752;">Who the assistants recommend instead</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+{{range .Rivals}}<tr><td style="padding:6px 0;border-bottom:1px solid #eae6df;"><span style="display:inline-block;padding:2px 8px;background:#eae6df;border-radius:6px;font-size:14px;line-height:22px;color:#1c1915;">{{.Name}}</span></td><td align="right" style="padding:6px 0 6px 12px;border-bottom:1px solid #eae6df;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:22px;color:#5c5752;white-space:nowrap;">{{.Answers}}</td></tr>
+{{end}}</table>{{end}}
+{{template "button" .Button}}
+{{template "bottom" .}}{{end}}
+
+{{define "lead1"}}{{template "top" .}}
+{{template "score" .Score}}
+{{if .Lost}}<h1 style="margin:0 0 12px;font-size:22px;line-height:30px;font-weight:500;">{{template "domain" .Domain}} lost {{.LostCount}}</h1>
+<p style="margin:0 0 16px;color:#5c5752;">On these buying questions the assistants named a rival and not {{.Domain}}.</p>
+{{range .Lost}}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 10px;border:1px solid #e1ddd7;border-radius:8px;"><tr><td style="padding:14px 16px;">
+<p style="margin:0;font-size:15px;line-height:22px;color:#1c1915;">{{.Query}}</p>
+<p style="margin:8px 0 0;font-size:12px;line-height:16px;color:#5c5752;">Named instead</p>
+<div>{{template "chips" .Winners}}</div>
+</td></tr></table>
+{{end}}{{if .More}}<p style="margin:12px 0 0;"><a href="{{.More.URL}}" style="color:#1c1915;text-decoration:underline;">{{.More.Label}}</a></p>{{end}}
+{{else}}<h1 style="margin:0 0 12px;font-size:22px;line-height:30px;font-weight:500;">What {{template "domain" .Domain}} could gain with AI assistants</h1>
+<p style="margin:0;">No buying question in your rating went to a rival while {{.Domain}} was left out.</p>
+{{end}}
+{{template "fix" .Fix}}
+<p style="margin:24px 0 0;">Track these every week and get every fix written for you.</p>
+{{template "button" .Button}}
+{{template "bottom" .}}{{end}}
+
+{{define "lead2"}}{{template "top" .}}
+<h1 style="margin:0 0 12px;font-size:22px;line-height:30px;font-weight:500;">Rate {{template "domain" .Domain}} again</h1>
+<p style="margin:0;">A month has passed since we rated {{.Domain}}, so it can be rated again. The assistants re-read the web all the time; see what moved.</p>
+{{template "button" .Button}}
+{{template "bottom" .}}{{end}}
+
+{{define "action"}}{{template "top" .}}
+<h1 style="margin:0 0 12px;font-size:22px;line-height:30px;font-weight:500;">{{.Headline}}{{if .Domain}} {{template "domain" .Domain}}{{end}}</h1>
+{{template "button" .Button}}
+<p style="margin:24px 0 0;font-size:13px;line-height:20px;color:#5c5752;">{{range .Notes}}{{.}}<br>{{end}}</p>
+{{template "bottom" .}}{{end}}

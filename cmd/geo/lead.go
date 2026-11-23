@@ -42,11 +42,12 @@ func leadMail(ctx context.Context, d *db.DB, mailer *mail.Mailer, baseURL, salt 
 	if r.Domain == "" {
 		r.Domain = row.Domain
 	}
-	subject, body := report.Lead(job.Payload.Step, &r, report.LeadLinks{
+	l := report.LeadLinks{
 		Result:      baseURL + "/r/" + row.Slug,
 		Plan:        baseURL + "/#pricing",
 		Rate:        baseURL + "/",
 		Unsubscribe: mail.UnsubscribeURL(baseURL, salt, row.Email),
-	})
-	return mailer.Send(ctx, row.Email, subject, body)
+	}
+	subject, body := report.Lead(job.Payload.Step, &r, l)
+	return mailer.Send(ctx, row.Email, mail.Message{Subject: subject, Text: body, HTML: report.LeadHTML(job.Payload.Step, &r, l), Unsubscribe: l.Unsubscribe})
 }

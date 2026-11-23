@@ -26,16 +26,31 @@ func New(key, from string) *Mailer {
 // Configured reports whether mail actually leaves the process.
 func (m *Mailer) Configured() bool { return m.key != "" }
 
-// Send delivers one plain-text message. Without a key the message is logged
-// instead, so local development can still follow a sign-in link.
-func (m *Mailer) Send(ctx context.Context, to, subject, text string) error {
+// Message is one mail. Text is always sent; HTML and Unsubscribe only when
+// set. Unsubscribe adds the RFC 8058 one-click headers, which POST /unsubscribe
+// answers.
+type Message struct {
+	Subject, Text, HTML, Unsubscribe string
+}
+
+// Send delivers one message. Without a key the text part is logged instead,
+// so local development can still follow a sign-in link.
+func (m *Mailer) Send(ctx context.Context, to string, msg Message) error {
 	if !m.Configured() {
-		log.Printf("mail (not sent, no RESEND_API_KEY)\nto: %s\nsubject: %s\n%s", to, subject, text)
+		log.Printf("mail (not sent, no RESEND_API_KEY)\nto: %s\nsubject: %s\n%s", to, msg.Subject, msg.Text)
 		return nil
 	}
-	body, err := json.Marshal(map[string]any{
-		"from": m.from, "to": []string{to}, "subject": subject, "text": text,
-	})
+	payload := map[string]any{"from": m.from, "to": []string{to}, "subject": msg.Subject, "text": msg.Text}
+	if msg.HTML != "" {
+		payload["html"] = msg.HTML
+	}
+	if msg.Unsubscribe != "" {
+		payload["headers"] = map[string]string{
+			"List-Unsubscribe":      "<" + msg.Unsubscribe + ">",
+			"List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+		}
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}

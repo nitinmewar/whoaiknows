@@ -24,7 +24,7 @@ func TestSend(t *testing.T) {
 
 	m := New("re_key", "Who AI Knows <hello@whoaiknows.com>")
 	m.BaseURL = srv.URL
-	if err := m.Send(context.Background(), "you@example.org", "Your sign-in link", "Click here"); err != nil {
+	if err := m.Send(context.Background(), "you@example.org", Message{Subject: "Your sign-in link", Text: "Click here"}); err != nil {
 		t.Fatal(err)
 	}
 	if auth != "Bearer re_key" {
@@ -47,7 +47,7 @@ func TestSendReportsFailure(t *testing.T) {
 	defer srv.Close()
 	m := New("re_key", "a@b.co")
 	m.BaseURL = srv.URL
-	err := m.Send(context.Background(), "you@example.org", "s", "t")
+	err := m.Send(context.Background(), "you@example.org", Message{Subject: "s", Text: "t"})
 	if err == nil || !strings.Contains(err.Error(), "422") {
 		t.Fatalf("want the status in the error, got %v", err)
 	}
@@ -58,7 +58,7 @@ func TestSendWithoutKeyLogsInsteadOfFailing(t *testing.T) {
 	// link on stdout instead of in an inbox.
 	m := New("", "a@b.co")
 	m.BaseURL = "http://127.0.0.1:1" // would refuse the connection if used
-	if err := m.Send(context.Background(), "you@example.org", "s", "t"); err != nil {
+	if err := m.Send(context.Background(), "you@example.org", Message{Subject: "s", Text: "t"}); err != nil {
 		t.Fatal(err)
 	}
 	if m.Configured() {
