@@ -253,7 +253,7 @@ func (s *Server) llms(w http.ResponseWriter, r *http.Request) {
 > Measures whether ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews recommend a business when buyers ask, and hands back the fixes with paste-ready code. Plans ask again every Monday.
 
 ## Pages
-- [Home](%[1]s/): what a rating measures, how the score is built, pricing
+- [Home](%[1]s/): who AI assistants name when your buyers ask, the fixes written for you, pricing
 - [About](%[1]s/about): who runs this and how a rating is made
 - [Blog](%[1]s/blog): what we measured while building it, written up in full
 - [Privacy](%[1]s/privacy)
