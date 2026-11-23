@@ -1,10 +1,12 @@
-import { useEffect, type CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { PLANS, PICK, amount, period, rememberPlan } from '../plan'
-import { allEngines, engineLabel } from '../api'
 import { useSession } from '../session'
 import { SiteFooter, SiteHeader } from '../components/PublicChrome'
 import { RIVAL_PRICE } from './landing-rivals'
+import { FEATURES } from '../features'
+import { Duel, SovChart } from './Feature'
+import { FIXES } from './pictures'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './fonts.css'
 import './landing.css'
@@ -34,8 +36,17 @@ const SPRITE = `<symbol id="b-chatgpt" viewBox="0 0 256 260"><path d="M239.184 1
 const REPORT = '/r/usersnap-com-9ff6426c'
 const REAL: [string, number][] = [['Productboard', 30], ['UserVoice', 18], ['Canny', 17], ['Aha!', 16], ['Dovetail', 13], ['usersnap.com', 4]]
 
+// One row per assistant, one mark per question: 1 is an answer that names
+// the sample business. The rows add up to the page's 22 of 50.
+const GRID: [string, string][] = [['chatgpt', '1101001010'], ['gemini', '0100101001'], ['perplexity', '1011010110'], ['claude', '0110001010'], ['google', '0001010010']]
+const ASKED = [['chatgpt', 'ChatGPT'], ['gemini', 'Gemini'], ['perplexity', 'Perplexity'], ['claude', 'Claude'], ['google', 'Google AI Overviews']]
+const RUNS: [string, number][] = [['Jul 13', 41], ['Jul 20', 44], ['Jul 27', 43], ['Aug 3', 48], ['Aug 10', 52], ['Aug 17', 51], ['Aug 24', 55], ['Aug 31', 58], ['Sep 7', 61], ['Sep 14', 66]]
 const [INDIE, , COMPANY] = PLANS
-const ENGINE_COUNT = Object.keys(engineLabel).length
+// Each section that has a feature page (features.ts) ends in a link to it.
+const More = ({ k, btn = 'btn-ink' }: { k: (typeof FEATURES)[number]['key']; btn?: string }) => {
+  const f = FEATURES.find((x) => x.key === k)!
+  return <p className="cta-row more"><RouterLink className={`btn ${btn}`} to={f.path}>More on {f.name.replace('AI ', '').toLowerCase()} <span aria-hidden="true">→</span></RouterLink></p>
+}
 const FOR: Record<string, string> = {
   indie: 'For one product. Asked again every Monday, with the fixes written for you.',
   starter: 'For a product with more than one kind of buyer, and more of their questions.',
@@ -48,29 +59,26 @@ const reduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-
 
 export default function Landing() {
   const session = useSession()
+  const [fix, setFix] = useState(0)
   // Signed out, a plan button opens the sign-up form with the pick in the URL.
   // Signed in, the account exists, so the pick goes straight to Billing.
   const planHref = (key: string) => (session ? '/app/billing' : `/signup?plan=${key}`)
 
   // Motion is additive (CLAUDE.md): everything is readable at rest, and each
   // piece that waits for the viewport also arrives on a timer, so a throttled
-  // tab or a screenshot never leaves the score line undrawn.
+  // tab or a screenshot never leaves a piece waiting.
   useEffect(() => {
     if (!('IntersectionObserver' in window) || reduced()) return
     const root = document.querySelector('.wk-landing')
     if (!root) return
-    const climb = root.querySelector('.climb')
-    const pieces = Array.from(root.querySelectorAll('.c-answer, .tk-ask ul, .cmp tr.us, .fit-grid'))
-    const arrive = (el: Element) => { el.classList.remove('is-wait'); el.classList.add(el === climb ? 'is-in' : 'in') }
+    const pieces = Array.from(root.querySelectorAll('.c-answer, .cmp tr.us'))
+    const arrive = (el: Element) => el.classList.add('in')
     const io = new IntersectionObserver((es) => es.forEach((e) => {
       if (e.isIntersecting) { arrive(e.target); io.unobserve(e.target) }
     }), { threshold: 0.35 })
-    climb?.classList.add('is-wait')
-    pieces.forEach((el) => el.classList.add('rv'))
-    const all = climb ? [climb, ...pieces] : pieces
-    all.forEach((el) => io.observe(el))
-    const late = window.setTimeout(() => all.forEach(arrive), 4000)
-    return () => { io.disconnect(); clearTimeout(late); all.forEach((el) => el.classList.remove('rv', 'in', 'is-wait', 'is-in')) }
+    pieces.forEach((el) => { el.classList.add('rv'); io.observe(el) })
+    const late = window.setTimeout(() => pieces.forEach(arrive), 4000)
+    return () => { io.disconnect(); clearTimeout(late); pieces.forEach((el) => el.classList.remove('rv', 'in')) }
   }, [])
 
   return (
@@ -131,6 +139,37 @@ export default function Landing() {
       </section>
 
 
+      <section className="why" id="why" aria-labelledby="why-h">
+        <div className="wrap">
+          <div className="head c">
+            <h2 id="why-h">Ask five assistants by hand. <em>Or open one report on Monday.</em></h2>
+          </div>
+          <div className="why-grid">
+            <div className="why-card why-own" data-component="Fifty answers, unread">
+              <p className="why-k">On your own</p>
+              <div className="fifty" role="img" aria-label="Five assistants, ten questions each: fifty answers to ask and read by hand. Two are done.">
+                {GRID.map(([id], r) => (
+                  <p key={id}><svg aria-hidden="true"><use href={`#b-${id}`}/></svg>{Array.from({ length: 10 }, (_, c) => <i key={c} className={r === 0 && c === 0 ? 'done' : r === 0 && c === 1 ? 'now' : undefined}>?</i>)}</p>
+                ))}
+              </div>
+              <p className="why-n"><b>2</b> of 50 asked</p>
+              <h3>Fifty answers to ask and read, every week.</h3>
+            </div>
+            <div className="why-card why-us" data-component="Fifty answers, read">
+              <p className="why-k">With Who AI Knows</p>
+              <div className="fifty read" role="img" aria-label="The same fifty answers, read: 22 name you, 28 do not.">
+                {GRID.map(([id, named]) => (
+                  <p key={id}><svg aria-hidden="true"><use href={`#b-${id}`}/></svg>{named.split('').map((n, c) => <i key={c} className={n === '1' ? 'yes' : 'no'}></i>)}</p>
+                ))}
+              </div>
+              <p className="why-n"><span className="yes"></span><b>22</b> named you<span className="no"></span><b>28</b> did not</p>
+              <h3>All fifty asked, read and counted for you.</h3>
+            </div>
+          </div>
+        </div>
+      </section>
+
+
       <section className="how" id="how" aria-labelledby="how-h">
         <div className="wrap">
           <div className="head row">
@@ -145,7 +184,6 @@ export default function Landing() {
                 <ul className="qs"><li><span>heronboard vs ridgevote</span><em className="tag win">you win this</em></li><li><span>best feedback board tool for a small saas</span><em className="tag win">you win this</em></li><li><span>public roadmap tools with a changelog</span><em className="tag lose">you lose this</em></li></ul>
               </div>
               <h3><span className="ord">First</span>We write your buyers’ questions</h3>
-              <p>From your homepage and up to ten more pages, in the words a buyer types.</p>
             </li>
             <li>
               <div className="piece" data-component="Overview: one row per engine">
@@ -159,7 +197,6 @@ export default function Landing() {
                 </ul>
               </div>
               <h3><span className="ord">Then</span>Five assistants answer each one</h3>
-              <p>Every question goes to every assistant, and we read each answer for you.</p>
             </li>
             <li>
               <div className="piece" data-component="Overview: score">
@@ -168,16 +205,14 @@ export default function Landing() {
                 <dl className="trio"><div><dt>Recommended</dt><dd>14</dd></div><div><dt>Named</dt><dd>22</dd></div><div><dt>Cited</dt><dd>12</dd></div></dl>
               </div>
               <h3><span className="ord">Next</span>You get one score</h3>
-              <p>Out of 100, with recommended, named and cited counted apart.</p>
             </li>
             <li>
               <div className="piece" data-component="Fixes: top fix">
-                <p className="big you">+14<small>pts</small></p>
-                <ul className="gains"><li className="on"><b>+14</b><span className="meter" aria-hidden="true"><i style={{ width: '100%' }}></i></span></li><li><b>+9</b><span className="meter" aria-hidden="true"><i style={{ width: '64%' }}></i></span></li><li><b>+4</b><span className="meter" aria-hidden="true"><i style={{ width: '29%' }}></i></span></li></ul>
-                <p className="fx">Get listed on G2 and the r/SaaS threads</p>
+                <p className="big you">14<small>of 50 answers</small></p>
+                <ul className="gains"><li className="on"><b>14</b><span className="meter" aria-hidden="true"><i style={{ width: '100%' }}></i></span></li><li><b>9</b><span className="meter" aria-hidden="true"><i style={{ width: '64%' }}></i></span></li><li><b>4</b><span className="meter" aria-hidden="true"><i style={{ width: '29%' }}></i></span></li></ul>
+                <p className="fx">Get onto the pages AI reads for your questions</p>
               </div>
               <h3><span className="ord">Last</span>And the fix, written for you</h3>
-              <p>Ranked by what it adds. One click drafts it; you paste it.</p>
             </li>
           </ol>
         </div>
@@ -189,11 +224,11 @@ export default function Landing() {
           <div className="head l">
             <p className="kicker">The answers</p>
             <h2 id="answers-h">See the exact answer, with your name in it.</h2>
-            <p className="sub">Are you in it, how high, and which sites it read. Every answer, every assistant.</p>
+            <p className="sub">Are you in it, how high, and which pages it read. Every answer, every assistant.</p>
           </div>
           <div className="bento">
             <div className="cell c-answer st-you">
-              <p className="cell-k">Are you in it?</p>
+              <p className="cell-k cell-k-row"><span>Are you in it?</span><span className="pin"><em className="tag win">Named</em></span></p>
               <article className="chat" data-component="Answer viewer: the answer with your name marked" aria-label="ChatGPT's answer to best feedback board tool for a small saas">
                 <header><svg aria-hidden="true"><use href="#b-chatgpt"/></svg>ChatGPT</header>
                 <p className="ask">best feedback board tool for a small saas</p>
@@ -204,7 +239,6 @@ export default function Landing() {
                 </ol>
                 <p className="srcs"><span>g2.com</span><span>reddit.com</span><span className="you">heronboard.com/boards</span></p>
               </article>
-              <p className="pin"><em className="tag win">Named</em></p>
               <p className="cell-foot"><b>22 of 50</b> answers named you this run.</p>
             </div>
             <div className="cell c-rank st-ink" data-component="Where you win: position in the answer">
@@ -213,13 +247,14 @@ export default function Landing() {
               <p className="cell-s">Second of three, after Ridgevote.</p>
             </div>
             <div className="cell c-src st-amber" data-component="Sources: pages the engines cited">
-              <p className="cell-k">Which sites did it read?</p>
-              <ul className="bars">
-                <li><span>g2.com</span><span className="meter" aria-hidden="true"><i style={{ width: '100%' }}></i></span><b>9</b></li>
-                <li><span>reddit.com</span><span className="meter" aria-hidden="true"><i style={{ width: '66.7%' }}></i></span><b>6</b></li>
-                <li><span>producthunt.com</span><span className="meter" aria-hidden="true"><i style={{ width: '55.6%' }}></i></span><b>5</b></li>
-                <li className="you"><span>heronboard.com</span><span className="meter" aria-hidden="true"><i style={{ width: '33.3%' }}></i></span><b>3</b></li>
+              <p className="cell-k">Which pages did it read?</p>
+              <ul className="bars cited">
+                <li><span>g2.com</span><b>9</b><em className="tag lose">Missing from you</em></li>
+                <li><span>reddit.com</span><b>6</b><em className="tag lose">Missing from you</em></li>
+                <li><span>producthunt.com</span><b>5</b><em className="tag lose">Missing from you</em></li>
+                <li><span>capterra.com</span><b>4</b><em className="tag win">You’re on it</em></li>
               </ul>
+              <More k="cited" btn="btn-line btn-sm" />
             </div>
           </div>
         </div>
@@ -232,65 +267,31 @@ export default function Landing() {
             <div className="fx-head">
               <div><p className="kicker">One-click fixes</p>
               <h2 id="fixes-h">One click writes the fix. You paste it.</h2></div>
-              <p className="sub">Every fix is ranked by the points it adds. Press its button and the work is written from your own site’s facts.</p>
+              <p className="sub">Ranked by the answers each one reaches.</p>
             </div>
-            <div className="acts">
-              <article className="act" data-component="Fix card: draft outreach">
-                <p className="act-top"><b className="act-gain">+14<small>pts</small></b><span className="act-kind">Earn a mention</span></p>
-                <h3>Get listed on G2 and the r/SaaS threads</h3>
-                <p className="act-btn"><span className="b-ink">Draft outreach</span></p>
-                <div className="act-out">
-                  <p className="act-l">The message, written</p>
-                  <p>Your roundup of feature-voting tools lists Ridgevote and Ferrylog. Heronboard does the same job, with a public roadmap and a changelog.</p>
-                </div>
-                <p className="act-copy">Copy message</p>
-              </article>
-              <article className="act" data-component="Fix card: ready to paste">
-                <p className="act-top"><b className="act-gain">+9<small>pts</small></b><span className="act-kind">Create a page</span></p>
-                <h3>Publish a feature-voting FAQ page</h3>
-                <p className="act-btn"><span className="b-ink">Ready to paste</span></p>
-                <div className="act-out">
-                  <p className="act-l">The page, written</p>
-                  <p>Can customers vote without creating an account?</p>
-                  <p>How do you keep a public board free of spam?</p>
-                </div>
-                <p className="act-copy">Copy page</p>
-              </article>
-              <article className="act" data-component="Fix card: rewrite this page">
-                <p className="act-top"><b className="act-gain is-word">Any page</b><span className="act-kind">Refresh a page</span></p>
-                <h3>Rewrite heronboard.com/boards</h3>
-                <p className="act-btn"><span className="b-ink">Rewrite this page</span></p>
-                <div className="act-out">
-                  <p className="act-l">Your page, in the blocks AI quotes</p>
-                  <p>A passage an assistant can quote</p>
-                  <p>An FAQ, with its markup</p>
-                  <p>A comparison table</p>
-                </div>
-                <p className="act-copy">Copy all as Markdown</p>
-              </article>
+            <div className="fx-tabs" role="tablist" aria-label="Three kinds of fix">
+              {FIXES.map((f, n) => (
+                <button key={f.kind} type="button" role="tab" id={`fx-tab-${n}`} aria-selected={n === fix} aria-controls="fx-panel" className={n === fix ? 'on' : undefined} onClick={() => setFix(n)}>
+                  <span>{f.kind}</span><small>{f.reach} {f.unit}</small>
+                </button>
+              ))}
             </div>
-            <p className="fx-foot">Nothing is published or sent for you. Mark a fix done, and next Monday’s run shows what moved.</p>
-            <p className="cta-row mid-cta"><a className="btn btn-ink" href="#pricing">See plans, from {amount(INDIE.price)} a month</a></p>
-          </div>
-        </div>
-      </section>
-
-
-      <section className="score" id="score" aria-labelledby="score-h">
-        <div className="wrap">
-          <div className="head c">
-            <p className="kicker">Your score</p>
-            <h2 id="score-h">One score out of 100, built from four checks.</h2>
-            <p className="sub">So you can see which part is holding the number down.</p>
-          </div>
-          <div className="sc-card" data-component="Overview: score breakdown">
-            <div className="sc-total"><p className="sc-big">66<small>/100</small></p><p><em className="tag amber">Sometimes named</em></p><p className="sc-sum">22 + 18 + 15 + 11 = 66</p></div>
-            <ol className="sc-parts">
-              <li><p className="sc-n">22<small>of 50</small></p><span className="meter" aria-hidden="true"><i style={{ width: '44%' }}></i></span><h3>Answers you’re in</h3><p>An assistant names you or links your site.</p></li>
-              <li><p className="sc-n">18<small>of 20</small></p><span className="meter" aria-hidden="true"><i style={{ width: '90%' }}></i></span><h3>Listed near the top</h3><p>First counts in full, second and third count less.</p></li>
-              <li><p className="sc-n">15<small>of 15</small></p><span className="meter" aria-hidden="true"><i style={{ width: '100%' }}></i></span><h3>Described like your site</h3><p>What they say about you matches your own pages.</p></li>
-              <li><p className="sc-n">11<small>of 15</small></p><span className="meter" aria-hidden="true"><i style={{ width: '73%' }}></i></span><h3>Easy for AI to read</h3><p>Robots.txt, text that shows without JavaScript, an About page.</p></li>
-            </ol>
+            <div key={fix} id="fx-panel" role="tabpanel" aria-labelledby={`fx-tab-${fix}`} data-component="Fix card: what was found and what was written">
+            <div className="fx-duo">
+              <div className="fx-half fx-found">
+                <p className="ord">Found in your run</p>
+                <div className="pic">{FIXES[fix].gap}</div>
+                <h3>{FIXES[fix].gapSays}</h3>
+              </div>
+              <div className="fx-half fx-made">
+                <p className="ord">Written for you</p>
+                <div className="pic">{FIXES[fix].fix}</div>
+                <h3>{FIXES[fix].fixSays}</h3>
+              </div>
+            </div>
+            <p className="fx-next">You paste it. Next Monday we ask again and show whether the answer changed.</p>
+            </div>
+            <More k="fixes" />
           </div>
         </div>
       </section>
@@ -301,36 +302,31 @@ export default function Landing() {
           <div className="riv-head">
             <div><p className="kicker">Your rivals</p>
             <h2 id="rivals-h">Know which rival took your place.</h2>
-            <p className="sub">Share of the answers over ten runs. Ridgevote still leads; you are closing.</p></div>
-            <dl className="duel">
-              <div><dt><span className="sw" style={{ '--c': '#e0857a' } as CSSProperties}></span>Ridgevote</dt><dd>29%</dd></div>
-              <div className="you"><dt><span className="sw" style={{ '--c': '#5baeca' } as CSSProperties}></span>heronboard.com</dt><dd>23%</dd></div>
-            </dl>
+            <p className="sub">Share of the answers over ten weeks. Ridgevote leads; you are closing.</p></div>
+            <Duel />
           </div>
-          <figure className="sov" data-component="Competitors: share of voice over time">
-            <svg viewBox="0 0 1376 360" role="img" aria-label="Share of voice over ten runs, Jul 13 to Sep 14: Ridgevote falls from about 40% to 29%; heronboard.com rises from about 11% to 23%; Ferrylog 15%, Plankboard 9%, Votewell 4%, Roadloop 2%.">
-              <g className="grid-l"><line x1="24" x2="1176" y1="10" y2="10"/><line x1="24" x2="1176" y1="90" y2="90"/><line x1="24" x2="1176" y1="170" y2="170"/><line x1="24" x2="1176" y1="250" y2="250"/><line x1="24" x2="1176" y1="330" y2="330"/></g>
-              <g className="ax"><text x="0" y="14">40</text><text x="0" y="94">30</text><text x="0" y="174">20</text><text x="0" y="254">10</text></g>
-              <path className="area" d="M24.0 242.0 C45.3 240.7 109.3 238.0 152.0 234.0 C194.7 230.0 237.3 222.0 280.0 218.0 C322.7 214.0 365.3 214.0 408.0 210.0 C450.7 206.0 493.3 199.3 536.0 194.0 C578.7 188.7 621.3 179.3 664.0 178.0 C706.7 176.7 749.3 184.7 792.0 186.0 C834.7 187.3 877.3 190.0 920.0 186.0 C962.7 182.0 1005.3 168.7 1048.0 162.0 C1090.7 155.3 1154.7 148.7 1176.0 146.0 L1176 330 L24 330Z"/>
-              <g className="ln" fill="none" strokeWidth="2">
-                <path stroke="#c58fd0" d="M24.0 298.0 C45.3 298.0 109.3 298.0 152.0 298.0 C194.7 298.0 237.3 296.7 280.0 298.0 C322.7 299.3 365.3 304.7 408.0 306.0 C450.7 307.3 493.3 307.3 536.0 306.0 C578.7 304.7 621.3 298.0 664.0 298.0 C706.7 298.0 749.3 303.3 792.0 306.0 C834.7 308.7 877.3 312.7 920.0 314.0 C962.7 315.3 1005.3 314.0 1048.0 314.0 C1090.7 314.0 1154.7 314.0 1176.0 314.0"/>
-                <path stroke="#7aa6e0" d="M24.0 282.0 C45.3 282.0 109.3 282.0 152.0 282.0 C194.7 282.0 237.3 283.3 280.0 282.0 C322.7 280.7 365.3 275.3 408.0 274.0 C450.7 272.7 493.3 271.3 536.0 274.0 C578.7 276.7 621.3 288.7 664.0 290.0 C706.7 291.3 749.3 283.3 792.0 282.0 C834.7 280.7 877.3 280.7 920.0 282.0 C962.7 283.3 1005.3 287.3 1048.0 290.0 C1090.7 292.7 1154.7 296.7 1176.0 298.0"/>
-                <path stroke="#8fc08a" d="M24.0 234.0 C45.3 234.0 109.3 234.0 152.0 234.0 C194.7 234.0 237.3 232.7 280.0 234.0 C322.7 235.3 365.3 240.7 408.0 242.0 C450.7 243.3 493.3 239.3 536.0 242.0 C578.7 244.7 621.3 256.7 664.0 258.0 C706.7 259.3 749.3 251.3 792.0 250.0 C834.7 248.7 877.3 248.7 920.0 250.0 C962.7 251.3 1005.3 256.7 1048.0 258.0 C1090.7 259.3 1154.7 258.0 1176.0 258.0"/>
-                <path stroke="#d9b56a" d="M24.0 194.0 C45.3 194.0 109.3 192.7 152.0 194.0 C194.7 195.3 237.3 200.7 280.0 202.0 C322.7 203.3 365.3 200.7 408.0 202.0 C450.7 203.3 493.3 210.0 536.0 210.0 C578.7 210.0 621.3 204.7 664.0 202.0 C706.7 199.3 749.3 195.3 792.0 194.0 C834.7 192.7 877.3 192.7 920.0 194.0 C962.7 195.3 1005.3 199.3 1048.0 202.0 C1090.7 204.7 1154.7 208.7 1176.0 210.0"/>
-                <path stroke="#e0857a" strokeWidth="3" d="M24.0 14.0 C45.3 15.3 109.3 20.7 152.0 22.0 C194.7 23.3 237.3 18.7 280.0 22.0 C322.7 25.3 365.3 37.3 408.0 42.0 C450.7 46.7 493.3 46.0 536.0 50.0 C578.7 54.0 621.3 60.7 664.0 66.0 C706.7 71.3 749.3 78.0 792.0 82.0 C834.7 86.0 877.3 88.7 920.0 90.0 C962.7 91.3 1005.3 88.7 1048.0 90.0 C1090.7 91.3 1154.7 96.7 1176.0 98.0"/>
-                <path stroke="#5baeca" strokeWidth="4" d="M24.0 242.0 C45.3 240.7 109.3 238.0 152.0 234.0 C194.7 230.0 237.3 222.0 280.0 218.0 C322.7 214.0 365.3 214.0 408.0 210.0 C450.7 206.0 493.3 199.3 536.0 194.0 C578.7 188.7 621.3 179.3 664.0 178.0 C706.7 176.7 749.3 184.7 792.0 186.0 C834.7 187.3 877.3 190.0 920.0 186.0 C962.7 182.0 1005.3 168.7 1048.0 162.0 C1090.7 155.3 1154.7 148.7 1176.0 146.0"/>
-              </g>
-              <g className="ends">
-                <circle cx="1176" cy="98" r="5" fill="#e0857a"/><text x="1192" y="104" fill="#e0857a">Ridgevote 29%</text>
-                <circle cx="1176" cy="146" r="6" fill="#5baeca"/><text x="1192" y="152" fill="#5baeca" className="you">heronboard.com 23%</text>
-                <circle cx="1176" cy="210" r="4" fill="#d9b56a"/><text x="1192" y="216" fill="#d9b56a">Ferrylog 15%</text>
-                <circle cx="1176" cy="258" r="4" fill="#8fc08a"/><text x="1192" y="264" fill="#8fc08a">Plankboard 9%</text>
-                <circle cx="1176" cy="298" r="4" fill="#7aa6e0"/><text x="1192" y="294" fill="#7aa6e0">Votewell 4%</text>
-                <circle cx="1176" cy="314" r="4" fill="#c58fd0"/><text x="1192" y="322" fill="#c58fd0">Roadloop 2%</text>
-              </g>
-              <g className="ax x"><text x="24" y="356">Jul 13</text><text x="280" y="356">Jul 27</text><text x="536" y="356">Aug 10</text><text x="792" y="356">Aug 24</text><text x="1048" y="356">Sep 7</text><text x="1176" y="356" textAnchor="end">Sep 14</text></g>
-            </svg>
-          </figure>
+          <SovChart />
+          <ul className="riv-read" aria-label="What the chart says">
+            <li>
+              <p className="rr-k">The gap</p>
+              <p className="rr-n rival">6<small>points</small></p>
+              <p className="rr-s">Ridgevote is named more often than you.</p>
+            </li>
+            <li>
+              <p className="rr-k">The trend</p>
+              <p className="rr-n you">+12<small>points</small></p>
+              <p className="rr-s">Your share, from 11% to 23% in ten weeks.</p>
+            </li>
+            <li>
+              <p className="rr-k">Where you lose</p>
+              <p className="rr-q">feature voting tool for b2b saas</p>
+              <dl className="rr-marks">
+                <div><dt>Ridgevote</dt><dd className="rival" aria-label="named by 5 of 5 assistants"><i></i><i></i><i></i><i></i><i></i></dd></div>
+                <div><dt>You</dt><dd className="none" aria-label="named by 0 of 5 assistants"><i></i><i></i><i></i><i></i><i></i></dd></div>
+              </dl>
+            </li>
+          </ul>
+          <More k="rivals" btn="btn-paper" />
         </div>
       </section>
 
@@ -340,32 +336,18 @@ export default function Landing() {
           <div className="head row">
             <div><p className="kicker">Weekly tracking</p>
             <h2 id="plan-h">See what moved, every Monday.</h2></div>
-            <p className="sub">We ask again each week and show what moved after each fix.</p>
+            <p className="sub">We ask again each week, show what moved, and say when a change is only noise.</p>
           </div>
-          <div className="stage st-sand climb" data-component="Overview: score over time">
+          <div className="stage st-sand mondays" data-component="Overview: score over time">
             <div className="climb-n"><p><span>Jul 13</span><b>41</b></p><p className="you"><span>Sep 14</span><b>66</b></p></div>
-            <svg viewBox="0 0 1376 320" role="img" aria-label="Score over ten weekly runs: 41, 44, 43, 48, 52, 51, 55, 58, 61, 66.">
-              <g className="grid-l"><line x1="40" x2="1336" y1="0" y2="0"/><line x1="40" x2="1336" y1="75" y2="75"/><line x1="40" x2="1336" y1="150" y2="150"/><line x1="40" x2="1336" y1="225" y2="225"/></g>
-              <g className="ax"><text x="12" y="-5">70</text><text x="12" y="70">60</text><text x="12" y="145">50</text><text x="12" y="220">40</text></g>
-              <path className="score" pathLength="1" d="M40.0 217.5 C64.0 213.8 136.0 197.5 184.0 195.0 C232.0 192.5 280.0 207.5 328.0 202.5 C376.0 197.5 424.0 176.2 472.0 165.0 C520.0 153.8 568.0 138.8 616.0 135.0 C664.0 131.2 712.0 146.2 760.0 142.5 C808.0 138.8 856.0 121.2 904.0 112.5 C952.0 103.8 1000.0 97.5 1048.0 90.0 C1096.0 82.5 1144.0 77.5 1192.0 67.5 C1240.0 57.5 1312.0 36.2 1336.0 30.0"/>
-              <g className="dots"><circle cx="40" cy="217.5" r="6"/><circle cx="184" cy="195" r="4"/><circle cx="328" cy="202.5" r="4"/><circle cx="472" cy="165" r="4"/><circle cx="616" cy="135" r="4"/><circle cx="760" cy="142.5" r="4"/><circle cx="904" cy="112.5" r="4"/><circle cx="1048" cy="90" r="4"/><circle cx="1192" cy="67.5" r="4"/><circle className="last" cx="1336" cy="30" r="8"/></g>
-              <g className="ax x"><text x="40" y="312">Jul 13</text><text x="328" y="312">Jul 27</text><text x="616" y="312">Aug 10</text><text x="904" y="312">Aug 24</text><text x="1192" y="312">Sep 7</text><text x="1336" y="312" textAnchor="end">Sep 14</text></g>
-            </svg>
-            <p className="flag f-last"><b>+5</b> this Monday</p>
-            <p className="flag f-mid"><b>+4</b> Aug 10</p>
-            <dl className="week">
-              <div><dt>Monday</dt><dd><b>We ask again.</b> Every assistant, your questions.</dd></div>
-              <div><dt>Monday</dt><dd><b>One email.</b> Your new score and what moved.<span className="subj">Heronboard: 66 this week, up 5</span></dd></div>
-              <div><dt>Any day</dt><dd><b>Mark a fix done.</b> We watch its questions.</dd></div>
-            </dl>
+            <ol aria-label={`Score over ten weekly runs: ${RUNS.map(([, n]) => n).join(', ')}.`}>
+              {RUNS.map(([d, n], k) => {
+                const up = k ? n - RUNS[k - 1][1] : 0
+                return <li key={d} className={k === RUNS.length - 1 ? 'you' : undefined}><span>{d}</span><b>{n}</b><em className={up < 0 ? 'dn' : undefined}>{k ? `${up > 0 ? '+' : '−'}${Math.abs(up)}` : 'first run'}</em></li>
+              })}
+            </ol>
           </div>
-          <ul className="also" aria-label="Also in every plan">
-            <li><h3>What AI gets wrong about you</h3><p>Each claim an assistant makes, checked against your site, with the correction.</p></li>
-            <li><h3>Whether AI can read your site</h3><p>We visit as each AI crawler and report what it got.</p></li>
-            <li><h3>Alerts worth opening</h3><p>An email when your score drops or a rival overtakes you, confirmed by two runs.</p></li>
-            <li><h3>Your market</h3><p>Questions asked in your buyers’ country and language.</p></li>
-          </ul>
-          <p className="cta-row mid-cta"><a className="btn btn-ink" href="#pricing">See plans, from {amount(INDIE.price)} a month</a></p>
+          <More k="weekly" />
         </div>
       </section>
 
@@ -375,41 +357,21 @@ export default function Landing() {
           <div className="head row">
             <div><p className="kicker">Compare tools</p>
             <h2 id="compare-h">How we differ from Otterly, Peec, Profound and AthenaHQ</h2></div>
-            <p className="sub">They track more prompts than we do and give you charts to read. We track {COMPANY.queries} questions and write the fix for each one you lose. If you have an SEO team that wants raw data, pick one of them.</p>
+            <p className="sub">They give you charts to read. We write the fix for each question you lose.</p>
           </div>
           <div className="cmp-card" data-component="Comparison table">
             <table className="cmp">
-              <thead><tr><th scope="col">Tool</th><th scope="col">Entry price</th><th scope="col">What it buys</th><th scope="col">Assistants</th><th scope="col">What comes back</th></tr></thead>
+              <thead><tr><th scope="col">Tool</th><th scope="col">Entry price</th><th scope="col">Assistants</th><th scope="col">The fix</th></tr></thead>
               <tbody>
-                <tr className="us"><th scope="row"><span className="ct"><img src="/landing/logos/whoaiknows.png" width={40} height={40} alt="" loading="lazy" />Who AI Knows</span></th><td data-l="Entry price"><b>{amount(COMPANY.price)} / mo</b><small>Company plan. Plans start at {amount(INDIE.price)}.</small></td><td data-l="What it buys">{COMPANY.queries} questions, {COMPANY.rivals} rivals, weekly run</td><td data-l="Assistants"><span className="ce"><svg aria-hidden="true"><use href="#b-chatgpt"/></svg><svg aria-hidden="true"><use href="#b-gemini"/></svg><svg aria-hidden="true"><use href="#b-perplexity"/></svg><svg aria-hidden="true"><use href="#b-claude"/></svg><svg aria-hidden="true"><use href="#b-google"/></svg></span><span>All five, included</span></td><td data-l="What comes back"><span className="cb">Ranked fixes, each drafted in one click</span></td></tr>
-                <tr><th scope="row"><span className="ct"><img src="/landing/logos/otterly.png" width={40} height={40} alt="" loading="lazy" />Otterly</span></th><td data-l="Entry price">{RIVAL_PRICE.otterly}</td><td data-l="What it buys">15 prompts at entry</td><td data-l="Assistants">Four; more are paid add-ons</td><td data-l="What comes back">Monitoring, weekly recommendations</td></tr>
-                <tr><th scope="row"><span className="ct"><img src="/landing/logos/peec.png" width={40} height={40} alt="" loading="lazy" />Peec AI</span></th><td data-l="Entry price">{RIVAL_PRICE.peec}</td><td data-l="What it buys">50 prompts</td><td data-l="Assistants">Pick three; Claude on Enterprise</td><td data-l="What comes back">Monitoring dashboard</td></tr>
-                <tr><th scope="row"><span className="ct"><img src="/landing/logos/profound.png" width={40} height={40} alt="" loading="lazy" />Profound</span></th><td data-l="Entry price">{RIVAL_PRICE.profound}</td><td data-l="What it buys">50 prompts</td><td data-l="Assistants">Limited at entry</td><td data-l="What comes back">Dashboard; content agents on higher plans</td></tr>
-                <tr><th scope="row"><span className="ct"><img src="/landing/logos/athenahq.png" width={40} height={40} alt="" loading="lazy" />AthenaHQ</span></th><td data-l="Entry price">{RIVAL_PRICE.athenahq}</td><td data-l="What it buys">3,600 credits, one per answer</td><td data-l="Assistants">Nine or more models</td><td data-l="What comes back">Dashboard; actions on Enterprise</td></tr>
+                <tr className="us"><th scope="row"><span className="ct"><img src="/landing/logos/whoaiknows.png" width={40} height={40} alt="" loading="lazy" />Who AI Knows</span></th><td data-l="Entry price"><b>{amount(INDIE.price)} / mo</b><small>{INDIE.queries} questions. {COMPANY.queries} for {amount(COMPANY.price)}.</small></td><td data-l="Assistants"><span className="ce"><svg aria-hidden="true"><use href="#b-chatgpt"/></svg><svg aria-hidden="true"><use href="#b-gemini"/></svg><svg aria-hidden="true"><use href="#b-perplexity"/></svg><svg aria-hidden="true"><use href="#b-claude"/></svg><svg aria-hidden="true"><use href="#b-google"/></svg></span><span>All 5, included</span></td><td data-l="The fix"><span className="cb">✓ Written in one click</span></td></tr>
+                <tr><th scope="row"><span className="ct"><img src="/landing/logos/otterly.png" width={40} height={40} alt="" loading="lazy" />Otterly</span></th><td data-l="Entry price">{RIVAL_PRICE.otterly}<small>15 prompts at entry</small></td><td data-l="Assistants"><b className="cn">4</b><small>more are paid add-ons</small></td><td data-l="The fix"><b className="cn no" aria-label="No">–</b><small>Recommendations</small></td></tr>
+                <tr><th scope="row"><span className="ct"><img src="/landing/logos/peec.png" width={40} height={40} alt="" loading="lazy" />Peec AI</span></th><td data-l="Entry price">{RIVAL_PRICE.peec}<small>50 prompts</small></td><td data-l="Assistants"><b className="cn">3</b><small>you pick; Claude on Enterprise</small></td><td data-l="The fix"><b className="cn no" aria-label="No">–</b><small>A dashboard</small></td></tr>
+                <tr><th scope="row"><span className="ct"><img src="/landing/logos/profound.png" width={40} height={40} alt="" loading="lazy" />Profound</span></th><td data-l="Entry price">{RIVAL_PRICE.profound}<small>50 prompts</small></td><td data-l="Assistants"><b className="cn">Few</b><small>limited at entry</small></td><td data-l="The fix"><b className="cn no" aria-label="No">–</b><small>On higher plans</small></td></tr>
+                <tr><th scope="row"><span className="ct"><img src="/landing/logos/athenahq.png" width={40} height={40} alt="" loading="lazy" />AthenaHQ</span></th><td data-l="Entry price">{RIVAL_PRICE.athenahq}<small>3,600 credits, one per answer</small></td><td data-l="Assistants"><b className="cn">9+</b><small>models</small></td><td data-l="The fix"><b className="cn no" aria-label="No">–</b><small>On Enterprise</small></td></tr>
               </tbody>
             </table>
           </div>
           <p className="cmp-note">Competitor figures from published pricing comparisons, Oct to Nov 2026.</p>
-        </div>
-      </section>
-
-
-      <section className="fit" id="fit" aria-labelledby="fit-h">
-        <div className="wrap">
-          <div className="head row">
-            <div><p className="kicker">Before you pay</p>
-            <h2 id="fit-h">Built for a short list of questions, and a team that can act on them.</h2></div>
-          </div>
-          <div className="fit-grid">
-            <div className="fit-yes" data-component="Fit: for you if">
-              <h3>For you if</h3>
-              <ul><li>5 to 50 person software or services companies</li><li>You already pay to be found: ads, SEO or content</li><li>Someone on the team can edit the website</li><li>You care about 10 to 50 buying questions</li></ul>
-            </div>
-            <div className="fit-no" data-component="Fit: not for you if">
-              <h3>Not for you if</h3>
-              <ul><li>You need a thousand keywords tracked daily</li><li>You want seats, roles and team workspaces</li><li>Nobody can change the site</li><li>You want charts to explore more than a to-do list</li></ul>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -432,8 +394,6 @@ export default function Landing() {
                   <dl>
                     <div><dt>Buyer questions</dt><dd>{upTo}{p.queries}</dd></div>
                     <div><dt>Rivals</dt><dd>Up to {p.rivals}, you choose</dd></div>
-                    <div><dt>AI assistants</dt><dd>{allEngines}</dd></div>
-                    <div><dt>Answers a week</dt><dd>{upTo}{p.queries * ENGINE_COUNT}, with sources</dd></div>
               <div><dt>Page rewrites a week</dt><dd>{p.rewrites}</dd></div>
               <div><dt>Outreach drafts a week</dt><dd>{p.outreach}</dd></div>
                   </dl>
@@ -442,25 +402,23 @@ export default function Landing() {
               )
             })}
           </div>
+          <p className="fit-line">Built for 5 to 50 person teams with a short list of buying questions. Not for tracking a thousand keywords a day, or for seats and workspaces.</p>
         </div>
       </section>
 
 
       <section className="faq" id="questions" aria-labelledby="faq-h">
-        <div className="wrap grid">
-          <div className="head l span-5">
+        <div className="wrap">
+          <div className="head c">
             <p className="kicker">FAQ</p>
             <h2 id="faq-h">Before you pick a plan, the short answers.</h2>
             <p className="sub">Or <RouterLink to={REPORT}>see a real report</RouterLink> first.</p>
           </div>
-          <div className="faq-list span-7">
+          <div className="faq-list">
             <details open><summary>What do I need to start?</summary><p>Your website, an email address and a plan. The first run takes about a minute.</p></details>
             <details><summary>Why not type the question into ChatGPT myself?</summary><p>You would get one answer, from one assistant, at one moment; ask again tomorrow and the wording changes. We ask all five assistants your ten buyer questions and show you all fifty answers, so you see a measurement rather than one reading.</p></details>
-            <details><summary>Are the points guaranteed?</summary><p>No, they are a forecast from your answers and site. Assistants word their answers a little differently each time they are asked, so two ratings of one site on the same day can differ by about 4 points.</p></details>
+            <details><summary>Do you guarantee a fix works?</summary><p>No. Each fix says how many of this run’s answers it reaches. That is a count from your own run, and we do not promise points. Mark a fix done, and next Monday’s run shows whether the answers changed.</p></details>
             <details><summary>What is the difference between recommended, named and cited?</summary><p>Recommended means an assistant names you before anyone else. Named means it writes your business into its answer. Cited means it links your site as a source. The score counts named or cited.</p></details>
-            <details><summary>What does “described like your site” mean?</summary><p>Whether what an assistant says about you matches your own site. A description that gets everything right counts in full, one with a wrong fact counts half, and a wrong one counts nothing. You see the claim beside your site’s own line.</p></details>
-            <details><summary>What does {amount(COMPANY.price)} buy, and what does it not?</summary><p>One website, up to {COMPANY.queries} buyer questions and {COMPANY.rivals} rivals, asked on all five assistants every Monday, with the pages assistants cite read for you and every answer exported as a spreadsheet. It does not cover a second website, extra seats, or runs every day.</p></details>
-            <details><summary>What does one click do?</summary><p>On a fix, one button drafts the work: a rewrite of your page in the blocks assistants quote, an outreach message to a site that cites your rivals, or text that is ready to paste. Each plan has a weekly number of drafts.</p></details>
             <details><summary>Do you change my site for me?</summary><p>No. We write the page, the passage or the message, and you or whoever built your site publishes it. Nothing is published or sent for you.</p></details>
             <details><summary>Can I cancel a plan?</summary><p>Yes, on your billing page, which our payment provider runs. It also shows when your paid period ends.</p></details>
             <details><summary>Who’s behind this?</summary><p>An independent product of Nolabs Tech Private Limited, built by a small team. Who runs it and how a rating is made are on the <RouterLink to="/about">about page</RouterLink>.</p></details>
@@ -471,24 +429,16 @@ export default function Landing() {
 
       <section className="closing" id="closing" aria-labelledby="closing-h">
         <div className="wrap">
-          <div className="close-stage">
-            <h2 id="closing-h">Find out what AI says about <em>your business</em>.</h2>
-            <p className="cta-row"><a className="btn btn-paper" href="#pricing">See plans, from {amount(INDIE.price)} a month</a><RouterLink className="btn btn-ghost" to={REPORT}>See a real report</RouterLink></p>
-            <ul className="assure">
-              <li>All five assistants</li>
-              <li>Asked again every Monday</li>
-              <li>Cancel any time</li>
-            </ul>
-            <figure className="ticket" data-component="Overview: your first run">
-              <figcaption>Your first report, on <b>yoursite.com</b></figcaption>
-              <div className="tk">
-                <div className="tk-score"><p className="tk-l">Your score</p><p className="tk-big"><span>?</span><small>/100</small></p><p className="tk-s">Recommended, named and cited.</p></div>
-                <div className="tk-ask"><p className="tk-l">Five assistants answer your buyers’ questions</p><ul><li><span className="lg"><svg aria-hidden="true"><use href="#b-chatgpt"/></svg></span><b>ChatGPT</b><em>names you?</em></li><li><span className="lg"><svg aria-hidden="true"><use href="#b-gemini"/></svg></span><b>Gemini</b><em>names you?</em></li><li><span className="lg"><svg aria-hidden="true"><use href="#b-perplexity"/></svg></span><b>Perplexity</b><em>names you?</em></li><li><span className="lg"><svg aria-hidden="true"><use href="#b-claude"/></svg></span><b>Claude</b><em>names you?</em></li><li><span className="lg"><svg aria-hidden="true"><use href="#b-google"/></svg></span><b>Google AI Overviews</b><em>names you?</em></li></ul><p className="tk-s">Every answer, word for word.</p></div>
-                <div className="tk-rival"><p className="tk-l">Who is named instead</p><p className="tk-mono" aria-hidden="true"><i>?</i><i>?</i><i>?</i></p><p className="tk-s">The rivals taking your answers.</p></div>
-                <div className="tk-fix"><p className="tk-l">The fix worth the most</p><p className="tk-big you"><span>+?</span><small>pts</small></p><p className="tk-s">Ranked by points.</p></div>
-              </div>
-            </figure>
-          </div>
+          <h2 id="closing-h">Find out what AI says about <em>your business</em>.</h2>
+          <p className="cta-row"><a className="btn btn-paper" href="#pricing">See plans, from {amount(INDIE.price)} a month</a><RouterLink className="btn btn-ghost" to={REPORT}>See a real report</RouterLink></p>
+          <figure className="waiting" data-component="Overview: your first run">
+            <ol>
+              {ASKED.map(([id, name]) => (
+                <li key={id}><span className="ring"><svg aria-hidden="true"><use href={`#b-${id}`}/></svg></span><b>{name}</b><em>names you?</em></li>
+              ))}
+            </ol>
+            <figcaption>Your first report, on <b>yoursite.com</b>: five assistants, fifty answers, about a minute.</figcaption>
+          </figure>
         </div>
       </section>
 

@@ -31,7 +31,7 @@ const REGISTERED = 'Gurugram, Haryana'
 
 // The reading measure for a document. The product's own prose sits at 40ch
 // because it is captions and notes; this is a page someone reads end to end.
-const measure = { fontSize: 17, lineHeight: 1.62, maxWidth: '68ch' } as const
+const measure = { fontSize: 17, lineHeight: 1.62, maxWidth: '56rem' } as const
 
 export function P({ children }: { children: ReactNode }) {
   return <Typography sx={{ ...measure, mt: 2 }}>{children}</Typography>
@@ -79,7 +79,7 @@ function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   const t = useTokens()
   const cell = { display: { xs: 'block', md: 'table-cell' }, verticalAlign: 'top', textAlign: 'left', py: { xs: 0.5, md: 1.75 }, pr: { md: 3 } } as const
   return (
-    <Box component="table" sx={{ mt: 3, width: '100%', maxWidth: '42rem', borderCollapse: 'collapse', fontSize: 16, lineHeight: 1.5 }}>
+    <Box component="table" sx={{ mt: 3, width: '100%', maxWidth: '56rem', borderCollapse: 'collapse', fontSize: 16, lineHeight: 1.5 }}>
       <Box component="thead" sx={{ display: { xs: 'none', md: 'table-header-group' } }}>
         <tr>
           {head.map((h) => (

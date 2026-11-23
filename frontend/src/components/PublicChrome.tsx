@@ -22,7 +22,6 @@ const REPORT = '/r/usersnap-com-9ff6426c'
 const PRODUCT: Item[] = [
   { to: '#how', label: 'How it works', note: 'Your website in, every AI answer out' },
   { to: '#answers', label: 'The answers', note: 'Every answer, with your name marked in it' },
-  { to: '#score', label: 'Your score', note: 'One number, built from four checks' },
   { to: '#rivals', label: 'Your rivals', note: 'Who is named instead of you' },
   { to: '#fixes', label: 'One-click fixes', note: 'We write the fix; you paste it' },
   { to: '#plan', label: 'Weekly tracking', note: 'Every Monday, with what moved' },
@@ -164,7 +163,6 @@ export function SiteFooter({ onLanding = false }: { onLanding?: boolean }) {
           {onLanding
             ? <a className="brand" href="#top"><Logo className="logo" /></a>
             : <RouterLink className="brand" to="/"><Logo className="logo" /></RouterLink>}
-          <p>Whether AI assistants name your business, and what to change when they don’t.</p>
         </div>
         <nav aria-label="Product">
           <h2>Product</h2>
@@ -198,6 +196,7 @@ export function SiteFooter({ onLanding = false }: { onLanding?: boolean }) {
         <p>Who AI Knows is a product of Nolabs Tech Private Limited, a deep-tech company in India that builds AI products.</p>
         <p>© 2026 Nolabs Tech Pvt Ltd. All rights reserved.</p>
       </div>
+      <div className="wrap foot-mark" aria-hidden="true"><Logo title="" markLast /></div>
     </footer>
   )
 }
