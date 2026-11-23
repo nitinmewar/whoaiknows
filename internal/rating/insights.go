@@ -174,6 +174,18 @@ func host(raw string) string {
 	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 }
 
+func queriesOf(r *Rating, idx []int) []string {
+	seen := map[string]bool{}
+	var qs []string
+	for _, i := range idx {
+		if q := r.Results[i].Query; !seen[q] {
+			seen[q] = true
+			qs = append(qs, q)
+		}
+	}
+	return qs
+}
+
 // fixCandidates builds fixes from evidence. Copy is filled by the LLM later;
 // the rule-based title and detail stay as the fallback.
 func fixCandidates(r *Rating, m *match.Matcher) []Fix {
@@ -183,17 +195,6 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		k, _ := kindOf(f.Key)
 		f.Effort, f.Bucket = k.Effort, k.Bucket
 		fixes = append(fixes, f)
-	}
-	queriesOf := func(idx []int) []string {
-		seen := map[string]bool{}
-		var qs []string
-		for _, i := range idx {
-			if q := r.Results[i].Query; !seen[q] {
-				seen[q] = true
-				qs = append(qs, q)
-			}
-		}
-		return qs
 	}
 
 	for _, f := range auditFixes(r.BotAudit) {
@@ -232,51 +233,9 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 	}
 	// llms.txt carries no weight (spec/03), so it is never a fix; the artifact stays as an optional extra.
 
-	// Presence: hosts cited in answers that do not name us, one fix per host.
-	// Competitor-owned hosts are skipped: nobody gets listed on a rival's site.
-	type hostHits struct {
-		idx []int
-	}
-	byHost := map[string]*hostHits{}
-	for i, a := range r.Answers {
-		res := r.Results[i]
-		if res.Missing || res.Mentioned {
-			continue
-		}
-		seen := map[string]bool{}
-		for _, u := range a.CitedURLs {
-			h := host(u)
-			if h == "" || seen[h] || m.Mentioned("", []string{"https://" + h + "/"}) || competitorHost(h, r.Competitors) {
-				continue
-			}
-			seen[h] = true
-			if byHost[h] == nil {
-				byHost[h] = &hostHits{}
-			}
-			byHost[h].idx = append(byHost[h].idx, i)
-		}
-	}
-	var hosts []string
-	for h := range byHost {
-		hosts = append(hosts, h)
-	}
-	sort.Slice(hosts, func(i, j int) bool {
-		a, b := len(byHost[hosts[i]].idx), len(byHost[hosts[j]].idx)
-		return a > b || a == b && hosts[i] < hosts[j]
-	})
-	for i, h := range hosts {
-		if i == 3 || len(byHost[h].idx) < 2 {
-			break
-		}
-		idx := byHost[h].idx
-		add(Fix{Key: "presence:" + h, Category: "presence", Title: "Get mentioned on " + h, Sources: []string{h}, Queries: queriesOf(idx), Converts: len(idx),
-			Detail:  "Engines read this site before answering these queries and you are not on it. Being listed or discussed there is the fastest way into those answers.",
-			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) { flip(rs, idx) })})
-	}
-
 	// Content: text on our site converts only answers whose engine read the
 	// site and still did not name us. An answer that never opened the site is
-	// won on the pages it did read, the presence fixes (spec/30 §1).
+	// won on the pages it did read, the earn fix (spec/30 §1, spec/42 §1).
 	var readIdx []int
 	for i, res := range r.Results {
 		if !res.Missing && res.Cited && !res.Named {
@@ -293,7 +252,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		if unstructured {
 			detail += structure
 		}
-		add(Fix{Key: "faq", Category: "content", Title: "Answer the questions where engines read your site but do not name you", Artifact: "faq_page", Queries: queriesOf(readIdx),
+		add(Fix{Key: "faq", Category: "content", Title: "Answer the questions where engines read your site but do not name you", Artifact: "faq_page", Queries: queriesOf(r, readIdx),
 			Detail: detail, Converts: len(readIdx),
 			EstGain: r.gain(func(rs []score.Result, s *score.Signals) {
 				flip(rs, readIdx)
@@ -331,7 +290,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 				top = b
 			}
 		}
-		add(Fix{Key: "comparison", Category: "content", Title: "Publish a comparison page against " + top, Artifact: "comparison", Queries: queriesOf(vsIdx), Displaces: top, Converts: len(vsIdx),
+		add(Fix{Key: "comparison", Category: "content", Title: "Publish a comparison page against " + top, Artifact: "comparison", Queries: queriesOf(r, vsIdx), Displaces: top, Converts: len(vsIdx),
 			Detail: "Engines answer comparison queries from pages that compare directly. Without one, they lean on the competitor's page and put them first.",
 			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) {
 				flip(rs, vsIdx)
@@ -349,7 +308,7 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 		}
 	}
 	if len(wrongIdx) > 0 {
-		add(Fix{Key: "accuracy", Category: "accuracy", Title: "Correct the facts engines get wrong about you", Queries: queriesOf(wrongIdx), Converts: len(wrongIdx),
+		add(Fix{Key: "accuracy", Category: "accuracy", Title: "Correct the facts engines get wrong about you", Queries: queriesOf(r, wrongIdx), Converts: len(wrongIdx),
 			Detail: "Some answers describe you inaccurately. State prices, features and location plainly on your site so engines stop guessing.",
 			EstGain: r.gain(func(rs []score.Result, _ *score.Signals) {
 				for _, i := range wrongIdx {
@@ -358,6 +317,12 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 			})})
 	}
 
+	return keepFixes(fixes)
+}
+
+// keepFixes sorts, filters and caps the candidates. Run calls it again when
+// the earn fix joins the list, so that fix competes for the cap the same way.
+func keepFixes(fixes []Fix) []Fix {
 	// Audit findings sort first: a crawler that cannot fetch the site at all
 	// is measured, and outranks any modelled gain (spec/22 §5).
 	sort.SliceStable(fixes, func(i, j int) bool {
@@ -389,12 +354,16 @@ func fixCandidates(r *Rating, m *match.Matcher) []Fix {
 func competitorHost(h string, comps []Competitor) bool {
 	label, _, _ := strings.Cut(h, ".")
 	for _, c := range comps {
-		if joined := strings.ReplaceAll(brandKey(c.Name), " ", ""); len(joined) >= 4 && (label == joined || strings.HasPrefix(label, joined) && len(label)-len(joined) <= 3) {
+		key := brandKey(c.Name)
+		if strings.Contains(key, ".") && (h == key || strings.HasSuffix(h, "."+key)) {
+			return true // "SSL.com" owns ssl.com and its subdomains
+		}
+		if joined := strings.ReplaceAll(key, " ", ""); len(joined) >= 4 && (label == joined || strings.HasPrefix(label, joined) && len(label)-len(joined) <= 3) {
 			return true
 		}
 		// Single-word brands match their own token; multi-word brands only
 		// match joined ("simpleanalytics"), never a generic word like "simple".
-		if toks := strings.Fields(brandKey(c.Name)); len(toks) == 1 && len(toks[0]) >= 4 {
+		if toks := strings.Fields(key); len(toks) == 1 && len(toks[0]) >= 4 {
 			if tok := toks[0]; label == tok || strings.HasPrefix(label, tok) && len(label)-len(tok) <= 3 {
 				return true
 			}
@@ -403,12 +372,52 @@ func competitorHost(h string, comps []Competitor) bool {
 	return false
 }
 
-// MarkRivals flags a rival's own site. The API runs it on stored ratings too,
-// which predate the flag (spec/31 §1).
+// MarkRivals flags a rival's own site, drops its opportunities and marks each
+// rival's own host among its sources. The API runs it on stored ratings too,
+// which predate the flags (spec/31 §1, spec/41 §1, spec/43 §2).
 func MarkRivals(r *Rating) {
 	for i, s := range r.Sources {
 		r.Sources[i].Rival = !s.Own && (s.Type == "competitor" || competitorHost(s.Host, r.Competitors))
 	}
+	rival := rivalHosts(r)
+	kept := r.Opportunities[:0]
+	for _, o := range r.Opportunities {
+		if !underRival(rival, o.Host) {
+			kept = append(kept, o)
+		}
+	}
+	r.Opportunities = kept
+	for _, v := range r.Rivals {
+		for i, s := range v.Sources {
+			v.Sources[i].Own = competitorHost(s.Host, []Competitor{{Name: v.Name}})
+		}
+	}
+}
+
+// IsRivalHost reports whether h, or a parent domain of it, is a source
+// MarkRivals flagged: docs.digicert.com goes with digicert.com.
+func IsRivalHost(r *Rating, h string) bool { return underRival(rivalHosts(r), h) }
+
+func rivalHosts(r *Rating) map[string]bool {
+	out := map[string]bool{}
+	for _, s := range r.Sources {
+		if s.Rival {
+			out[s.Host] = true
+		}
+	}
+	return out
+}
+
+// underRival walks h's parents while two labels remain, so a bare TLD is
+// never a rival.
+func underRival(rival map[string]bool, h string) bool {
+	for strings.Contains(h, ".") {
+		if rival[h] {
+			return true
+		}
+		_, h, _ = strings.Cut(h, ".")
+	}
+	return false
 }
 
 // diagnoses lists every query at least one engine did not name us for.
@@ -891,11 +900,17 @@ func applyAnalysis(r *Rating, a llm.Analysis) {
 		copyByID[f.ID] = f
 	}
 	for i := range r.Fixes {
-		if c, ok := copyByID[r.Fixes[i].ID]; ok {
-			if c.Detail != "" {
-				r.Fixes[i].Detail = c.Detail
-			}
+		c, ok := copyByID[r.Fixes[i].ID]
+		if !ok || c.Detail == "" {
+			continue
 		}
+		// Copy that names a site the fix is not about contradicts its title,
+		// so Go's fallback stands (spec/42 §3).
+		if d := strangeDomain(c.Detail, r.Domain, r.Fixes[i].Sources); d != "" {
+			log.Printf("fixes: %s: the writer named %s, keeping the fallback", r.Fixes[i].Key, capChars(d, 80))
+			continue
+		}
+		r.Fixes[i].Detail = c.Detail
 	}
 	types := map[string]llm.SourceType{}
 	for _, s := range a.Sources {
@@ -910,6 +925,109 @@ func applyAnalysis(r *Rating, a llm.Analysis) {
 	for i := range r.Pages {
 		if t, ok := types[r.Pages[i].Host]; ok {
 			r.Pages[i].Type, r.Pages[i].Move = t.Type, moveFor(t.Type)
+		}
+	}
+}
+
+// Race is one prompt: how many engines named us there against the rival they
+// named most (spec/43 §1). Derived at serve time, never stored.
+type Race struct {
+	Query   string
+	You     int    // engines naming us, the board's own test
+	Leader  string // the rival named by the most engines; ties go to board order
+	Them    int    // engines naming the leader
+	Engines int    // engines that answered this prompt
+}
+
+func (x Race) Losing() bool  { return x.Them > x.You }
+func (x Race) Winning() bool { return x.You > 0 && x.You >= x.Them }
+
+// Races is one row per prompt at least one engine answered: losing first, by
+// lead, then winning, then the prompts nobody was named on.
+func Races(r *Rating) []Race {
+	at := map[string]int{}
+	var out []Race
+	for _, res := range r.Results {
+		if res.Missing {
+			continue
+		}
+		i, ok := at[res.Query]
+		if !ok {
+			i = len(out)
+			at[res.Query] = i
+			out = append(out, Race{Query: res.Query})
+		}
+		out[i].Engines++
+		if res.Mentioned {
+			out[i].You++
+		}
+	}
+	for i := range out {
+		for _, v := range r.Rivals {
+			if n := v.ByPrompt[out[i].Query]; n > out[i].Them {
+				out[i].Leader, out[i].Them = v.Name, n
+			}
+		}
+	}
+	return sortRaces(out)
+}
+
+func sortRaces(rs []Race) []Race {
+	group := func(x Race) int {
+		switch {
+		case x.Losing():
+			return 0
+		case x.Winning():
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(rs, func(i, j int) bool {
+		a, b := rs[i], rs[j]
+		if group(a) != group(b) {
+			return group(a) < group(b)
+		}
+		if group(a) == 0 && a.Them-a.You != b.Them-b.You {
+			return a.Them-a.You > b.Them-b.You
+		}
+		if group(a) == 0 && a.Them != b.Them {
+			return a.Them > b.Them
+		}
+		if group(a) == 1 && a.You != b.You {
+			return a.You > b.You
+		}
+		return a.Query < b.Query
+	})
+	return rs
+}
+
+const maxQuotes, quoteRunes = 3, 300
+
+// Quotes fills each rival's Quotes from the answer texts: the answers that
+// named them and not us first, then the rest, in result order, one per prompt.
+// A passage must contain the rival's name, since excerpt falls back to the
+// opening when it does not.
+func Quotes(r *Rating) {
+	merged := map[string]int{}
+	for _, c := range r.Competitors {
+		merged[c.Name] = c.Mentions
+	}
+	for i := range r.Rivals {
+		v := &r.Rivals[i]
+		key, name := brandKey(v.Name), strings.ToLower(v.Name)
+		seen := map[string]bool{}
+		for _, withUs := range []bool{false, true} {
+			for j, res := range r.Results {
+				if len(v.Quotes) == maxQuotes || res.Missing || res.Mentioned != withUs || seen[res.Query] || j >= len(r.Answers) || rivalIndex(res.Brands, key, merged) < 0 {
+					continue
+				}
+				text := excerpt(r.Answers[j].Text, []string{v.Name}, quoteRunes)
+				if !strings.Contains(strings.ToLower(text), name) {
+					continue
+				}
+				seen[res.Query] = true
+				v.Quotes = append(v.Quotes, Quote{Engine: res.Engine, Query: res.Query, Text: text})
+			}
 		}
 	}
 }

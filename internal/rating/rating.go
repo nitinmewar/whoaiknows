@@ -135,6 +135,7 @@ type RivalSource struct {
 	Host  string
 	URL   string // one page actually cited on that host
 	Count int
+	Own   bool `json:",omitempty"` // the rival's own site, marked when served
 }
 
 // Rival is one competitor's board row: how often the engines name them, where
@@ -155,10 +156,14 @@ type Rival struct {
 	Both     []string       // queries where one answer named both of us
 	HeadWins int            // of Both, queries where they were listed first
 	Sources  []RivalSource
-	Credited string // what assistants credit them with
-	Edge     string // how we stand where an assistant named us both
-	Move     string // the one thing to publish to take a slot
+	Credited string  // what assistants credit them with
+	Edge     string  // how we stand where an assistant named us both
+	Move     string  // the one thing to publish to take a slot
+	Quotes   []Quote `json:",omitempty"` // filled when served, never stored (spec/43 §2)
 }
+
+// Quote is one engine's words about a rival. Engine text: shown as plain text.
+type Quote struct{ Engine, Query, Text string }
 
 type Rating struct {
 	Domain       string
@@ -178,6 +183,7 @@ type Rating struct {
 	Claims       []ClaimRow
 	ShareOfVoice []SOVRow
 	Rivals       []Rival
+	Races        []Race `json:",omitempty"` // filled when served, never stored (spec/43 §1)
 	// Opportunities are the external pages cited beside a rival and not us
 	// (spec/22 §4.1); the free rating shows the first three.
 	Opportunities []Opportunity
@@ -440,9 +446,6 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 		linkPages(r)
 		finishStage("pages", len(got))
 	}
-	// After the pages, because a read page's title is what tells a ranked list
-	// from an ordinary page when the path says nothing (spec/22 §4.1).
-	r.Opportunities = opportunities(r, m)
 	// Ranked once the diagnoses know which pages were read, and before the
 	// writer sees the candidates, so its copy lands on the ranked ids.
 	r.Fixes = rankFixes(r.Fixes, o.Fixed, r.Diagnoses)
@@ -510,6 +513,20 @@ func Run(ctx context.Context, d Deps, domain string, o Options) (*Rating, error)
 	}
 	// After the analysis, because the host type comes from it.
 	MarkRivals(r)
+	// After the pages, because a read page's title is what tells a ranked list
+	// from an ordinary page when the path says nothing (spec/22 §4.1), and
+	// after the rivals, so the cap never counts a rival's page (spec/41 §1).
+	r.Opportunities = opportunities(r, m)
+	if o.ReadPages {
+		advertiseLinks(ctx, r, got, d.Crawler.Pages)
+	}
+	// The earn fix reads the ranking and its advertise flags, so it joins
+	// here, after the writer: no copy can contradict it, and the writer's ids
+	// have already landed. It competes for the cap and the rank like any other
+	// fix, so the list is kept and ranked again (spec/42 §1).
+	if f, ok := earnFix(r); ok {
+		r.Fixes = rankFixes(keepFixes(append(r.Fixes, f)), o.Fixed, r.Diagnoses)
+	}
 	if wErr != nil {
 		log.Printf("rating %s: artifacts: %v", domain, wErr)
 	}

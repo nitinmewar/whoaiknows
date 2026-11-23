@@ -56,14 +56,20 @@ export type Signals = {
 export type SignalDetail = { Words: number; QuestionHeading: string; CitableWords: number; Registered?: string } // Registered: YYYY-MM-DD, runs after spec 33
 // A rival on the competitor board: what the engines did with them, and the
 // writer model's read of why. Go field names, no json tags on rating.Rating.
-export type RivalSource = { Host: string; URL: string; Count: number }
+export type RivalSource = { Host: string; URL: string; Count: number; Own?: boolean }
 export type Rival = {
   Name: string; Tracked: boolean; Mentions: number
   ByEngine: Record<string, number>; ByPrompt: Record<string, number>
   AvgRank: number; Prompts: number; Takes: string[] | null; Both: string[] | null; HeadWins: number
   Sources: RivalSource[] | null
   Credited: string; Edge: string; Move: string
+  Quotes?: Quote[] // derived when served; engine text, shown as plain text only
 }
+
+export type Quote = { Engine: string; Query: string; Text: string }
+
+// One prompt, us against the rival most engines named there (spec/43 1).
+export type Race = { Query: string; You: number; Leader: string; Them: number; Engines: number }
 
 // Wins, Absent and Engines arrived with spec/32; stored ratings lack them.
 export type Competitor = {
@@ -74,15 +80,15 @@ export type Competitor = {
 // Rival: a rival's own site (spec/31 §1). Missing on ratings stored before it.
 export type Source = { Host: string; Count: number; Own: boolean; Type: string; URLs: string[] | null; Action: string; Rival?: boolean }
 
-// An external page the engines cite when they recommend a rival and not us:
-// somewhere a mention can be earned (spec/22 4.1). Go field names, no json
-// tags on rating.Opportunity; the status fields are promoted from
-// db.Opportunity and are absent on the public rating, which shows no controls.
-export type OppKind = 'community' | 'video' | 'review' | 'listicle' | 'other'
+// An external page the engines cite on your questions, ranked (spec/41 2).
+// Go field names, no json tags on rating.Opportunity; WithUs is omitted when
+// 0 and on old ratings. The status fields are promoted from db.Opportunity and
+// are absent on the public rating, which shows no controls.
+export type OppKind = 'community' | 'video' | 'review' | 'listicle' | 'homepage' | 'reference' | 'other'
 export type OppStatus = 'new' | 'contacted' | 'won' | 'skip'
 export type Opportunity = {
   URL: string; Host: string; Kind: OppKind
-  Answers: number; Queries: string[] | null; Competitors: string[] | null; Engines: string[] | null
+  Answers: number; WithUs?: number; Advertise?: string; Queries: string[] | null; Competitors: string[] | null; Engines: string[] | null
   Status?: OppStatus; WonRunID?: number | null; UpdatedAt?: string
 }
 
@@ -156,6 +162,7 @@ export type Rating = {
   Claims: ClaimRow[] | null
   ShareOfVoice: SOVRow[] | null
   Rivals: Rival[] | null
+  Races?: Race[] // derived when served, so absent only on the public page
   Pages?: PageNote[] | null // tracked runs made after spec 16
   Scouts?: Scout[] | null // weekly runs made after spec 25
   BotAudit?: BotAudit | null // claimed sites only; never on a free rating
@@ -318,8 +325,11 @@ export const startRun = () => post<{ run: Run }>('/api/site/runs')
 // Share of voice per brand per run, oldest first, as percentages so runs with
 // different numbers of prompts compare. `entered` is the brands that appear in
 // the newest run and did not in the one before it.
-export type SharePoint = { id: number; kind: RunKind; at: string; share: Record<string, number> }
-export const getShareTrend = () => call<{ runs: SharePoint[]; entered: string[] }>('/api/site/share')
+export type SharePoint = { id: number; kind: RunKind; at: string; share: Record<string, number>; answers: number; mentions: Record<string, number> }
+// One brand's move since the run before, judged by the noise rule (spec/43 3).
+export type Change = { before: number; now: number; real: boolean; new: boolean }
+export type ShareTrend = { runs: SharePoint[]; entered: string[]; change: Record<string, Change> | null; comparable: boolean }
+export const getShareTrend = () => call<ShareTrend>('/api/site/share')
 
 // One point per finished run, oldest first, the free rating included.
 // `models` is engine to model slug; absent on ratings stored before it was
@@ -470,8 +480,14 @@ export const bucketLabel: Record<Bucket, string> = {
 }
 
 export const kindLabel: Record<string, string> = {
-  community: 'Community', video: 'Video', review: 'Review site', listicle: 'Listicle', other: 'Other',
+  community: 'Community', video: 'Video', review: 'Review site', listicle: 'Listicle',
+  homepage: 'Homepage', reference: 'Reference', other: 'Other',
 }
+
+// Nobody adds a vendor to a homepage or a spec, so those rows offer no
+// outreach and stay out of "Missing from you" (spec/41 2, 4).
+export const actionable = (o: Opportunity) => o.Kind !== 'homepage' && o.Kind !== 'reference'
+export const missingFromYou = (o: Opportunity) => !o.WithUs && actionable(o)
 
 // The count is the reason a page is on the list, so it is the only thing the
 // row says about why (spec/22 4.1); nothing here is estimated.
@@ -484,12 +500,6 @@ export const citedIn = (answers: number, queries?: number) =>
 export const externalShareLine = (share: number | undefined, anyCitations: boolean) =>
   share == null || !anyCitations ? null
     : `${Math.round(share * 100)}% of the pages engines cite on your questions are not yours.`
-
-// How many external pages cite a rival and not us: counted from the measured
-// list itself (Rating.Opportunities), never from the fix cards, which are
-// capped at eight. No such page, no line.
-export const earnLine = (pages: number) =>
-  pages ? `${pages} ${pages === 1 ? 'page cites' : 'pages cite'} competitors on your questions` : null
 
 // A site that never says who it is for leaves us inferring its buyer, and
 // the report says so (spec/24 3). Ratings stored before it carry no verdict

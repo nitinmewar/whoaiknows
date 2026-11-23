@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -691,7 +692,7 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 		return
 	}
 	log.Printf("run %d %s: score %d in %s, $%.3f", runID, site.Domain, r.Overall.Score, r.Duration.Round(time.Second), r.CostUSD)
-	sweepWon(ctx, d, site.ID, runID, r)
+	sweepWon(ctx, d, site.ID, runID, r, prev)
 	d.FinishJob(ctx, job.ID, nil)
 
 	// The report is the one message a customer gets from us, and runs are
@@ -715,11 +716,11 @@ func runTracked(ctx context.Context, d *db.DB, deps rating.Deps, job *db.Job, ma
 	}
 }
 
-// sweepWon is the run-end sweep (spec/22 §4.2): every page on the opportunity
-// list, this run's or an earlier week's, that this run's answers cited while
-// naming us becomes won, with the run that proved it. Won is counted, never
-// clicked. A failure is logged; the next run sweeps again.
-func sweepWon(ctx context.Context, d *db.DB, siteID, runID int64, r *rating.Rating) {
+// sweepWon is the run-end sweep (spec/22 §4.2): a page the customer was
+// missing from that this run's answers cited while naming us becomes won,
+// with the run that proved it. Won is counted, never clicked. A failure is
+// logged; the next run sweeps again.
+func sweepWon(ctx context.Context, d *db.DB, siteID, runID int64, r, prev *rating.Rating) {
 	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	rows, err := d.OpportunityRows(sctx, siteID)
@@ -727,16 +728,36 @@ func sweepWon(ctx context.Context, d *db.DB, siteID, runID int64, r *rating.Rati
 		log.Printf("run %d: opportunities: %v", runID, err)
 		return
 	}
-	cited := rating.CitedWithUs(r)
-	var won []string
-	for _, o := range api.MergeOpportunities(r.Opportunities, rows) {
-		if o.Status != "won" && cited[o.URL] {
-			won = append(won, o.URL)
-		}
-	}
-	if err := d.MarkOpportunitiesWon(sctx, siteID, runID, won); err != nil {
+	if err := d.MarkOpportunitiesWon(sctx, siteID, runID, wonURLs(r, prev, rows)); err != nil {
 		log.Printf("run %d: won opportunities: %v", runID, err)
 	}
+}
+
+// wonURLs are the pages cited with us this run that were missing us before:
+// stored with a status, or on last run's list with no answer naming us. The
+// ranking lists pages already citing us (spec/41 §2); those were never lost,
+// so they are not won.
+func wonURLs(r, prev *rating.Rating, rows []db.OpportunityRow) []string {
+	before := map[string]bool{}
+	for _, row := range rows {
+		before[row.URL] = row.Status != "won"
+	}
+	if prev != nil {
+		for _, o := range prev.Opportunities {
+			if _, stored := before[o.URL]; !stored && o.WithUs == 0 {
+				before[o.URL] = true
+			}
+		}
+	}
+	cited := rating.CitedWithUs(r)
+	var won []string
+	for u, missing := range before {
+		if missing && cited[u] {
+			won = append(won, u)
+		}
+	}
+	sort.Strings(won)
+	return won
 }
 
 // previousRatings are the finished runs before this one, newest first, up

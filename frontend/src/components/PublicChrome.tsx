@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import type { Me } from '../api'
+import { FEATURES } from '../features'
 import { Logo } from './Logo'
 
 // The landing's header and footer, shared by every public route. The markup
@@ -26,6 +27,8 @@ const PRODUCT: Item[] = [
   { to: '#fixes', label: 'One-click fixes', note: 'We write the fix; you paste it' },
   { to: '#plan', label: 'Weekly tracking', note: 'Every Monday, with what moved' },
 ]
+// One page per feature (features.ts), each on the phrase a buyer searches.
+const FEATURE: Item[] = FEATURES.map((f) => ({ to: f.path, label: f.label, note: f.note }))
 const RESOURCES: Item[] = [
   { to: REPORT, label: 'A real report', note: 'A full report from a real run' },
   { to: '#questions', label: 'FAQ', note: 'The short answers before you pay' },
@@ -118,6 +121,7 @@ export function SiteHeader({ session, onLanding = false }: {
           : <RouterLink className="brand" to="/"><Logo className="logo" /></RouterLink>}
         <nav aria-label="Main" ref={nav}>
           {dropdown('product', 'Product', PRODUCT, true)}
+          {dropdown('features', 'Features', FEATURE, false)}
           {TOP.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to}>{it.label}</Go>)}
           {dropdown('resources', 'Resources', RESOURCES, false)}
         </nav>
@@ -137,6 +141,8 @@ export function SiteHeader({ session, onLanding = false }: {
               <p className="menu-h">Product</p>
               {PRODUCT.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to} onClick={closeMenu}>{it.label}</Go>)}
               {TOP.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to} onClick={closeMenu}>{it.label}</Go>)}
+              <p className="menu-h">Features</p>
+              {FEATURE.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to} onClick={closeMenu}>{it.label}</Go>)}
               <p className="menu-h">Resources</p>
               {RESOURCES.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to} onClick={closeMenu}>{it.label}</Go>)}
               {session
@@ -163,6 +169,10 @@ export function SiteFooter({ onLanding = false }: { onLanding?: boolean }) {
         <nav aria-label="Product">
           <h2>Product</h2>
           {PRODUCT.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to}>{it.label}</Go>)}
+        </nav>
+        <nav aria-label="Features">
+          <h2>Features</h2>
+          {FEATURE.map((it) => <Go key={it.to} onLanding={onLanding} to={it.to}>{it.label}</Go>)}
         </nav>
         <nav aria-label="Resources">
           <h2>Resources</h2>

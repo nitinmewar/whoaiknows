@@ -7,8 +7,10 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"geo/internal/db"
@@ -190,17 +192,34 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request, u db.User) {
 }
 
 type sharePoint struct {
-	ID    int64              `json:"id"`
-	Kind  string             `json:"kind"`
-	At    time.Time          `json:"at"`
-	Share map[string]float64 `json:"share"` // brand to percent of all answers naming anyone
+	ID       int64              `json:"id"`
+	Kind     string             `json:"kind"`
+	At       time.Time          `json:"at"`
+	Share    map[string]float64 `json:"share"`    // brand to percent of all answers naming anyone
+	Answers  int                `json:"answers"`  // answers attempted in that run
+	Mentions map[string]int     `json:"mentions"` // answers naming each brand, ours included
+	asked    string             // the sorted prompts and engines, to tell whether two runs compare
+}
+
+// Change is one brand's move from the run before the newest to the newest.
+type Change struct {
+	Before int  `json:"before"`
+	Now    int  `json:"now"`
+	Real   bool `json:"real"` // larger than two standard errors (spec/43 §3)
+	New    bool `json:"new"`  // not named in the run before
 }
 
 // shareOf reads share of voice out of a stored rating as percentages, so runs
 // with different numbers of prompts compare. Counts would make a bigger week
-// look like a better one.
-func shareOf(result []byte) (map[string]float64, bool) {
+// look like a better one. The counts ride along for the noise rule.
+func shareOf(result []byte) (sharePoint, bool) {
 	var r struct {
+		Queries   []string
+		Overall   struct{ Attempted int }
+		PerEngine []struct {
+			Engine    string
+			Attempted int
+		}
 		ShareOfVoice []struct {
 			Brand string
 			Own   bool
@@ -208,28 +227,72 @@ func shareOf(result []byte) (map[string]float64, bool) {
 		}
 	}
 	if len(result) == 0 || json.Unmarshal(result, &r) != nil || len(r.ShareOfVoice) == 0 {
-		return nil, false
+		return sharePoint{}, false
 	}
 	sum := 0
 	for _, row := range r.ShareOfVoice {
 		sum += row.Total
 	}
 	if sum == 0 {
-		return nil, false
+		return sharePoint{}, false
 	}
-	share := map[string]float64{}
+	p := sharePoint{Share: map[string]float64{}, Mentions: map[string]int{}, Answers: r.Overall.Attempted}
 	for _, row := range r.ShareOfVoice {
 		if row.Brand != "" {
-			share[row.Brand] = math.Round(1000*float64(row.Total)/float64(sum)) / 10
+			p.Share[row.Brand] = math.Round(1000*float64(row.Total)/float64(sum)) / 10
+			p.Mentions[row.Brand] = row.Total
 		}
 	}
-	return share, true
+	engines := []string{}
+	for _, e := range r.PerEngine {
+		if e.Attempted > 0 {
+			engines = append(engines, e.Engine)
+		}
+	}
+	qs := slices.Clone(r.Queries)
+	slices.Sort(qs)
+	slices.Sort(engines)
+	p.asked = strings.Join(qs, "\n") + "\n\n" + strings.Join(engines, "\n")
+	return p, true
+}
+
+// realMove is the noise rule: with p1 = before/n1 and p2 = now/n2, a move is
+// real when |p2 - p1| > 2 × √(p1(1-p1)/n1 + p2(1-p2)/n2). At 50 answers a run,
+// about 10 answers.
+func realMove(before, n1, now, n2 int) bool {
+	if n1 <= 0 || n2 <= 0 {
+		return false
+	}
+	p1, p2 := float64(before)/float64(n1), float64(now)/float64(n2)
+	return math.Abs(p2-p1) > 2*math.Sqrt(p1*(1-p1)/float64(n1)+p2*(1-p2)/float64(n2))
+}
+
+// changes compares the newest point with the one before it, for every brand
+// in either. Nil when the two runs did not ask the same prompts on the same
+// engines: a free run beside a tracked one, or a week the list changed.
+func changes(points []sharePoint) map[string]Change {
+	n := len(points)
+	if n < 2 || points[n-1].asked != points[n-2].asked {
+		return nil
+	}
+	was, now := points[n-2], points[n-1]
+	out := map[string]Change{}
+	for _, m := range []map[string]int{was.Mentions, now.Mentions} {
+		for b := range m {
+			_, before := was.Mentions[b]
+			c := Change{Before: was.Mentions[b], Now: now.Mentions[b], New: !before}
+			c.Real = realMove(c.Before, was.Answers, c.Now, now.Answers)
+			out[b] = c
+		}
+	}
+	return out
 }
 
 // getShareTrend is the competitor chart: share of voice per brand per run,
 // oldest first, plus the brands that appear in the newest run and did not in
-// the one before it. Every stored run already carries share of voice, so the
-// history works from the first week this ships.
+// the one before it, and which moves since then are real. Every stored run
+// already carries share of voice, so the history works from the first week
+// this ships.
 func (s *Server) getShareTrend(w http.ResponseWriter, r *http.Request, u db.User) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
@@ -248,14 +311,16 @@ func (s *Server) getShareTrend(w http.ResponseWriter, r *http.Request, u db.User
 		if x.Status != "done" {
 			continue
 		}
-		if share, ok := shareOf(x.Result); ok {
-			points = append(points, sharePoint{ID: x.ID, Kind: x.Kind, At: x.CreatedAt, Share: share})
+		if p, ok := shareOf(x.Result); ok {
+			p.ID, p.Kind, p.At = x.ID, x.Kind, x.CreatedAt
+			points = append(points, p)
 		}
 	}
 	if site.Slug != "" {
 		if fr, err := s.DB.Rating(ctx, site.Slug); err == nil && fr.Status == "done" {
-			if share, ok := shareOf(fr.Result); ok {
-				points = append(points, sharePoint{ID: fr.ID, Kind: "free", At: fr.CreatedAt, Share: share})
+			if p, ok := shareOf(fr.Result); ok {
+				p.ID, p.Kind, p.At = fr.ID, "free", fr.CreatedAt
+				points = append(points, p)
 			}
 		}
 	}
@@ -269,8 +334,9 @@ func (s *Server) getShareTrend(w http.ResponseWriter, r *http.Request, u db.User
 		}
 		sort.Strings(entered)
 	}
+	change := changes(points)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"runs": points, "entered": entered})
+	writeJSON(w, http.StatusOK, map[string]any{"runs": points, "entered": entered, "change": change, "comparable": change != nil})
 }
 
 type trendPoint struct {

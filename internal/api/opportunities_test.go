@@ -143,3 +143,106 @@ func TestSiteOpportunitiesListAndStatus(t *testing.T) {
 		t.Fatalf("this week's page first, the contacted one still listed: %v", urls)
 	}
 }
+
+// An old stored rating listed a rival's own page. Served now, neither the
+// public page nor the site list carries it, even after the customer marked
+// it contacted (spec/41 §1).
+func TestStoredRivalOpportunitiesAreNeverServed(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ctx := context.Background()
+	slug, _, _, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: "acme.com", Email: "owner@b.co", IPHash: "ip"}, &s.Limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _ := s.DB.ClaimJob(ctx)
+	rt := rating.Rating{
+		Domain: "acme.com", Queries: []string{"best crm"},
+		Competitors: []rating.Competitor{{Name: "SSL.com", Mentions: 3}},
+		Sources:     []rating.Source{{Host: "ssl.com", Count: 2}, {Host: "docs.ssl.com", Count: 1}, {Host: "g2.com", Count: 1}},
+		Opportunities: []rating.Opportunity{
+			{URL: "https://www.ssl.com/guide", Host: "ssl.com", Kind: "other", Answers: 2},
+			{URL: "https://g2.com/x", Host: "g2.com", Kind: "review", Answers: 1},
+		},
+	}
+	raw, _ := json.Marshal(rt)
+	if err := s.DB.FinishRating(ctx, job.Payload.RatingID, raw, 0.4, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, out := c.get("/api/r/" + slug)
+	for _, x := range out["rating"].(map[string]any)["Opportunities"].([]any) {
+		if u := x.(map[string]any)["URL"]; u != "https://g2.com/x" {
+			t.Fatalf("the public page served a rival's page: %v", u)
+		}
+	}
+
+	s.DB.CreateUser(ctx, "owner@b.co", auth.HashPassword("rightpassword"))
+	c.post("/api/auth/login", map[string]string{"email": "owner@b.co", "password": "rightpassword"}, true)
+	c.post("/api/site", map[string]string{"slug": slug}, true)
+	activate(t, s, "owner@b.co")
+	site, _ := s.DB.SiteByUser(ctx, mustUser(t, s, "owner@b.co").ID)
+	for _, u := range []string{"https://www.ssl.com/guide", "https://docs.ssl.com/old"} {
+		if err := s.DB.UpsertOpportunityStatus(ctx, site.ID, u, "contacted"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, out := c.get("/api/site/opportunities")
+	if urls := oppURLs(t, out); st != 200 || len(urls) != 1 || urls[0] != "https://g2.com/x" {
+		t.Fatalf("only g2.com is not a rival's page: %d %v", st, urls)
+	}
+}
+
+// The free rating's rows come from the "Missing from you" view: no homepage,
+// no reference page, no page already citing us (spec/41 §4).
+func TestPublicOpportunitiesAreTheOnesMissingUs(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ctx := context.Background()
+	slug, _, _, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: "acme.com", Email: "a@b.co", IPHash: "ip"}, &s.Limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _ := s.DB.ClaimJob(ctx)
+	rt := oppRating(5)
+	rt.Opportunities = append([]rating.Opportunity{
+		{URL: "https://c2pa.org/", Host: "c2pa.org", Kind: "homepage", Answers: 9},
+		{URL: "https://spec.c2pa.org/specifications/x.html", Host: "spec.c2pa.org", Kind: "reference", Answers: 8},
+		{URL: "https://onit.example/p", Host: "onit.example", Kind: "listicle", Answers: 7, WithUs: 2},
+	}, rt.Opportunities...)
+	raw, _ := json.Marshal(rt)
+	if err := s.DB.FinishRating(ctx, job.Payload.RatingID, raw, 0.4, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, out := c.get("/api/r/" + slug)
+	shown := out["rating"].(map[string]any)["Opportunities"].([]any)
+	if len(shown) != 3 || shown[0].(map[string]any)["URL"] != "https://s00.example/p" {
+		t.Fatalf("three pages missing us, in rank order: %v", shown)
+	}
+	if out["opportunities_total"].(float64) != 5 {
+		t.Fatalf("the held-back count is of the same view: %v", out["opportunities_total"])
+	}
+}
+
+// A rating stored before spec 41 has no WithUs, and none is invented.
+func TestAnOldStoredOpportunityCarriesNoWithUs(t *testing.T) {
+	s, srv := testServer(t)
+	c := newClient(t, srv)
+	ctx := context.Background()
+	slug, _, _, err := s.DB.CreateRating(ctx, db.RatingReq{Domain: "acme.com", Email: "a@b.co", IPHash: "ip"}, &s.Limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, _ := s.DB.ClaimJob(ctx)
+	raw := []byte(`{"Domain":"acme.com","Opportunities":[{"URL":"https://g2.com/x","Host":"g2.com","Kind":"review","Answers":3}]}`)
+	if err := s.DB.FinishRating(ctx, job.Payload.RatingID, raw, 0.4, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, out := c.get("/api/r/" + slug)
+	shown := out["rating"].(map[string]any)["Opportunities"].([]any)
+	if len(shown) != 1 {
+		t.Fatalf("the old row is served: %v", shown)
+	}
+	if _, has := shown[0].(map[string]any)["WithUs"]; has {
+		t.Fatalf("no WithUs key on an old row: %v", shown[0])
+	}
+}

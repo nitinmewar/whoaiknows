@@ -1,6 +1,6 @@
 import { Dashboard } from './Overview'
 import { FixesPage, SourcesPage } from './RatingPages'
-import CompetitorsPage from './Competitors'
+import CompetitorsPage, { RivalPage } from './Competitors'
 import PerceptionPage from './Perception'
 import RunsPage from './Runs'
 import BillingPage from './Billing'
@@ -10,7 +10,7 @@ import OnboardingPage from './Onboarding'
 import { sample } from '../sample'
 import { DraftPage } from './Drafts'
 import { Route, Routes } from 'react-router-dom'
-import type { Draft, Fixes, Me, Rating, SharePoint, TrendPoint } from '../api'
+import type { Change, Draft, Fixes, Me, Rating, SharePoint, TrendPoint } from '../api'
 import { usePageTitle } from '../title'
 
 // A fixture Overview, mounted at /app/__fixture in dev only (App.tsx guards
@@ -29,6 +29,7 @@ import { usePageTitle } from '../title'
 //   rivals     only rivals' sites were read → spec/31 §3, the third-party way in
 //   memory     no answer searched the web  → spec/31 §3, answered from memory
 //   read       site read, never named      → spec/31 §3, the fixes change the text
+//   incomparable  last two runs asked different questions → spec/43 §3's note
 
 const q = sample.Queries
 // The run every fixture state was made on; the uncited site registered its
@@ -61,7 +62,11 @@ const rating: Rating = {
     {
       Name: 'River City Bicycles', Tracked: true, Mentions: 11, ByEngine: { chatgpt: 3, gemini: 3, perplexity: 2, aio: 3 },
       ByPrompt: { [q[0]]: 1, [q[1]]: 3, [q[3]]: 4 }, AvgRank: 1.4, Prompts: 3, Takes: [q[3]], Both: [q[0]], HeadWins: 1,
-      Sources: [{ Host: 'yelp.com', URL: 'https://yelp.com/biz/river-city', Count: 6 }],
+      Sources: [{ Host: 'yelp.com', URL: 'https://yelp.com/biz/river-city', Count: 6 }, { Host: 'rivercitybicycles.com', URL: 'https://rivercitybicycles.com/fitting', Count: 3, Own: true }],
+      Quotes: [
+        { Engine: 'perplexity', Query: q[3], Text: 'River City Bicycles builds custom gravel frames in-house and is the shop most Portland riders recommend for a first build.' },
+        { Engine: 'chatgpt', Query: q[1], Text: 'For a professional fitting, River City Bicycles offers a two-hour session with a published price of $225.' },
+      ],
       Credited: 'Same-day fittings and a published price list.',
       Edge: 'Named ahead of you where an engine lists you both.',
       Move: 'Publish a fitting page that states the price and the session length.',
@@ -88,6 +93,14 @@ const rating: Rating = {
       Sources: null, Credited: '', Edge: '', Move: '',
     },
   ],
+  // What Go derives from the Results and Rivals above (rating.Races): two
+  // prompts lost, two won.
+  Races: [
+    { Query: q[3], You: 0, Leader: 'River City Bicycles', Them: 4, Engines: 4 },
+    { Query: q[1], You: 1, Leader: 'River City Bicycles', Them: 3, Engines: 4 },
+    { Query: q[2], You: 4, Leader: 'Bike Gallery', Them: 2, Engines: 4 },
+    { Query: q[0], You: 2, Leader: 'River City Bicycles', Them: 1, Engines: 3 },
+  ],
   Diagnoses: [
     {
       Query: q[1], Named: 0, Attempted: 4,
@@ -106,20 +119,22 @@ const rating: Rating = {
     ...f,
     Effort: (['S', 'M', 'L'] as const)[i % 3],
     Bucket: f.Category === 'presence' ? 'earn' as const : f.Category === 'technical' ? 'technical' as const : 'create' as const,
-    Detail: f.Detail || 'Engines answered this question four times and cited a review site every time; nothing on your own domain answers it.',
+    Detail: f.Detail || (f.Key === 'presence'
+      ? `Engines read 6 pages that do not name you on ${f.Queries?.length ?? 0} of ${sample.Overall.Attempted} answers. The most read is yelp.com (4 answers). Most-cited pages lists every one with a draft pitch.`
+      : 'Engines answered this question four times and cited a review site every time; nothing on your own domain answers it.'),
     Displaces: i === 0 ? 'River City Bicycles' : '',
     Converts: f.Key === 'llms' ? 0 : f.Queries?.length ?? 0,
   })),
 }
 
 // Spec/30 §0's run: the engines never opened the site, so on-site content
-// converts nothing and only the presence fix changes answers.
+// converts nothing and only the earn fix changes answers.
 const uncited: Rating = {
   ...rating,
   Overall: { ...rating.Overall, Cited: 0 },
   Detail: { ...rating.Detail, Registered: sixDaysBefore },
   Results: rating.Results.map((x) => ({ ...x, Cited: false, OwnURLs: null })),
-  Fixes: rating.Fixes!.map((f) => (f.Key.startsWith('presence:') ? f : { ...f, Converts: 0 })),
+  Fixes: rating.Fixes!.map((f) => (f.Key === 'presence' ? f : { ...f, Converts: 0 })),
   Sources: [
     ...rating.Sources!,
     { Host: 'rivercitybicycles.com', Count: 4, Own: false, Rival: true, Type: 'competitor', URLs: ['https://rivercitybicycles.com/fitting'], Action: '' },
@@ -175,12 +190,28 @@ const trend: TrendPoint[] = [
 ]
 
 // Share of voice per run for the competitors chart: you and five rivals.
+const shareBrands = ['haldenbikes.com', 'River City Bicycles', 'Western Bikeworks', 'Sellwood Cycle Repair', 'Bike Gallery', 'Cat Six Cycles']
+// The last two runs as the API compares them, 50 answers each, one brand in
+// each state the board shows. The flags are what Go's noise rule says:
+// 22 to 11 of 50 is real (a move of 0.22 against two standard errors of
+// 0.18), 5 to 7 is not, and Sellwood was not named in the run before.
+const shareChange: Record<string, Change> = {
+  'haldenbikes.com': { before: 7, now: 7, real: false, new: false },
+  'River City Bicycles': { before: 22, now: 11, real: true, new: false },
+  'Western Bikeworks': { before: 5, now: 7, real: false, new: false },
+  'Sellwood Cycle Repair': { before: 0, now: 4, real: false, new: true },
+  'Bike Gallery': { before: 2, now: 2, real: false, new: false },
+  'Cat Six Cycles': { before: 1, now: 1, real: false, new: false },
+}
 const shareTrend: SharePoint[] = [
   ['2026-08-11', 14, 38, 16, 12, 6, 4], ['2026-08-18', 17, 35, 15, 11, 7, 3], ['2026-08-25', 19, 33, 16, 9, 5, 4],
-  ['2026-09-01', 18, 30, 17, 10, 6, 2], ['2026-09-08', 23, 29, 15, 9, 4, 2],
-].map(([at, ...v], i) => ({
-  id: i + 1, kind: 'weekly', at: `${at}T00:00:00Z`,
-  share: Object.fromEntries(['haldenbikes.com', 'River City Bicycles', 'Western Bikeworks', 'Sellwood Cycle Repair', 'Bike Gallery', 'Cat Six Cycles'].map((b, k) => [b, v[k] as number])),
+  ['2026-09-01', 18, 30, 17, 0, 6, 2], ['2026-09-08', 23, 29, 15, 9, 4, 2],
+].map(([at, ...v], i, all) => ({
+  id: i + 1, kind: 'weekly', at: `${at}T00:00:00Z`, answers: 50,
+  // Zero means not named that run: the brand is absent from the point.
+  share: Object.fromEntries(shareBrands.map((b, k) => [b, v[k] as number]).filter(([, x]) => x)),
+  mentions: i < all.length - 2 ? {} : Object.fromEntries(Object.entries(shareChange)
+    .map(([b, c]) => [b, i === all.length - 1 ? c.now : c.before]).filter(([, x]) => x)),
 }))
 
 const account: Me = {
@@ -258,7 +289,12 @@ export function fixtureAnswer(url: string): Response | null {
   if (url.includes('/api/site/competitors')) {
     return Response.json({ competitors: state === 'bare' ? [] : ['River City Bicycles', 'Western Bikeworks'] })
   }
-  if (url.includes('/api/site/share')) return Response.json({ runs: shareTrend, entered: [] })
+  if (url.includes('/api/site/share')) {
+    // `?state=incomparable`: the last two runs asked different questions.
+    return state === 'incomparable'
+      ? Response.json({ runs: shareTrend, entered: [], change: null, comparable: false })
+      : Response.json({ runs: shareTrend, entered: ['Sellwood Cycle Repair'], change: shareChange, comparable: true })
+  }
   if (url.includes('/api/site/runs')) {
     // `?state=blocked`: the last run was under 24 hours ago (spec/35 §1).
     const next = state === 'blocked' ? { next_run_at: new Date(Date.now() + 5 * 3600e3).toISOString() } : {}
@@ -274,6 +310,22 @@ export function fixtureAnswer(url: string): Response | null {
     return Response.json({ opportunities: [{
       URL: 'https://www.yelp.com/search?find_desc=bike+fitting&find_loc=Portland', Host: 'yelp.com', Kind: 'review',
       Answers: 6, Queries: [q[1], q[3]], Competitors: ['River City Bicycles'], Engines: ['chatgpt', 'perplexity'],
+    }, {
+      URL: 'https://pdxcyclist.example/top-bike-fitters-portland', Host: 'pdxcyclist.example', Kind: 'listicle',
+      Answers: 5, Queries: [q[1]], Competitors: ['River City Bicycles'], Engines: ['gemini'],
+      Advertise: 'https://pdxcyclist.example/advertise',
+    }, {
+      URL: 'https://www.bikeportland.org/2026/04/02/best-bike-shops-in-portland', Host: 'bikeportland.org', Kind: 'listicle',
+      Answers: 5, WithUs: 2, Queries: [q[0], q[1]], Competitors: ['Western Bikeworks'], Engines: ['chatgpt', 'gemini'],
+    }, {
+      URL: 'https://en.wikipedia.org/wiki/Bicycle_fitting', Host: 'en.wikipedia.org', Kind: 'reference',
+      Answers: 4, Queries: [q[1]], Competitors: [], Engines: ['gemini'],
+    }, {
+      URL: 'https://www.reddit.com/r/portland/comments/abc/bike_fit/', Host: 'reddit.com', Kind: 'community',
+      Answers: 3, Queries: [q[3]], Competitors: ['River City Bicycles'], Engines: ['perplexity'], Status: 'contacted',
+    }, {
+      URL: 'https://riverbikes.example/', Host: 'riverbikes.example', Kind: 'homepage',
+      Answers: 2, Queries: [q[0]], Competitors: ['River City Bicycles'], Engines: ['chatgpt'],
     }] })
   }
   if (url.includes('/api/site/drafts/')) return Response.json({ draft: outreachDraft })
@@ -303,6 +355,12 @@ const pages: Record<string, () => React.JSX.Element> = {
   settings: SettingsPage,
   // DraftPage reads its id from the route, so it gets one of its own.
   draft: () => <Routes location="/app/__fixture/1"><Route path=":id" element={<DraftPage />} /></Routes>,
+  // `&name=` picks the rival; one not on the board shows the not-named state.
+  rival: () => (
+    <Routes location={`/app/__fixture/${encodeURIComponent(new URLSearchParams(location.search).get('name') ?? 'River City Bicycles')}`}>
+      <Route path=":name" element={<RivalPage />} />
+    </Routes>
+  ),
 }
 
 const outreachDraft: Draft = {

@@ -257,8 +257,9 @@ func TestRunReadsPagesOnlyWhenAsked(t *testing.T) {
 	if !strings.Contains(strings.Join(stages, " "), "pages") {
 		t.Fatalf("the live run names the stage: %v", stages)
 	}
-	// robots.txt plus the page.
-	if hits.Load() != 2 {
+	// robots.txt plus the page, then the listicle host's homepage for the
+	// advertise flag (spec/41 §3), a second Pages call with its own robots.txt.
+	if hits.Load() != 4 {
 		t.Fatalf("fetches: %d", hits.Load())
 	}
 }

@@ -27,7 +27,7 @@ func sevenLost() *rating.Rating {
 // step-1 mail that lists only five of its losses (spec/39).
 func TestLeadTextIsUnchangedByTheHTMLPart(t *testing.T) {
 	const out = "\nYou asked for a rating of acme.com at Who AI Knows. No more email: https://w/unsubscribe?e=a%2Bb%40x.co&t=b\n"
-	const fix = "\nThe fix with the most to gain: Get listed on G2 (+9 points).\n\nTrack these every week and get every fix written for you: https://w/#pricing\n"
+	const fix = "\nThe fix that reaches the most answers: Get listed on G2 (7 of 40).\n\nTrack these every week and get every fix written for you: https://w/#pricing\n"
 	noLoss := sevenLost()
 	noLoss.Diagnoses = nil
 	for _, c := range []struct {

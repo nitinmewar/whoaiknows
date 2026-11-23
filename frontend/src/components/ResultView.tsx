@@ -112,32 +112,6 @@ export function EngineStrip({ r }: { r: Rating }) {
   )
 }
 
-// The ONE way a gain is rendered. Two hand-rolled copies of this shape used
-// to exist — one in Overview's "what do I change" row, one in the Fixes
-// bucket header — which is why the ink rule reached only some of them and a
-// fixed 56px column reached none.
-//
-// `pts` never leaves its number: the pair is one unbreakable token, and the
-// box reserves `8ch` of the mono face so "+8", "+11" and "+100" all occupy
-// the same column and the rows keep a shared baseline. `ch` is exact here
-// because `tabular` sets the monospace face, where every glyph is one advance.
-//
-// Ink, always. `+11 pts` is a measurement, not good news — green made it the
-// third unrelated hue on a page whose system has one accent.
-//
-// Not on the free page: a visitor cannot act on a points figure and it reads
-// as a promise (spec/26 §2, "what leaves the page").
-export function Gain({ points, size = 'md' }: { points: number; size?: 'sm' | 'md' }) {
-  return (
-    <Box component="span" sx={{
-      display: 'inline-block', minWidth: '8ch', whiteSpace: 'nowrap',
-      fontWeight: 500, fontSize: size === 'sm' ? 12 : 13, ...tabular,
-    }}>
-      +{points || 0} pts
-    </Box>
-  )
-}
-
 function grid(r: Rating): Result[][] {
   const engines = r.PerEngine.map((e) => e.Engine)
   const key = (e: string, q: string) => `${e} ${q}`
@@ -197,18 +171,17 @@ export function QueryGrid({ r, limit }: { r: Rating; limit?: number }) {
 }
 
 // The four stats of the claim screen (Overview's Reveal). The free result page
-// does NOT carry these: its "points available from fixes" is the figure spec/26
-// §2 takes off that page.
+// does NOT carry these (spec/26 §2).
 export function ResultStats({ r }: { r: Rating }) {
   const b = band(r.Overall.Score)
-  const totalGain = (r.Fixes ?? []).reduce((a, f) => a + (f.EstGain || 0), 0)
+  const fixCount = r.Fixes?.length ?? 0
   const ahead = (r.Competitors ?? []).filter((c) => c.Mentions > r.Overall.Mentioned).length
   const claims = r.Claims?.length ?? 0
   return (
     <StatRow>
       <Stat label="answers name you" value={`${r.Overall.Mentioned}/${r.Overall.Attempted}`} tone={`${b.color}.main`} />
       <Stat label={ahead === 1 ? 'competitor named more' : 'competitors named more'} value={String(ahead)} tone={ahead ? 'error.main' : 'success.main'} />
-      <Stat label="points available from fixes" value={`+${totalGain}`} />
+      <Stat label={fixCount === 1 ? 'fix to make' : 'fixes to make'} value={String(fixCount)} />
       <Stat label={claims === 1 ? 'wrong claim about you' : 'wrong claims about you'} value={String(claims)} tone={claims ? 'warning.main' : 'success.main'} />
     </StatRow>
   )

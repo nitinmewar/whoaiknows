@@ -1,18 +1,20 @@
-import { useEffect, useState } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Box, Button, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Link as RouterLink, useParams } from 'react-router-dom'
+import { Alert, Box, Button, Link, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useApp } from '../AppLayout'
 import Chart, { Legend, type Line } from '../components/Chart'
 import { EngineLogo } from '../components/EngineLogo'
-import { BrandRow, Card, CardHead, Figure, MetricCell, Scroller, Tag, frozen, tabular } from '../components/ui'
+import { OppRow } from '../components/Earn'
+import { BrandRow, Card, CardHead, Figure, MetricCell, PageLink, Scroller, Tag, frozen, tabular } from '../components/ui'
 import { CompetitorList, NoSite } from './Lists'
 import { PageHead, RatingGate } from './RatingPages'
 import {
-  ApiError, engineShort, getCompetitors, getShareTrend, setCompetitors,
-  type Rating, type Rival, type SharePoint,
+  ApiError, actionable, engineShort, getCompetitors, getOpportunities, getShareTrend, setCompetitors,
+  type Change, type Opportunity, type Race, type Rating, type Rival, type SharePoint,
 } from '../api'
 import { useTokens } from '../theme'
 import { fullReportLink, limitsFor } from '../plan'
+import { usePageTitle } from '../title'
 
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 
@@ -47,6 +49,104 @@ function shareLines(points: SharePoint[], own: string, rivals: Rival[]): { lines
 // The battleground: one row per prompt, one column per brand, each cell the
 // number of engines that named that brand on that prompt. It is the densest
 // true thing on the page and needs no prose.
+const rivalPath = (name: string) => `/app/competitors/${encodeURIComponent(name)}`
+
+function RivalLink({ name, children }: { name: string; children: ReactNode }) {
+  return <Link component={RouterLink} to={rivalPath(name)} color="inherit" underline="hover" sx={{ minWidth: 0 }}>{children}</Link>
+}
+
+// Tracked on the rating is the list as it stood when the run happened, so the
+// list is read again before it is written. 'full' when adding would pass the cap.
+async function saveTracked(name: string, on: boolean, max: number): Promise<string[] | 'full'> {
+  const { competitors } = await getCompetitors()
+  const rest = competitors.filter((x) => x.toLowerCase() !== name.toLowerCase())
+  if (on && rest.length >= max) return 'full'
+  return (await setCompetitors(on ? [...rest, name] : rest)).competitors
+}
+
+// The "vs last run" cell: a real move as a signed count, anything inside the
+// noise as "no real change", a brand absent last run as "new".
+function vsLast(c: Change | undefined): string {
+  if (!c) return '–'
+  if (c.new) return 'new'
+  if (!c.real) return 'no real change'
+  const d = c.now - c.before
+  return d > 0 ? `+${d}` : `\u2212${-d}`
+}
+
+// The verdict's sentence for the largest real move, when there is one.
+function biggestMove(change: Record<string, Change> | null, own: string | undefined): string {
+  const [name, c] = Object.entries(change ?? {})
+    .filter(([, c]) => c.real && !c.new)
+    .sort(([a, x], [b, y]) => Math.abs(y.now - y.before) - Math.abs(x.now - x.before) || a.localeCompare(b))[0] ?? []
+  if (!name || !c) return ''
+  const d = c.now - c.before
+  const who = name === own ? 'You were' : `${name} was`
+  return `${who} named in ${Math.abs(d)} ${d > 0 ? 'more' : 'fewer'} answers than last run.`
+}
+
+function RaceLine({ x }: { x: Race }) {
+  return (
+    <Typography variant="body2" color="text.secondary" sx={{ ...tabular }}>
+      {x.Leader ? `${x.Leader} on ${x.Them} of ${x.Engines} engines, you on ${x.You}` : `You on ${x.You} of ${x.Engines} engines`}
+    </Typography>
+  )
+}
+
+// The prompts a rival holds, read off the grid so nobody has to scan it, and
+// under each the most-cited pages on that prompt that do not name you yet
+// (spec/43 1). The rank is the page's place in the Fixes page's ranking.
+function RacesCard({ races, opps }: { races: Race[]; opps: Opportunity[] }) {
+  const losing = races.filter((x) => x.Them > x.You)
+  const winning = races.filter((x) => x.You > 0 && x.You >= x.Them)
+  const ranked = opps.map((o, rank) => ({ o, rank: rank + 1 }))
+  const pagesFor = (q: string) => ranked.filter(({ o }) => o.Answers > 0 && o.Queries?.includes(q) && !o.WithUs && actionable(o)).slice(0, 2)
+  if (!losing.length && !winning.length) return null
+  return (
+    <Card sx={{ p: 2.5 }}>
+      <CardHead
+        pad={2.5}
+        title="Prompts you are losing"
+        sub={losing.length
+          ? 'Where a rival is named by more engines than you, biggest lead first. Under each, the most-cited pages on that prompt that do not name you yet.'
+          : 'No rival is named by more engines than you on any prompt.'}
+      />
+      <Stack sx={{ gap: 2 }}>
+        {losing.map((x) => (
+          <Box key={x.Query} sx={{ minWidth: 0 }}>
+            <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Typography sx={{ fontWeight: 500, minWidth: 0 }}>{x.Query}</Typography>
+              {!x.You && <Tag tone="bad">Absent</Tag>}
+            </Stack>
+            <RaceLine x={x} />
+            {pagesFor(x.Query).map(({ o, rank }) => (
+              <Stack key={o.URL} direction="row" sx={{ gap: 1, alignItems: 'baseline', flexWrap: 'wrap', mt: 0.75, minWidth: 0, fontSize: 14 }}>
+                <PageLink url={o.URL} host={o.Host} />
+                <Typography component={RouterLink} to="/app/fixes#most-cited" variant="body2" color="text.secondary" sx={{ ...tabular, whiteSpace: 'nowrap' }}>
+                  #{rank} of the most-cited pages
+                </Typography>
+              </Stack>
+            ))}
+          </Box>
+        ))}
+      </Stack>
+      {winning.length > 0 && (
+        <Box component="details" sx={{ mt: losing.length ? 2.5 : 0, '& > summary': { cursor: 'pointer', color: 'text.secondary', fontSize: 14 } }}>
+          <summary>Prompts you win ({winning.length})</summary>
+          <Stack sx={{ gap: 1.5, mt: 1.5 }}>
+            {winning.map((x) => (
+              <Box key={x.Query} sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 500 }}>{x.Query}</Typography>
+                <RaceLine x={x} />
+              </Box>
+            ))}
+          </Stack>
+        </Box>
+      )}
+    </Card>
+  )
+}
+
 function Battleground({ r, rivals }: { r: Rating; rivals: Rival[] }) {
   const t = useTokens()
   const engines = r.PerEngine.filter((e) => e.Attempted > 0).length || 1
@@ -83,7 +183,7 @@ function Battleground({ r, rivals }: { r: Rating; rivals: Rival[] }) {
               <TableCell sx={{ minWidth: 240, ...frozen(t) }}>Prompt</TableCell>
               <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>You</TableCell>
               {shown.map((v) => (
-                <TableCell key={v.Name} align="center" sx={{ whiteSpace: 'nowrap' }}>{v.Name}</TableCell>
+                <TableCell key={v.Name} align="center" sx={{ whiteSpace: 'nowrap' }}><RivalLink name={v.Name}>{v.Name}</RivalLink></TableCell>
               ))}
             </TableRow>
           </TableHead>
@@ -107,10 +207,18 @@ function Battleground({ r, rivals }: { r: Rating; rivals: Rival[] }) {
   )
 }
 
-function Board({ r, rivals, points, tracked, onTrack, err }: {
+function VsCell({ c }: { c: Change | undefined }) {
+  const s = vsLast(c)
+  return (
+    <TableCell align="right" sx={{ ...tabular, whiteSpace: 'nowrap', color: c?.real || c?.new ? 'text.primary' : 'text.disabled' }}>{s}</TableCell>
+  )
+}
+
+function Board({ r, rivals, points, change, tracked, onTrack, err }: {
   r: Rating
   rivals: Rival[]
   points: SharePoint[]
+  change: Record<string, Change> | null // null hides the column: nothing to compare
   // The live list, or null until it loads. Rival.Tracked is the list as it
   // stood when the run happened, so it cannot decide the control: a rival
   // untracked since then must offer Track again.
@@ -166,6 +274,7 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
             <TableRow>
               <TableCell sx={{ minWidth: 190, ...frozen(t) }}>Brand</TableCell>
               <TableCell align="right">Answers</TableCell>
+              {change && <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} title="Answers naming them against the run before, counted only when larger than the noise">vs last run</TableCell>}
               <TableCell align="right">Share</TableCell>
               <TableCell align="right" title="Average place in the answer's list of brands">Rank</TableCell>
               {engines.map((e) => (
@@ -197,6 +306,7 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
               <TableCell align="right">
                 <MetricCell value={r.Overall.Mentioned} delta={delta(own?.Brand ?? '')} deltaSuffix="%" />
               </TableCell>
+              {change && <VsCell c={own ? change[own.Brand] : undefined} />}
               <TableCell align="right" sx={tabular}>{own && now[own.Brand] !== undefined ? `${now[own.Brand]}%` : '–'}</TableCell>
               <TableCell align="right" sx={tabular}>{ourRank ? ourRank.toFixed(1) : '–'}</TableCell>
               {engines.map((e) => (
@@ -214,12 +324,13 @@ function Board({ r, rivals, points, tracked, onTrack, err }: {
                   <TableCell data-barrow="1" sx={{ ...frozen(t), ...bar(v.Name), whiteSpace: 'normal', minWidth: 190 }}>
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
                       <Box component="span" sx={{ color: 'text.disabled', width: 14, flex: 'none', ...tabular }}>{i + 1}</Box>
-                      <BrandRow name={v.Name} wrap suffix={isTracked ? <Tag>tracked</Tag> : undefined} />
+                      <RivalLink name={v.Name}><BrandRow name={v.Name} wrap suffix={isTracked ? <Tag>tracked</Tag> : undefined} /></RivalLink>
                     </Stack>
                   </TableCell>
                   <TableCell align="right">
                     <MetricCell value={v.Mentions} delta={delta(v.Name)} deltaSuffix="%" />
                   </TableCell>
+                  {change && <VsCell c={change[v.Name]} />}
                   <TableCell align="right" sx={tabular}>{now[v.Name] !== undefined ? `${now[v.Name]}%` : '–'}</TableCell>
                   <TableCell align="right" sx={tabular}>{v.AvgRank ? v.AvgRank.toFixed(1) : '–'}</TableCell>
                   {engines.map((e) => {
@@ -297,7 +408,9 @@ export default function CompetitorsPage() {
   const maxRivals = limitsFor(me.user).rivals
   const [tracked, setTracked] = useState<string[] | null>(null)
   const [points, setPoints] = useState<SharePoint[]>([])
+  const [opps, setOpps] = useState<Opportunity[]>([])
   const [entered, setEntered] = useState<string[]>([])
+  const [change, setChange] = useState<Record<string, Change> | null>(null)
   // Which rival the reader has asked to see against your own line.
   const [focus, setFocus] = useState<string | null>(null)
   const [refresh, setRefresh] = useState(0)
@@ -306,21 +419,19 @@ export default function CompetitorsPage() {
   useEffect(() => {
     let cancelled = false
     getCompetitors().then((x) => { if (!cancelled) setTracked(x.competitors) }).catch(() => {})
-    getShareTrend().then((x) => { if (!cancelled) { setPoints(x.runs); setEntered(x.entered) } }).catch(() => {})
+    getShareTrend().then((x) => { if (!cancelled) { setPoints(x.runs); setEntered(x.entered); setChange(x.comparable ? x.change : null) } }).catch(() => {})
+    getOpportunities().then((x) => { if (!cancelled) setOpps(x.opportunities) }).catch(() => {})
     return () => { cancelled = true }
   }, [refresh])
 
-  // Tracked on the rating is the list as it stood when the run happened, so
-  // the list is read again before it is written.
   async function track(name: string) {
     setErr(null)
     try {
-      const { competitors } = await getCompetitors()
-      if (competitors.length >= maxRivals) {
+      const saved = await saveTracked(name, true, maxRivals)
+      if (saved === 'full') {
         setErr(`You already track ${maxRivals}. Remove one below to make room.`)
         return
       }
-      const { competitors: saved } = await setCompetitors([...competitors, name])
       setTracked(saved)
       setRefresh((n) => n + 1)
     } catch (x) {
@@ -343,6 +454,7 @@ export default function CompetitorsPage() {
               : 'No rival is named more often than you.',
             never.length ? `No answer has named you beside ${never[0].Name}.` : '',
             entered.length ? `${entered.slice(0, 2).join(' and ')} turned up for the first time this run.` : '',
+            biggestMove(change, r.ShareOfVoice?.find((x) => x.Own)?.Brand),
           ].filter(Boolean).join(' ')
           const { lines, labels } = shareLines(points, r.ShareOfVoice?.find((x) => x.Own)?.Brand ?? r.Domain, rivals)
           return (
@@ -362,6 +474,8 @@ export default function CompetitorsPage() {
                 </Box>
               )}
 
+              <RacesCard races={r.Races ?? []} opps={opps} />
+
               {points.length >= 2 && (
                 <Card sx={{ p: 2.5 }}>
                   <CardHead title="Share of voice over time" sub={`${points.length} runs. Your line leads; click a rival to read it against.`} />
@@ -380,7 +494,12 @@ export default function CompetitorsPage() {
                 </Typography>
               ) : (
                 <>
-                  <Board r={r} rivals={rivals} points={points} tracked={tracked} onTrack={track} err={err} />
+                  {points.length >= 2 && !change && (
+                    <Typography variant="body2" color="text.secondary">
+                      Your questions or engines changed, so this run is not compared with the last one.
+                    </Typography>
+                  )}
+                  <Board r={r} rivals={rivals} points={points} change={change} tracked={tracked} onTrack={track} err={err} />
                   <Battleground r={r} rivals={rivals} />
                 </>
               )}
@@ -397,5 +516,165 @@ export default function CompetitorsPage() {
         <CompetitorList level="section" refresh={refresh} />
       </Box>
     </Stack>
+  )
+}
+
+// Everything about one rival in one place (spec/43 2). Engine text is
+// untrusted: quotes render as plain text, never HTML or Markdown.
+export function RivalPage() {
+  const name = useParams().name ?? ''
+  const { me } = useApp()
+  const max = limitsFor(me.user).rivals
+  const [tracked, setTracked] = useState<string[] | null>(null)
+  const [points, setPoints] = useState<SharePoint[]>([])
+  const [opps, setOpps] = useState<Opportunity[]>([])
+  const [focus, setFocus] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  usePageTitle(name || null)
+
+  useEffect(() => {
+    let cancelled = false
+    getCompetitors().then((x) => { if (!cancelled) setTracked(x.competitors) }).catch(() => {})
+    getShareTrend().then((x) => { if (!cancelled) setPoints(x.runs) }).catch(() => {})
+    getOpportunities().then((x) => { if (!cancelled) setOpps(x.opportunities) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  async function toggle(on: boolean) {
+    setErr(null)
+    try {
+      const saved = await saveTracked(name, on, max)
+      if (saved === 'full') setErr(`You already track ${max}. Remove one on the Competitors page to make room.`)
+      else setTracked(saved)
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : 'Could not save that. Try again.')
+    }
+  }
+
+  if (!me.site) return <NoSite />
+  const back = <Button component={RouterLink} to="/app/competitors" variant="outlined" size="small">All competitors</Button>
+  return (
+    <RatingGate>
+      {(r) => {
+        const rivals = r.Rivals ?? []
+        const slot = rivals.findIndex((x) => x.Name === name)
+        const v = rivals[slot]
+        if (!v) {
+          return (
+            <Stack sx={{ gap: 2 }}>
+              <PageHead title={name} action={back} />
+              <Typography color="text.secondary">Not named in your latest run.</Typography>
+            </Stack>
+          )
+        }
+        const isTracked = tracked === null ? v.Tracked : tracked.some((x) => x.toLowerCase() === v.Name.toLowerCase())
+        const engines = r.PerEngine.filter((e) => e.Attempted > 0)
+        const them = (q: string) => v.ByPrompt?.[q] ?? 0
+        const races = (r.Races ?? []).filter((x) => x.You > 0 || them(x.Query) > 0)
+        const ranked = opps.map((o, i) => ({ o, rank: i + 1 })).filter(({ o }) => o.Answers > 0 && o.Competitors?.includes(v.Name)).slice(0, 10)
+        const site = v.Sources?.find((s) => s.Own)
+        const why = [['Credited with', v.Credited], ['Where you are both named', v.Edge], ['The move', v.Move]].filter(([, x]) => x)
+        const { lines, labels } = shareLines(points, r.ShareOfVoice?.find((x) => x.Own)?.Brand ?? r.Domain, [v])
+        // Keep the rival's own hue from the board's chart.
+        if (lines[1] && slot < 5) lines[1].slot = slot
+        return (
+          <Stack sx={{ gap: 2.5 }}>
+            <PageHead
+              title={v.Name}
+              lead={`Named in ${v.Mentions} of ${r.Overall.Attempted} answers${v.AvgRank ? `, average rank ${v.AvgRank.toFixed(1)}` : ''}.`}
+              action={<>
+                <Button size="small" variant={isTracked ? 'text' : 'contained'} disabled={!isTracked && (tracked?.length ?? 0) >= max} onClick={() => toggle(!isTracked)}>
+                  {isTracked ? 'Untrack' : 'Track'}
+                </Button>
+                {back}
+              </>}
+            />
+            {err && <Alert severity="error">{err}</Alert>}
+            <Stack direction="row" sx={{ gap: 2, flexWrap: 'wrap' }}>
+              {engines.map((e) => (
+                <Stack key={e.Engine} direction="row" sx={{ gap: 0.75, alignItems: 'center', ...tabular, color: v.ByEngine?.[e.Engine] ? 'text.primary' : 'text.disabled' }}
+                  title={engineShort[e.Engine] ?? e.Engine}>
+                  <EngineLogo engine={e.Engine} size={16} />
+                  {v.ByEngine?.[e.Engine] ?? 0}
+                </Stack>
+              ))}
+            </Stack>
+
+            <Card sx={{ p: 0, overflow: 'hidden' }}>
+              <Box sx={{ px: 2, pt: 2 }}>
+                <CardHead title="You against them, prompt by prompt" sub="Engines naming each of you, on the prompts where either of you is named." />
+              </Box>
+              {races.length ? (
+                <Box sx={{ overflowX: 'auto' }}>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ width: '100%' }}>Prompt</TableCell>
+                        <TableCell align="center">You</TableCell>
+                        <TableCell align="center">{v.Name}</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {races.map((x) => (
+                        <TableRow key={x.Query}>
+                          <TableCell sx={{ whiteSpace: 'normal', minWidth: 160 }}>{x.Query}</TableCell>
+                          <TableCell align="center" sx={{ ...tabular, color: x.You ? 'text.primary' : 'text.disabled' }}>{x.You || '·'}</TableCell>
+                          <TableCell align="center" sx={{ ...tabular, color: them(x.Query) > x.You ? 'error.main' : them(x.Query) ? 'text.primary' : 'text.disabled' }}>{them(x.Query) || '·'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Box>
+              ) : <Typography color="text.secondary" sx={{ px: 2, pb: 2 }}>Neither of you was named on any prompt this run.</Typography>}
+            </Card>
+
+            <Card sx={{ p: 2.5 }}>
+              <CardHead pad={2.5} title="What the engines say about them" />
+              {v.Quotes?.length ? (
+                <Stack sx={{ gap: 2 }}>
+                  {v.Quotes.map((q) => (
+                    <Box key={q.Query} component="figure" sx={{ m: 0, minWidth: 0 }}>
+                      <Typography component="blockquote" sx={{ m: 0, overflowWrap: 'anywhere' }}>“{q.Text}”</Typography>
+                      <Typography component="figcaption" variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                        {engineShort[q.Engine] ?? q.Engine} · {q.Query}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Stack>
+              ) : <Typography color="text.secondary">No answer text this run names them.</Typography>}
+            </Card>
+
+            <Stack sx={{ gap: 1.5, minWidth: 0 }}>
+              <Typography variant="h4" component="h2">Pages cited when they are named</Typography>
+              {site && <Typography variant="body2" color="text.secondary">Their own site, {site.Host}, was cited in {site.Count} {site.Count === 1 ? 'answer' : 'answers'}.</Typography>}
+              {ranked.map(({ o, rank }) => <OppRow key={o.URL} o={o} rank={rank} onList={setOpps} />)}
+              {!ranked.length && <Typography color="text.secondary">No page in the most-cited ranking names them.</Typography>}
+            </Stack>
+
+            {why.length > 0 && (
+              <Card sx={{ p: 2.5 }}>
+                <CardHead pad={2.5} title="Why they win" />
+                <Stack sx={{ gap: 1.5 }}>
+                  {why.map(([label, text]) => (
+                    <Box key={label}>
+                      <Typography variant="body2" color="text.secondary">{label}</Typography>
+                      <Typography>{text}</Typography>
+                    </Box>
+                  ))}
+                </Stack>
+              </Card>
+            )}
+
+            {points.length >= 2 && (
+              <Card sx={{ p: 2.5 }}>
+                <CardHead pad={2.5} title="Share of voice over time" sub={`Their line against yours, over ${points.length} runs.`} />
+                <Chart lines={lines} labels={labels} max={Math.max(20, ...lines.flatMap((l) => l.values.map((x) => x ?? 0)))} suffix="%" focus={focus} onFocus={setFocus} />
+                <Box className="sr-only"><Legend lines={lines} focus={focus} onFocus={setFocus} /></Box>
+              </Card>
+            )}
+          </Stack>
+        )
+      }}
+    </RatingGate>
   )
 }

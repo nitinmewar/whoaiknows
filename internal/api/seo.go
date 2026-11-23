@@ -46,7 +46,26 @@ var disallowed = []string{
 //
 // /login and /signup are left out as utility pages with no search intent.
 // /auth/magic is left out because it is a credential.
-var sitemapPaths = []string{"/", "/about", "/privacy", "/terms", "/blog"}
+var sitemapPaths = append([]string{"/", "/about", "/privacy", "/terms", "/blog"}, featurePaths...)
+
+// featurePaths is the one list of feature pages on the Go side: what spa
+// serves, the sitemap and llms.txt all read it. A path here with no
+// prerendered file behind it is a 404, as an unknown article is.
+// frontend/src/features.ts FEATURES is the same list with the copy.
+var featurePaths = []string{
+	"/features/ai-competitor-analysis",
+	"/features/ai-citation-analysis",
+	"/features/ai-visibility-fixes",
+	"/features/ai-visibility-tracking",
+}
+
+// featureLine is what llms.txt says each feature page answers.
+var featureLine = map[string]string{
+	"/features/ai-competitor-analysis": "AI competitor analysis: which rival an assistant names instead of you, question by question",
+	"/features/ai-citation-analysis":   "AI citation analysis: the pages assistants read for your questions, and the ones that leave you out",
+	"/features/ai-visibility-fixes":    "AI visibility fixes: what to change, ranked by the answers it reaches, with the draft written",
+	"/features/ai-visibility-tracking": "AI visibility tracking: the same questions asked every Monday, and what really moved",
+}
 
 // slugRe is the shape db.CreateRating produces (domain with dots swapped for
 // dashes, plus a hex suffix). Featured comes from an env var, so anything

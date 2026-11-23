@@ -27,7 +27,11 @@ const DESC = {
 }
 
 execFileSync('npx', ['vite', 'build', '--ssr', 'src/prerender.tsx', '--outDir', OUT, '--logLevel', 'warn'], { stdio: 'inherit' })
-const { render, titleFor, PLANS, POSTS, amount } = await import(pathToFileURL(join(OUT, 'prerender.js')))
+const { render, titleFor, FEATURES, PLANS, POSTS, amount } = await import(pathToFileURL(join(OUT, 'prerender.js')))
+for (const f of FEATURES) {
+  PAGES[f.path] = f.path.slice(1)
+  DESC[f.path] = f.desc
+}
 for (const p of POSTS) {
   PAGES[`/blog/${p.slug}`] = `blog/${p.slug}`
   DESC[`/blog/${p.slug}`] = p.dek
@@ -108,6 +112,8 @@ function articleHead(page, p) {
 // Cleared first: an article removed from content/blog must not stay servable.
 rmSync(join(DIST, 'pre', 'blog'), { recursive: true, force: true })
 mkdirSync(join(DIST, 'pre', 'blog'), { recursive: true })
+rmSync(join(DIST, 'pre', 'features'), { recursive: true, force: true })
+mkdirSync(join(DIST, 'pre', 'features'), { recursive: true })
 for (const [path, name] of Object.entries(PAGES)) {
   const body = render(path)
   const words = text(body).split(' ').length

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink, useLocation } from 'react-router-dom'
 import { Alert, Box, Button as MuiButton, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
@@ -214,6 +214,9 @@ export function UnreadNote({ r, at }: { r: Rating; at?: string }) {
 export function FixesPage() {
   const [saved, setSaved] = useState<Fixes>({ fixes: [], candidates: [] })
   const [earnOpen, setEarnOpen] = useState(false)
+  // The earn fix links here; ScrollOnNavigate scrolls, this opens (spec/42 §1).
+  const { hash, key } = useLocation()
+  useEffect(() => { if (hash === '#most-cited') setEarnOpen(true) }, [hash, key])
   useEffect(() => {
     let cancelled = false
     getFixesDone().then((r) => { if (!cancelled) setSaved(r) }).catch(() => {})
@@ -252,11 +255,11 @@ export function FixesPage() {
                   <p className="text-sm text-muted-foreground">No fix in this run changes an answer. The pages below are where rivals get named.</p>
                 )}
                 {answers.map((f, i) => <FixCard key={f.Key || f.ID} {...props(f)} lead={i === 0} />)}
-                {/* The pages that cite rivals and not you, kept one click away. */}
-                <Collapsible open={earnOpen} onOpenChange={setEarnOpen}>
+                {/* The ranking of cited pages, kept one click away (spec/41 4). */}
+                <Collapsible id="most-cited" open={earnOpen} onOpenChange={setEarnOpen} className="scroll-mt-20">
                   <CollapsibleTrigger className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-ink">
                     <ChevronDownIcon className={cn('size-3.5 transition-transform duration-150', earnOpen && 'rotate-180')} />
-                    Pages that cite competitors and not you
+                    Most-cited pages
                   </CollapsibleTrigger>
                   <CollapsibleContent className="mt-3">
                     <EarnSection share={r.Overall.ExternalShare} anyCitations={!!r.Sources?.length} />
@@ -270,7 +273,7 @@ export function FixesPage() {
                 <div className="min-w-0">
                   <h2 className="text-xl font-normal leading-tight tracking-[-0.018em]">Readable to AI</h2>
                   <p className="mt-1 max-w-[72ch] text-sm text-muted-foreground">
-                    These make your site easier for assistants to read. They are worth their points and nothing more.
+                    These make your site easier for assistants to read.
                   </p>
                 </div>
                 {hygiene.length > 0 && (

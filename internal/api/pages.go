@@ -57,6 +57,11 @@ func (s *Server) spa() http.Handler {
 			pre[path] = b
 		}
 	}
+	for _, path := range featurePaths {
+		if b, err := fs.ReadFile(sub, "pre"+path+".html"); err == nil {
+			pre[path] = b
+		}
+	}
 	// An article not in this map is not a route: clientRoute leaves
 	// /blog/<slug> out, so an unknown slug is a 404 with noindex.
 	for _, p := range blogPosts() {
@@ -254,6 +259,10 @@ func (s *Server) llms(w http.ResponseWriter, r *http.Request) {
 - [Privacy](%[1]s/privacy)
 - [Terms](%[1]s/terms)
 `, s.BaseURL)
+	for _, p := range featurePaths {
+		name, what, _ := strings.Cut(featureLine[p], ": ")
+		fmt.Fprintf(w, "- [%s](%s%s): %s\n", name, s.BaseURL, p, what)
+	}
 	for _, slug := range s.featured() {
 		fmt.Fprintf(w, "- [Sample rating](%s/r/%s): a real, published rating\n", s.BaseURL, slug)
 	}

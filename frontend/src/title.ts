@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import { POSTS } from './blog.gen'
+import { FEATURES } from './features'
 
 // The tab said "Who AI Knows — AI Search Visibility & GEO Tool" on every screen
 // of the signed-in app, because index.html's title was the only one most routes
@@ -47,6 +48,7 @@ const PUBLIC: Record<string, string> = {
   '/terms': 'Terms',
   '/about': 'About',
   '/blog': 'Blog',
+  ...Object.fromEntries(FEATURES.map((f) => [f.path, f.name])),
 }
 
 // The landing is the brand itself: it keeps index.html's full title, which is
@@ -63,7 +65,7 @@ const PUBLIC_PATHS = new Set(['/', ...Object.keys(PUBLIC)])
 // A path under a section that takes an id (/app/runs/12, /app/drafts/7) is a
 // real screen; anything else under /app is not. The public side has exactly
 // the paths above plus /r/{slug}, which names itself once it loads.
-const withID = ['/app/runs/', '/app/drafts/']
+const withID = ['/app/runs/', '/app/drafts/', '/app/competitors/']
 
 // An article is a known path only if the build wrote it; any other
 // /blog/<slug> is the not-found screen, as Go's 404 says.

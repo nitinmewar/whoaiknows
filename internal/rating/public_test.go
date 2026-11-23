@@ -33,6 +33,7 @@ func TestThePublicRatingIsADecisionPerField(t *testing.T) {
 		"Claims":        "public: what engines get wrong about the customer",
 		"ShareOfVoice":  "public: the five rows",
 		"Rivals":        "public: the rival who wins",
+		"Races":         "public: never stored and not derived on /api/r/{slug}; it is Results and Rivals regrouped",
 		"Opportunities": "public, truncated by the handler to three (spec/22 §0)",
 		"Pages":         "public: nil on a free run, never read there",
 		"BotAudit":      "public: nil on a free run, never audited there",
@@ -149,5 +150,16 @@ func TestPublicSkipsQuestionsWeAreNamedOn(t *testing.T) {
 	r.Results[0].Mentioned = true
 	if lost := r.Public(); lost != nil {
 		t.Errorf("named there, so nothing is lost: %+v", lost)
+	}
+}
+
+// A quote is engine text about a rival: the paid report, like the answers it
+// is cut from (spec/43 §2).
+func TestPublicDropsRivalQuotes(t *testing.T) {
+	r := publicFixture()
+	r.Rivals = []Rival{{Name: "Widgetron", Quotes: []Quote{{Engine: "chatgpt", Query: "q", Text: "Widgetron wins."}}}}
+	r.Public()
+	if r.Rivals[0].Quotes != nil || r.Rivals[0].Name != "Widgetron" {
+		t.Fatalf("quotes left on the public rating: %+v", r.Rivals[0])
 	}
 }

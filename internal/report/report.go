@@ -434,9 +434,9 @@ func openFixes(now *rating.Rating, done []db.FixDone) []rating.Fix {
 }
 
 // chips are the fix card's second field in text: effort, then how much of the
-// customer's list it touches, then the gain last because it is the least
-// certain thing on the card (spec/26 §5).
-func chips(f rating.Fix) string {
+// customer's list it touches, then the answers it reaches, a count and never
+// points (spec/26 §5, spec/42 §2).
+func chips(f rating.Fix, attempted int) string {
 	var p []string
 	if f.Effort != "" {
 		p = append(p, f.Effort)
@@ -444,8 +444,8 @@ func chips(f rating.Fix) string {
 	if n := len(f.Queries); n > 0 {
 		p = append(p, fmt.Sprintf("%d of your questions", n))
 	}
-	if f.EstGain > 0 {
-		p = append(p, fmt.Sprintf("+%d points expected", f.EstGain))
+	if f.Converts > 0 {
+		p = append(p, fmt.Sprintf("reaches %d of %d answers", f.Converts, attempted))
 	}
 	return strings.Join(p, " · ")
 }
@@ -613,7 +613,7 @@ func Weekly(now *rating.Rating, hist []*rating.Rating, done []db.FixDone, at tim
 	} else {
 		top := open[0]
 		line(top.Title)
-		if c := chips(top); c != "" {
+		if c := chips(top, now.Overall.Attempted); c != "" {
 			line(c)
 		}
 		if top.Detail != "" {

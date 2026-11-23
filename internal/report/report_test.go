@@ -27,7 +27,7 @@ func sample(scoreNow int, engines map[string]int) *rating.Rating {
 		Domain:  "acme.com",
 		Overall: score.Breakdown{Score: scoreNow, Mentioned: 12, Attempted: 40, Named: 11, Recommended: 3, Cited: 4},
 		Fixes: []rating.Fix{
-			{ID: 1, Title: "Get listed on G2", EstGain: 9},
+			{ID: 1, Title: "Get listed on G2", EstGain: 9, Converts: 7},
 			{ID: 2, Title: "Add Organization JSON-LD", EstGain: 4},
 			{ID: 3, Title: "Publish a comparison page", EstGain: 3},
 			{ID: 4, Title: "Unblock GPTBot", EstGain: 2},
@@ -56,7 +56,7 @@ func TestWeeklyReportNamesTheMoveAndTheWork(t *testing.T) {
 		"Score 58, up 6 from last week.",
 		"ChatGPT", "71", "up 5",
 		"Gemini", "44", "down 6",
-		"Get listed on G2", "+9",
+		"Get listed on G2", "reaches 7 of 40 answers",
 		"Add Organization JSON-LD", "Publish a comparison page",
 		"Widgetron", "https://app.example/app",
 	} {
@@ -318,7 +318,7 @@ func brief() *rating.Rating {
 			{ID: 1, Key: "faq", Category: "content", Title: "Publish a pricing page at /pricing",
 				Detail:  "Three of your questions ask what it costs, and no page on acme.com states a price.",
 				Queries: []string{"crm pricing for small teams", "best crm for agencies", "crm with client portal"},
-				EstGain: 6, Effort: "S", Bucket: "create", Artifact: "faq_page"},
+				EstGain: 6, Effort: "S", Bucket: "create", Artifact: "faq_page", Converts: 4},
 			{ID: 2, Key: "jsonld", Title: "Add Organization JSON-LD", EstGain: 4, Effort: "S", Bucket: "technical"},
 			{ID: 3, Key: "llms_txt", Title: "Publish llms.txt", EstGain: 2, Effort: "S", Bucket: "technical"},
 		},
@@ -517,7 +517,7 @@ func TestMondayBriefMoveIsOneCardWithItsBlockToPaste(t *testing.T) {
 	for _, want := range []string{
 		"This week's move",
 		"Publish a pricing page at /pricing",
-		"S \u00b7 3 of your questions \u00b7 +6 points expected",
+		"S \u00b7 3 of your questions \u00b7 reaches 4 of 11 answers",
 		"Why: Three of your questions ask what it costs, and no page on acme.com states a price.",
 		`"crm pricing for small teams" \u00b7 Rivalco is named there, citing rivalco.com.`,
 		"Likely: Rivalco's pricing page answers this in the first paragraph; acme.com has no pricing page.",
@@ -674,7 +674,7 @@ func TestLeadMailsCarryTheScoreTheLinkAndTheWayOut(t *testing.T) {
 	if subject != "The 2 questions acme.com is losing" {
 		t.Fatalf("follow-up subject: %q", subject)
 	}
-	for _, want := range []string{"best widget tool for small teams", "Widgetron, Gizmo", "is a widget subscription worth it", "Get listed on G2 (+9 points)", l.Plan, l.Unsubscribe} {
+	for _, want := range []string{"best widget tool for small teams", "Widgetron, Gizmo", "is a widget subscription worth it", "The fix that reaches the most answers: Get listed on G2 (7 of 40).", l.Plan, l.Unsubscribe} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("follow-up body missing %q:\n%s", want, body)
 		}
@@ -691,5 +691,24 @@ func TestLeadMailsCarryTheScoreTheLinkAndTheWayOut(t *testing.T) {
 		if _, b := Lead(step, r, l); strings.Contains(b, "<") {
 			t.Fatalf("plain text only at step %d:\n%s", step, b)
 		}
+	}
+}
+
+// A fix's points were a forecast nobody believed; the count is what a reader
+// gets now, in the brief and the lead mail alike (spec/42 §2).
+func TestNoFixIsSoldInPoints(t *testing.T) {
+	_, body := Weekly(brief(), nil, nil, mailedAt, "u")
+	if strings.Contains(body, "points") {
+		t.Fatalf("the brief prices a fix in points:\n%s", body)
+	}
+	l := LeadLinks{Plan: "p", Unsubscribe: "u"}
+	r := sample(41, nil)
+	r.Diagnoses = []rating.Diagnosis{{Query: "q", Winners: []string{"Widgetron"}}}
+	if _, body := Lead(1, r, l); strings.Contains(body, "points") || !strings.Contains(body, "(7 of 40)") {
+		t.Fatalf("the lead line carries the count, not points:\n%s", body)
+	}
+	r.Fixes[0].Converts = 0
+	if _, body := Lead(1, r, l); !strings.Contains(body, "The fix to start with: Get listed on G2.\n") || strings.Contains(body, "points") {
+		t.Fatalf("a fix with no count is named by its title alone:\n%s", body)
 	}
 }

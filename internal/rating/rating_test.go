@@ -152,8 +152,13 @@ func TestRun(t *testing.T) {
 		t.Fatalf("sources: %+v", r.Sources)
 	}
 	// The writer's title is ignored (spec/30 §3); its detail lands.
-	if len(r.Fixes) < 3 || r.Fixes[0].Title != "Get mentioned on reviews.example" || r.Fixes[0].Detail != "Custom detail one." || r.Fixes[0].EstGain == 0 {
+	if len(r.Fixes) < 3 || r.Fixes[0].Key != "robots" || r.Fixes[0].Title != "Unblock GPTBot in robots.txt" || r.Fixes[0].Detail != "Custom detail one." || r.Fixes[0].EstGain == 0 {
 		t.Fatalf("fixes: %+v", r.Fixes)
+	}
+	// The one page every engine cites is cited beside us too, so nothing is
+	// missing from us and there is no earn fix (spec/42 §1).
+	if f, ok := byKey(r.Fixes, "presence"); ok {
+		t.Fatalf("no missing page, no earn fix: %+v", f)
 	}
 	if r.Headline != "Acme wins on ChatGPT but Widgetron owns Perplexity." {
 		t.Fatalf("headline: %q", r.Headline)

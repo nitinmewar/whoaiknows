@@ -40,8 +40,11 @@ func Lead(step int, r *rating.Rating, l LeadLinks) (subject, body string) {
 				fmt.Fprintf(&b, "  %s\n    named instead: %s\n", d.Query, strings.Join(d.Winners, ", "))
 			}
 		}
-		if len(r.Fixes) > 0 {
-			fmt.Fprintf(&b, "\nThe fix with the most to gain: %s (+%d points).\n", r.Fixes[0].Title, r.Fixes[0].EstGain)
+		// A count is a fact and points were a forecast (spec/42 §2).
+		if f := r.Fixes; len(f) > 0 && f[0].Converts > 0 {
+			fmt.Fprintf(&b, "\nThe fix that reaches the most answers: %s (%d of %d).\n", f[0].Title, f[0].Converts, r.Overall.Attempted)
+		} else if len(f) > 0 {
+			fmt.Fprintf(&b, "\nThe fix to start with: %s.\n", f[0].Title)
 		}
 		fmt.Fprintf(&b, "\nTrack these every week and get every fix written for you: %s\n", l.Plan)
 	case 2:

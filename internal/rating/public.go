@@ -41,6 +41,9 @@ func (r *Rating) Public() *Lost {
 	r.Answers, r.CostUSD, r.Profile.Aliases = nil, 0, nil
 	// The finished JSON-LD, llms.txt, entity page, FAQ and comparison page.
 	r.Artifacts = nil
+	for i := range r.Rivals {
+		r.Rivals[i].Quotes = nil // engine text, cut from the answers above
+	}
 	for i := range r.Fixes {
 		// Detail is the fix itself, in the model's words; Artifact names the
 		// artifact that implements it. Both are behind the lock.

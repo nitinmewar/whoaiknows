@@ -421,11 +421,13 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "corrupt result"})
 			return
 		}
+		rating.MarkRivals(&rt)
 		if lost := rt.Public(); lost != nil {
 			out["lost"] = lost
 		}
 		// The free rating shows the first few pages to earn a mention on and
 		// says how many it is holding back; the list is the plan's (spec/22 §0).
+		rt.Opportunities = rating.MissingFromUs(rt.Opportunities)
 		out["opportunities_total"] = len(rt.Opportunities)
 		if len(rt.Opportunities) > publicOpportunities {
 			rt.Opportunities = rt.Opportunities[:publicOpportunities]

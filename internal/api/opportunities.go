@@ -66,7 +66,14 @@ func (s *Server) opportunitiesOf(ctx context.Context, site db.Site) ([]Opportuni
 	if err != nil {
 		return nil, err
 	}
-	return MergeOpportunities(rt.Opportunities, rows), nil
+	// A worked row on a rival's host is not merged back either (spec/41 §1).
+	kept := rows[:0]
+	for _, row := range rows {
+		if !rating.IsRivalHost(&rt, rating.Host(row.URL)) {
+			kept = append(kept, row)
+		}
+	}
+	return MergeOpportunities(rt.Opportunities, kept), nil
 }
 
 // writeOpportunities is the answer both handlers end with: the merged list.

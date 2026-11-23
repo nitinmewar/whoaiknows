@@ -79,7 +79,10 @@ func TestSitemapIsXMLAndListsOnlyTheMarketingPages(t *testing.T) {
 		t.Errorf("Content-Type %q, want application/xml", ct)
 	}
 	body := w.Body.String()
-	for _, p := range sitemapPaths {
+	if len(featurePaths) != 4 {
+		t.Fatalf("four feature pages, got %v", featurePaths)
+	}
+	for _, p := range append(sitemapPaths[:len(sitemapPaths):len(sitemapPaths)], featurePaths...) {
 		if want := "<loc>https://example.test" + p + "</loc>"; !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -120,6 +123,11 @@ func TestFeaturedRatingsAreListedByOptInOnly(t *testing.T) {
 		}
 	}
 	llms := serve("/llms.txt")
+	for _, p := range featurePaths {
+		if !strings.Contains(llms, "https://example.test"+p+"): ") {
+			t.Errorf("llms.txt does not list %s with its line", p)
+		}
+	}
 	if want := "https://example.test/r/acme-com-1a2b"; !strings.Contains(llms, want) {
 		t.Errorf("llms.txt missing %q", want)
 	}
@@ -130,18 +138,21 @@ func TestFeaturedRatingsAreListedByOptInOnly(t *testing.T) {
 
 func TestAPathThatIsNoScreenSaysSoInTheStatus(t *testing.T) {
 	for path, want := range map[string]int{
-		"/":                http.StatusOK,
-		"/login":           http.StatusOK,
-		"/signup":          http.StatusOK,
-		"/privacy":         http.StatusOK,
-		"/terms":           http.StatusOK,
-		"/about":           http.StatusOK,
-		"/auth/magic":      http.StatusOK,
-		"/r/acme-com-1a2b": http.StatusOK,
-		"/app":             http.StatusOK,
-		"/app/runs/12":     http.StatusOK,
-		"/nope":            http.StatusNotFound,
-		"/privacy-policy":  http.StatusNotFound,
+		"/":                                http.StatusOK,
+		"/login":                           http.StatusOK,
+		"/signup":                          http.StatusOK,
+		"/privacy":                         http.StatusOK,
+		"/terms":                           http.StatusOK,
+		"/about":                           http.StatusOK,
+		"/features/ai-competitor-analysis": http.StatusOK,
+		"/features/nope":                   http.StatusNotFound,
+		"/features":                        http.StatusNotFound,
+		"/auth/magic":                      http.StatusOK,
+		"/r/acme-com-1a2b":                 http.StatusOK,
+		"/app":                             http.StatusOK,
+		"/app/runs/12":                     http.StatusOK,
+		"/nope":                            http.StatusNotFound,
+		"/privacy-policy":                  http.StatusNotFound,
 		// One page, one spelling: a trailing slash is redirected, and the
 		// target then answers its own status (/r is no screen, so 404).
 		"/r/":       http.StatusMovedPermanently,

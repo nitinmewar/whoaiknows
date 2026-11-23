@@ -372,3 +372,38 @@ func TestTheFreeRatingAsksSixQuestions(t *testing.T) {
 		t.Fatalf("free options: lite=%v queries=%d", o.Lite, o.Queries)
 	}
 }
+
+// Won means the customer was missing from a page and now is not. The ranking
+// lists pages already citing us (spec/41 §2), and those are not wins: only a
+// page stored with a status, or on last run's list without us, can be won.
+func TestWonCountsOnlyPagesThatWereMissingUs(t *testing.T) {
+	cite := func(u string, named bool) (engine.Answer, rating.Result) {
+		return engine.Answer{CitedURLs: []string{u}}, rating.Result{Mentioned: named}
+	}
+	r := &rating.Rating{}
+	for _, c := range []struct {
+		u     string
+		named bool
+	}{{"https://g2.com/x", true}, {"https://contacted.example/", true}, {"https://fresh.example/", true}, {"https://lost.example/", false}} {
+		a, res := cite(c.u, c.named)
+		r.Answers, r.Results = append(r.Answers, a), append(r.Results, res)
+	}
+	r.Opportunities = []rating.Opportunity{
+		{URL: "https://g2.com/x", WithUs: 1}, {URL: "https://fresh.example/", WithUs: 1}, {URL: "https://lost.example/"},
+	}
+	prev := &rating.Rating{Opportunities: []rating.Opportunity{
+		{URL: "https://g2.com/x"}, {URL: "https://lost.example/"}, {URL: "https://already.example/", WithUs: 2},
+	}}
+	rows := []db.OpportunityRow{{URL: "https://contacted.example/", Status: "contacted"}}
+	got := map[string]bool{}
+	for _, u := range wonURLs(r, prev, rows) {
+		got[u] = true
+	}
+	want := map[string]bool{"https://g2.com/x": true, "https://contacted.example/": true}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("won %v want %v", got, want)
+	}
+	if len(wonURLs(r, nil, nil)) != 0 {
+		t.Fatal("a first run has nothing it was missing from before")
+	}
+}

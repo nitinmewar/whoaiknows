@@ -17,11 +17,10 @@ import (
 // run's cost are the paid report and our own numbers, not the summary's.
 func strip(raw []byte) (any, bool) {
 	var rt rating.Rating
-	if json.Unmarshal(raw, &rt) != nil {
+	if !unmarshalRating(raw, &rt) {
 		return nil, false
 	}
 	rt.Answers, rt.CostUSD, rt.Profile.Aliases = nil, 0, nil
-	rating.MarkRivals(&rt)
 	return rt, true
 }
 
@@ -32,7 +31,7 @@ func (s *Server) latestRating(ctx context.Context, site db.Site) (rating.Rating,
 	var rt rating.Rating
 	run, err := s.DB.LatestRun(ctx, site.ID)
 	if err == nil {
-		return rt, json.Unmarshal(run.Result, &rt) == nil, nil
+		return rt, unmarshalRating(run.Result, &rt), nil
 	}
 	if !errors.Is(err, db.ErrNotFound) {
 		return rt, false, err
@@ -44,7 +43,19 @@ func (s *Server) latestRating(ctx context.Context, site db.Site) (rating.Rating,
 	if err != nil || row.Status != "done" {
 		return rt, false, nil
 	}
-	return rt, json.Unmarshal(row.Result, &rt) == nil, nil
+	return rt, unmarshalRating(row.Result, &rt), nil
+}
+
+// unmarshalRating decodes a stored rating, marks its rivals and derives its
+// races and quotes, which an old rating predates (spec/41 §1, spec/43 §1).
+func unmarshalRating(raw []byte, rt *rating.Rating) bool {
+	if json.Unmarshal(raw, rt) != nil {
+		return false
+	}
+	rating.MarkRivals(rt)
+	rt.Races = rating.Races(rt)
+	rating.Quotes(rt)
+	return true
 }
 
 // getLatest is what every dashboard page renders: the newest finished tracked

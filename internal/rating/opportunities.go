@@ -1,21 +1,24 @@
 package rating
 
 import (
+	"context"
 	"net/url"
 	"regexp"
 	"sort"
 	"strings"
 
+	"geo/internal/crawl"
 	"geo/internal/match"
 )
 
-// Opportunity is an external page the engines cite when they recommend a rival
-// and not us: somewhere a mention could be earned (spec/22 §4.1). No domain
-// authority is claimed anywhere; the count of citing answers is the rank and
-// the reason the card gives.
+// Opportunity is an external page the engines cite on our questions, ranked
+// (spec/41 §2). No domain authority is claimed anywhere; the count of citing
+// answers is the rank and the reason the card gives.
 type Opportunity struct {
-	URL, Host, Kind string   // kind: community|video|review|listicle|other
+	URL, Host, Kind string   // kind: community|video|review|listicle|homepage|reference|other
 	Answers         int      // answers citing it
+	WithUs          int      `json:",omitempty"` // of those, answers that named us
+	Advertise       string   `json:",omitempty"` // the host's advertising page, when it links one (spec/41 §3)
 	Queries         []string // the questions those answers were for
 	Competitors     []string // brands named in those answers, by count
 	Engines         []string
@@ -24,9 +27,12 @@ type Opportunity struct {
 const (
 	// maxOpportunities is a list a customer can work through, not every page
 	// the web has.
-	maxOpportunities = 25
+	maxOpportunities = 40
 	// maxOpportunityBrands is how many rivals the card names before "and others".
 	maxOpportunityBrands = 5
+	// maxAdvertiseHosts bounds the homepage fetches a run makes for the
+	// advertise flag (spec/41 §3).
+	maxAdvertiseHosts = 15
 )
 
 // oppHostKinds is the host half of the kind lookup; everything else falls to
@@ -41,6 +47,9 @@ var oppHostKinds = map[string]string{
 // listicleRe is what a ranked list calls itself, in a path or a title.
 var listicleRe = regexp.MustCompile(`(?i)\b(best|top|alternatives?|vs|compare|comparison|reviews?)\b`)
 
+// referenceRe is a path segment that marks documentation or a specification.
+var referenceRe = regexp.MustCompile(`(?i)(^|/)(docs|documentation|specs?|specifications?|wiki|api|reference)(/|\.|$)`)
+
 func oppKind(h, path, title string) string {
 	if k, ok := oppHostKinds[h]; ok {
 		return k
@@ -48,14 +57,23 @@ func oppKind(h, path, title string) string {
 	if h == "stackexchange.com" || strings.HasSuffix(h, ".stackexchange.com") {
 		return "community"
 	}
+	if h == "wikipedia.org" || strings.HasSuffix(h, ".wikipedia.org") {
+		return "reference"
+	}
+	if path == "" || path == "/" {
+		return "homepage"
+	}
+	if referenceRe.MatchString(path) || strings.HasSuffix(strings.ToLower(path), ".pdf") {
+		return "reference"
+	}
 	if listicleRe.MatchString(path) || listicleRe.MatchString(title) {
 		return "listicle"
 	}
 	return "other"
 }
 
-// opportunities lists the pages cited in answers that name a rival and not us,
-// on hosts that are not ours. Go only: no model sees this.
+// opportunities ranks the pages cited in every answer, on hosts that are not
+// ours or a rival's. Go only: no model sees this.
 func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 	titles := map[string]string{}
 	for _, p := range r.Pages {
@@ -70,12 +88,13 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 		queries, engines, brands *counter
 	}
 	by, order := map[string]*acc{}, []string{}
+	rival := rivalHosts(r)
 	for i, a := range r.Answers {
 		if i >= len(r.Results) {
 			break
 		}
 		res := r.Results[i]
-		if res.Missing || res.Mentioned {
+		if res.Missing {
 			continue
 		}
 		// A rival is one the board recognises: a brand the judge extracted but
@@ -92,9 +111,6 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 			}
 			rivals = append(rivals, b)
 		}
-		if len(rivals) == 0 {
-			continue // a judge failure, or no named brand on the board, so the answer counts for nobody
-		}
 		seen := map[string]bool{}
 		for _, u := range a.CitedURLs {
 			// Engine text is untrusted: only a plain, sane http(s) URL ever
@@ -106,7 +122,7 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 			h := strings.TrimPrefix(strings.ToLower(p.Hostname()), "www.")
 			// A rival's own site is not an opportunity: nobody gets listed
 			// on a competitor's page (spec/28).
-			if seen[u] || m.Mentioned("", []string{u}) || competitorHost(h, r.Competitors) {
+			if seen[u] || m.Mentioned("", []string{u}) || competitorHost(h, r.Competitors) || underRival(rival, h) {
 				continue // ours, already counted for this one answer, or a rival's own host
 			}
 			seen[u] = true
@@ -117,6 +133,9 @@ func opportunities(r *Rating, m *match.Matcher) []Opportunity {
 				by[u], order = x, append(order, u)
 			}
 			x.o.Answers++
+			if res.Mentioned {
+				x.o.WithUs++
+			}
 			x.queries.add(res.Query)
 			x.engines.add(res.Engine)
 			for _, b := range rivals {
@@ -176,4 +195,46 @@ func Kind(raw string) string {
 		return "other"
 	}
 	return oppKind(host(raw), u.Path, "")
+}
+
+// advertiseLinks flags the top placement hosts that link an advertising page.
+// A cited page this run already read is used first; otherwise the host's
+// homepage is fetched once, since footers carry the link. A failed fetch
+// flags nothing: "not found" is not "does not sell" (spec/41 §3).
+func advertiseLinks(ctx context.Context, r *Rating, got map[string]crawl.PageResult, fetch func(context.Context, []string) map[string]crawl.PageResult) {
+	placement := func(o Opportunity) bool { return o.Kind == "listicle" || o.Kind == "other" }
+	link := map[string]string{}
+	home := map[string]string{} // homepage URL -> host
+	var homes []string
+	for _, o := range r.Opportunities {
+		if _, seen := link[o.Host]; seen || !placement(o) || len(link) == maxAdvertiseHosts {
+			continue
+		}
+		link[o.Host] = ""
+		for u, res := range got {
+			if res.Page.Advertise != "" && host(u) == o.Host {
+				link[o.Host] = res.Page.Advertise
+				break
+			}
+		}
+		if p, err := url.Parse(o.URL); err == nil && link[o.Host] == "" {
+			h := p.Scheme + "://" + p.Host + "/"
+			home[h] = o.Host
+			homes = append(homes, h)
+		}
+	}
+	if len(homes) > 0 {
+		ctx, cancel := context.WithTimeout(ctx, pageFetchBudget)
+		defer cancel()
+		for u, res := range fetch(ctx, homes) {
+			if res.Err == nil && home[u] != "" {
+				link[home[u]] = res.Page.Advertise
+			}
+		}
+	}
+	for i, o := range r.Opportunities {
+		if placement(o) {
+			r.Opportunities[i].Advertise = link[o.Host]
+		}
+	}
 }

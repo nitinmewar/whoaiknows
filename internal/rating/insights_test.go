@@ -85,8 +85,10 @@ func TestOnSiteTextConvertsOnlyAnswersThatReadTheSite(t *testing.T) {
 	if !ok || st.Converts != 0 || st.EstGain > 3 {
 		t.Fatalf("unstructured site keeps only the structure signals: %+v", st)
 	}
-	if !strings.HasPrefix(fixes[0].Key, "presence:") || fixes[0].Converts != 4 {
-		t.Fatalf("the presence fix should lead: %+v", fixes)
+	r.Opportunities = opportunities(r, m)
+	earn, _ := earnFix(r)
+	if all := keepFixes(append(fixes, earn)); all[0].Key != "presence" || all[0].Converts != 4 {
+		t.Fatalf("the earn fix should lead: %+v", all)
 	}
 	r.Signals.QuestionHeadings, r.Signals.CitableBlock = true, true
 	r.Overall = score.Compute(toScore(r.Results, ""), r.Signals)
@@ -216,10 +218,6 @@ func TestFixCandidatesHaveGainAndEvidence(t *testing.T) {
 	}
 	if f := byCat["technical/jsonld_org"]; f.EstGain != 2 {
 		t.Fatalf("jsonld gain should be 2 points (2/15 of 15%%): %+v", f)
-	}
-	pres, ok := byCat["presence/"]
-	if !ok || pres.Sources[0] != "reviews.example" || len(pres.Queries) != 3 || pres.EstGain < 20 {
-		t.Fatalf("presence fix: %+v", pres)
 	}
 	faq, _ := byKey(fixes, "faq")
 	if len(faq.Queries) != 1 || faq.Queries[0] != "cheap widgets" {

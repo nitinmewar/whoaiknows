@@ -290,3 +290,19 @@ func TestPagesFetchRobotsOncePerHost(t *testing.T) {
 		t.Fatalf("robots once, pages twice: robots=%d pages=%d", robots, pages)
 	}
 }
+
+// The first same-site link whose path or text says the site sells space,
+// absolute; another site's /advertise is not this site's (spec/41 §3).
+func TestExtractAdvertiseLink(t *testing.T) {
+	for _, c := range []struct{ html, want string }{
+		{`<a href="https://ads.example/advertise">Ads</a><footer><a href="/media">Advertise with us</a> <a href="/advertise">x</a></footer>`, "https://www.blog.example/media"},
+		{`<a href="https://other.example/advertise">Advertise</a><a href="mailto:ads@blog.example">Advertising</a>`, ""},
+		{`<a href="https://shop.blog.example/sponsorship">Partners</a>`, "https://shop.blog.example/sponsorship"},
+		{`<a href="/about">About</a><a href="/advertiser-terms">Terms</a>`, ""},
+		{`<p>No links at all.</p>`, ""},
+	} {
+		if got := extract("https://www.blog.example/post", []byte("<html><body>"+c.html+"</body></html>")).Advertise; got != c.want {
+			t.Errorf("%s: got %q want %q", c.html, got, c.want)
+		}
+	}
+}
