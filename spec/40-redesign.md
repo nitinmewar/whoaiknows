@@ -61,8 +61,8 @@ vertical ribs; everywhere else the page is flat ink.
    Caption: "This is the report. Yours is on your domain."
 3. **Every Monday.** Three columns: the score and who moved; the questions you
    lost and who won; the page written for each loss.
-4. **Price and guarantee.** Indie $29, Starter $79, Company $129 (from
-   `billing.Plans`). "First report within 24 hours. Not useful, refunded."
+4. **Price.** Indie $29, Starter $79, Company $129 (from
+   `billing.Plans`).
 5. **For and not for.** Two short lists.
 6. **Two founders.** A signed note. Footer.
 
