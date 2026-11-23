@@ -8,10 +8,13 @@
 // draws it. Never redrawn, recoloured teal,
 // or set in another face; smallest sizes are 20px tall (lockup), 16px (mark).
 
-export function Logo({ className, title = 'Who AI Knows' }: { className?: string; title?: string }) {
+// `markLast` sets the name first and the question mark after it. Only the
+// footer's large sign-off uses it (author, 2026-11-24); the lockup everywhere
+// else keeps the mark first.
+export function Logo({ className, title = 'Who AI Knows', markLast = false }: { className?: string; title?: string; markLast?: boolean }) {
   return (
     <svg className={className} viewBox="0 -785.7 7308.41 933.4" fill="currentColor" role={title ? 'img' : undefined} aria-label={title || undefined} aria-hidden={title ? undefined : true} xmlns="http://www.w3.org/2000/svg">
-      <g transform="translate(0 -785.7) scale(14.5844) translate(-0 -0)"><path d="M12 20.25A20 20 0 1 1 32 40.25L32 28.25A8 8 0 1 0 24 20.25ZM22 54.25a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z"/></g><g transform="translate(1025.41 0)"><g transform="scale(1 -1)">
+      <g transform={`translate(${markLast ? 6375.41 : 0} -785.7) scale(14.5844)`}><path d="M12 20.25A20 20 0 1 1 32 40.25L32 28.25A8 8 0 1 0 24 20.25ZM22 54.25a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z"/></g><g transform={`translate(${markLast ? 0 : 1025.41} 0)`}><g transform="scale(1 -1)">
 <path data-char="W" transform="translate(0 0)" d="M625 0 473 563 320 0H207L20 718H128L266 165L417 718H531L680 164L818 718H926L739 0Z"/>
 <path data-char="h" transform="translate(932 0)" d="M171 299V0H70V718H171V445Q229 540 333 540Q416 540 465.0 488.5Q514 437 514 343V0H413V309Q413 378 383.5 414.5Q354 451 298 451Q245 451 208.0 409.5Q171 368 171 299Z"/>
 <path data-char="o" transform="translate(1496 0)" d="M478.0 68.5Q404 -10 292.0 -10.0Q180 -10 106.0 68.5Q32 147 32.0 265.0Q32 383 106.0 461.5Q180 540 292.0 540.0Q404 540 478.0 461.5Q552 383 552.0 265.0Q552 147 478.0 68.5ZM181.0 129.5Q225 79 292.0 79.0Q359 79 403.5 129.5Q448 180 448.0 265.0Q448 350 403.5 400.0Q359 450 292.0 450.0Q225 450 181.0 400.0Q137 350 137.0 265.0Q137 180 181.0 129.5Z"/>

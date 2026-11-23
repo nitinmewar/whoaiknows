@@ -506,7 +506,7 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
             }>
               {engines.length} engines
             </FilterChip>
-            <IconButtonSquare label="How the score works" href="/#how"><CircleHelpIcon /></IconButtonSquare>
+            <IconButtonSquare label="How the score works" href="/#questions"><CircleHelpIcon /></IconButtonSquare>
             <Button asChild variant="outline" size="sm">
               <RouterLink to={report.to}>
                 {report.label === 'Full report' ? <ExternalLinkIcon /> : <LockIcon />}

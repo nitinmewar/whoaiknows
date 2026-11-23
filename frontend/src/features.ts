@@ -16,6 +16,8 @@ export type Feature = {
   desc: string // meta description
   h1: string
   lead: string
+  see: string // the hero's second button, which scrolls to the page's own body
+  close: string // the closing band's headline
   points: [string, string][]
   faq: [string, string][]
 }
@@ -29,11 +31,13 @@ export const FEATURES: Feature[] = [
     note: 'Which rival is named instead of you',
     desc: 'See which competitor ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews name instead of you, question by question, and what changed since last week.',
     h1: 'See which rival AI names instead of you.',
-    lead: 'When a buyer asks an AI assistant who to choose, one business is named first. We put your buyers’ questions to five assistants every Monday and show you, question by question, who took the answer.',
+    lead: 'Question by question, who five AI assistants name when your buyers ask.',
+    see: 'See who took your place',
+    close: 'Find out who AI names <em>instead of you</em>.',
     points: [
-      ['The questions you lose', 'Every question where an assistant named a rival and left you out. Each row shows the rival that led and how many of the five assistants agreed.'],
-      ['A page for each rival', 'The questions they win against you, the words assistants use when they recommend them, and the sites those answers read.'],
-      ['Change you can trust', 'Each rival’s count is compared with last week’s. A move smaller than the spread between two runs is labelled as noise, so you react only to a real change.'],
+      ['The questions you lose', 'Each question where a rival was named and you were not, with how many assistants agreed.'],
+      ['A page for each rival', 'What assistants say when they recommend them, in their own words.'],
+      ['Change you can trust', 'Every count is compared with last week’s, and a move too small to mean anything is labelled noise.'],
     ],
     faq: [
       ['How do you know who my competitors are?', 'We read your site and then the answers. Any business an assistant names beside you, or in your place, is counted. You can add and remove rivals on your own list, and your plan sets how many are tracked.'],
@@ -49,11 +53,13 @@ export const FEATURES: Feature[] = [
     note: 'The pages AI reads, and the ones without you',
     desc: 'The pages ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews cite for your buyers’ questions, ranked, with the ones that never mention you marked.',
     h1: 'See the pages AI reads before it answers your buyers.',
-    lead: 'An assistant searches the web and answers from a handful of pages. We rank the pages cited for your questions and mark the ones that never mention you. Those are the pages to get onto.',
+    lead: 'The pages assistants cite for your questions, ranked, with the ones that leave you out marked.',
+    see: 'See the pages AI reads',
+    close: 'See the pages AI reads <em>before it answers</em>.',
     points: [
-      ['The ranking', 'Up to 40 pages, ordered by how many answers cited them, each with its kind: a review site, a roundup, a community thread, a video.'],
-      ['Missing from you', 'The pages cited in answers that left you out. Homepages and reference documents are set aside, because nobody adds a vendor to a specification.'],
-      ['A draft for each page', 'One click writes the outreach message for a page, from the facts on your own site. When a site has an advertising page, the row links to it.'],
+      ['The ranking', 'Up to 40 pages, ordered by the answers that cited them, each with its kind.'],
+      ['Missing from you', 'The pages cited in answers that left you out. These are the ones to get onto.'],
+      ['A draft for each page', 'One click writes the outreach message, from the facts on your own site.'],
     ],
     faq: [
       ['Do you sell placement on these pages?', 'No. We show you the page and write the message. You send it yourself, or you buy the placement from the site directly.'],
@@ -69,11 +75,13 @@ export const FEATURES: Feature[] = [
     note: 'What to change, with the work written',
     desc: 'What to change so AI assistants name your business: fixes ranked by the answers each one reaches, with the page, passage or outreach message drafted for you.',
     h1: 'Know what to change so AI names you.',
-    lead: 'Every run ends in a short list of fixes, ranked by how many answers each one reaches. Each fix comes with the work drafted: the page, the passage or the outreach message.',
+    lead: 'A short list of fixes after every run, each with the work already drafted.',
+    see: 'See a fix, written',
+    close: 'Get the fix <em>written</em>, with the work done.',
     points: [
-      ['Ranked by reach', 'A fix says how many of this run’s answers it reaches. “Reaches 14 of 50 answers” is a count from your own run. We do not promise points.'],
-      ['Built from your run', 'Every fix comes from your own answers and pages. A fix about other sites points at pages assistants cited this week. We also visit your site as GPTBot, ClaudeBot and PerplexityBot, and tell you when one of them is blocked.'],
-      ['Drafted in one click', 'A rewrite of your page in the blocks assistants quote, an outreach message, or text that is ready to paste. Nothing is published or sent for you.'],
+      ['Ranked by reach', 'Each fix says how many of this run’s answers it reaches. A count, not a promise.'],
+      ['Built from your run', 'We visit your site as GPTBot, ClaudeBot and PerplexityBot, and tell you when one is blocked.'],
+      ['Drafted in one click', 'Your page rewritten in the blocks assistants quote. You paste it; nothing is published for you.'],
     ],
     faq: [
       ['Do you guarantee a fix works?', 'No. Mark a fix done, and next Monday’s run shows whether the answers changed.'],
@@ -89,11 +97,13 @@ export const FEATURES: Feature[] = [
     note: 'The same questions, asked every Monday',
     desc: 'Track whether ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews name your business: the same buyer questions asked every Monday, with what changed.',
     h1: 'Track what AI says about you, every Monday.',
-    lead: 'The same buyer questions go to ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews each week. You see your score, who was named, and what changed since the last run.',
+    lead: 'The same buyer questions, asked of five assistants every Monday, with what changed.',
+    see: 'See ten Mondays',
+    close: 'See what moved, <em>every Monday</em>.',
     points: [
-      ['The same questions each week', 'Your questions stay the same from run to run, so this Monday compares with last Monday.'],
-      ['What moved, and whether it is real', 'Two ratings of one site on the same day can differ by about 4 points. We show each change and say when it sits inside that spread.'],
-      ['A report in your inbox', 'A Monday email with your score, how many answers named you, and the fix to start with.'],
+      ['The same questions each week', 'Your questions stay the same, so this Monday compares with last Monday.'],
+      ['What moved, and whether it is real', 'Each change is shown, and marked when it is too small to be real.'],
+      ['A report in your inbox', 'One Monday email: your score, the answers that named you, and the fix to start with.'],
     ],
     faq: [
       ['Which assistants do you ask?', 'ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews. Each question goes to all five, with live web search.'],

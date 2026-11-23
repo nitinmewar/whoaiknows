@@ -39,45 +39,63 @@ export function Note({ children, tone }: { children: ReactNode; tone?: 'error' }
   )
 }
 
-// The page's head row: the topic named in the margin, the sentence beside it,
-// the body under it. The head is two-tone — the fact in ink, what it means in
-// grey — which is how every headline on the landing carries two clauses without
-// a second weight. Below `md` the margin column folds on top.
-export function AuthHead({ label, head, lead, note, children }: {
-  label: string; head: string; lead?: string; note?: ReactNode; children?: ReactNode
+// The page's head, in the landing's system (2026-11-24): the topic as a teal
+// kicker, the headline at the landing's weight with its second clause in the
+// accent, the body under it. Three shapes, by `layout`:
+//   'card'  one centred column, for the sign-in forms
+//   'wide'  a centred head over a wide body, for the blog index
+//   'read'  a reading column, for an article
+// A page with a `note` (the legal pages' section list) keeps its margin
+// column, so the note has room to stick.
+const WIDTH = { card: '30rem', wide: '64rem', read: '44rem' } as const
+export function AuthHead({ label, head, lead, note, layout = 'card', children }: {
+  label: string; head: string; lead?: string; note?: ReactNode; layout?: keyof typeof WIDTH; children?: ReactNode
 }) {
   const t = useTokens()
+  const centred = !note && layout !== 'read'
+  const kicker = <Typography sx={{ fontSize: 14, fontWeight: 600, color: t.you, mb: 1.75 }}>{label}</Typography>
+  const title = (
+    <Typography
+      variant="h1" component="h1"
+      sx={{ fontSize: layout === 'card' && !note ? 'clamp(1.875rem, 1.3rem + 1.8vw, 2.75rem)' : 'clamp(2.125rem, 1.3rem + 2.6vw, 3.5rem)', fontWeight: 500, lineHeight: 1.06, letterSpacing: '-0.035em', textWrap: 'balance', maxWidth: centred ? '20ch' : '22ch', mx: centred ? 'auto' : 0 }}
+    >
+      {head}{lead && <Box component="span" sx={{ color: t.you }}> {lead}</Box>}
+    </Typography>
+  )
+  if (!note) {
+    return (
+      <Box sx={{ maxWidth: layout === 'card' ? '44rem' : WIDTH[layout], mx: 'auto' }}>
+        <Box sx={{ textAlign: centred ? 'center' : 'left' }}>{kicker}{title}</Box>
+        <Box sx={{ maxWidth: WIDTH[layout], mx: 'auto' }}>{children}</Box>
+      </Box>
+    )
+  }
   return (
     <Box sx={{
       display: 'grid', gap: { xs: 2.5, md: 0 },
-      gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 14rem) minmax(0, 1fr)' },
-      columnGap: { md: 'clamp(3rem, 7vw, 7rem)' },
-      maxWidth: '64rem',
+      // the page's full container, as every other public page uses it
+      gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 3fr) minmax(0, 9fr)' },
+      columnGap: { md: '24px' },
     }}>
       <Box>
-        <Label>{label}</Label>
+        {kicker}
         {/* as tall as the column, so a note that sticks (the legal pages' section list) has room to travel */}
-        {note && <Box sx={{ mt: 2, display: { xs: 'none', md: 'block' }, height: 'calc(100% - 3rem)' }}>{note}</Box>}
+        <Box sx={{ mt: 2, display: { xs: 'none', md: 'block' }, height: 'calc(100% - 3rem)' }}>{note}</Box>
       </Box>
       <Box sx={{ minWidth: 0 }}>
-        <Typography
-          variant="h1" component="h1"
-          sx={{ fontSize: 'clamp(1.875rem, 1.2rem + 2.2vw, 2.875rem)', lineHeight: 1.1, letterSpacing: '-0.022em', textWrap: 'balance', maxWidth: '22ch' }}
-        >
-          {head}{lead && <Box component="span" sx={{ color: t.faint }}> {lead}</Box>}
-        </Typography>
-        {note && <Box sx={{ mt: 2.5, display: { xs: 'block', md: 'none' } }}>{note}</Box>}
+        {title}
+        <Box sx={{ mt: 2.5, display: { xs: 'block', md: 'none' } }}>{note}</Box>
         {children}
       </Box>
     </Box>
   )
 }
 
-// The rule that opens the form: ink, because it says "the thing itself starts
-// here". The hairline is for separating rows.
+// The form sits on a card, as every piece on the landing does.
 const formSx = {
-  mt: { xs: 4, md: 5 }, pt: { xs: 3, md: 3.5 }, maxWidth: '28rem',
-  borderTop: 1, borderColor: 'text.primary',
+  mt: { xs: 4, md: 5 }, p: { xs: 3, md: 4 }, textAlign: 'left',
+  borderRadius: '20px', backgroundColor: 'background.paper',
+  boxShadow: '0 0 0 1px rgba(28,25,21,.08), 0 30px 60px -36px rgba(28,25,21,.35)',
 } as const
 
 // The landing's field: 52px tall (48 on a phone), the field colour a step off
