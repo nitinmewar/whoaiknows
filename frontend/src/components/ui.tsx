@@ -62,8 +62,8 @@ export function PageLink({ url, host }: { url: string; host: string }) {
     </>
   )
   return href
-    ? <Link href={href} target="_blank" rel="noopener noreferrer nofollow" sx={{ minWidth: 0, wordBreak: 'break-all' }}>{inner}</Link>
-    : <Typography component="span" sx={{ minWidth: 0, wordBreak: 'break-all' }}>{inner}</Typography>
+    ? <Link href={href} target="_blank" rel="noopener noreferrer nofollow" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{inner}</Link>
+    : <Typography component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{inner}</Typography>
 }
 
 export function Card({ children, sx, ...rest }: React.ComponentProps<typeof Paper>) {
@@ -229,7 +229,11 @@ export function PageHead({ title, lead, action }: {
     <>
       <header
         data-pagehead="1"
-        className="sticky top-[53px] z-[3] flex min-h-14 min-w-0 flex-wrap items-center justify-between gap-3 border-b border-rule bg-background py-2 md:top-0"
+        // The band and its rule run the full width of the column, from the
+        // rail to the window's edge, whatever the content's max width is: both
+        // are drawn by pseudo-elements a window wide, clipped by the column
+        // (AppLayout sets overflow-x: clip on it).
+        className="sticky top-[53px] isolate z-[3] flex min-h-14 min-w-0 flex-wrap items-center justify-between gap-3 py-2 before:absolute before:inset-y-0 before:left-1/2 before:-z-10 before:w-screen before:-translate-x-1/2 before:bg-background after:absolute after:bottom-0 after:left-1/2 after:w-screen after:-translate-x-1/2 after:border-b after:border-rule md:top-0"
       >
         <h1 className="min-w-0 text-xl font-medium leading-snug tracking-[-0.005em]">{title}</h1>
         {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
@@ -352,7 +356,7 @@ export function BrandMark({ name, size = 20, own }: { name: string; size?: numbe
   )
 }
 
-function initials(name: string): string {
+export function initials(name: string): string {
   const clean = name.trim().replace(/^www\./, '')
   const host = clean.split('.')[0] ?? clean
   const words = clean.includes('.') ? [host] : clean.split(/\s+/).slice(0, 2)

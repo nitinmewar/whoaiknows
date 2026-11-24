@@ -331,7 +331,7 @@ export const lockedScreens: Record<string, LockedScreen> = {
     },
   },
   '/app/queries': {
-    title: 'Queries',
+    title: 'Questions',
     icon: 'queries',
     noSite: 'The buyer questions we put to the assistants every Monday, in the words your buyers actually use.',
     noRun: {

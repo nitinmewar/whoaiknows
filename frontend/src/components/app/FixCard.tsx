@@ -174,7 +174,7 @@ function meta(f: Fix, attempted: number): string[] {
 export function FixCard({ lead, ...p }: Props & { lead?: boolean }) {
   const f = p.fix
   return (
-    <article className="min-w-0 rounded-md border border-rule bg-card p-4 md:p-5">
+    <article className="h-full min-w-0 rounded-md border border-rule bg-card p-4 md:p-5">
       <div className="flex min-w-0 items-baseline gap-3">
         <h3 className={cn('min-w-0 flex-1 font-medium leading-snug', lead ? 'text-lg' : 'text-base')}>{f.Title}</h3>
       </div>
@@ -264,16 +264,17 @@ function FixBody({ fix: f, rating, domain, done, onChange, diagnoses }: Props) {
 
   return (
     <Collapsible open={pasteOpen} onOpenChange={setPasteOpen} className="min-w-0">
-      {f.Detail && <p className="mt-3 max-w-[72ch] text-sm text-muted-foreground">{f.Detail}</p>}
+      {f.Detail && <><p className="mt-4 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">What we found</p><p className="mt-1 max-w-[72ch] text-[15px] leading-snug">{f.Detail}</p></>}
 
+      {qs.length > 0 && <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">{qs.length === 1 ? 'The question it reaches' : 'The questions it reaches'}</p>}
       {qs.length > 0 && (
-        <ul className="mt-3 min-w-0 space-y-1 text-sm">
+        <ul className="mt-1 min-w-0 divide-y divide-rule text-sm">
           {shownQs.map((q) => {
             const winner = diagBy.get(q)?.Winners?.[0]
             return (
-              <li key={q} className="min-w-0 break-words">
-                &ldquo;{q}&rdquo;
-                {winner && <span className="text-muted-foreground"> · {winner} is named there</span>}
+              <li key={q} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 py-1.5">
+                <span className="min-w-0 break-words">{q}</span>
+                {winner && <span className="flex-none text-[13px] text-muted-foreground">{winner} is named</span>}
               </li>
             )
           })}
@@ -288,7 +289,7 @@ function FixBody({ fix: f, rating, domain, done, onChange, diagnoses }: Props) {
         </ul>
       )}
       {/* "Likely:" and only when we read the page (spec/26 §0). */}
-      {likely && <p className="mt-2 max-w-[72ch] text-sm text-muted-foreground">Likely: {likely}</p>}
+      {likely && <><p className="mt-4 font-mono text-[11px] uppercase tracking-[0.06em] text-muted-foreground">Likely cause</p><p className="mt-1 max-w-[72ch] text-[15px] leading-snug">{likely}</p></>}
 
       <p className="mt-3 min-w-0 break-words text-[13px] text-muted-foreground">
         {target ? (
@@ -303,7 +304,7 @@ function FixBody({ fix: f, rating, domain, done, onChange, diagnoses }: Props) {
       {/* Marking one done queues a re-crawl and freezes the baseline, so it
           needs a live plan. A plan that ended can still take a fix back —
           DELETE queues nothing — so only the arm that spends is locked. */}
-      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+      <div className="mt-5 flex min-w-0 flex-wrap items-center gap-2 border-t border-rule pt-4">
         {action}
         {art && pasteOpen && <CopyLine text={art.body} />}
         {entitled || done ? (

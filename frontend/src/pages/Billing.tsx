@@ -4,7 +4,9 @@ import { Alert, Box, Button, Stack, Typography } from '@mui/material'
 import type { SxProps, Theme } from '@mui/material/styles'
 import { useApp } from '../AppLayout'
 import { Card, PageHead, Tag } from '../components/ui'
-import { ApiError, allEngines, billingCheckout, billingPortal } from '../api'
+import { ApiError, allEngines, billingCheckout, billingPortal, getCompetitors, getQueries } from '../api'
+import { InsetGroup } from '../components/app/blocks'
+import { Stat } from './RatingPages'
 import { PLANS, PICK, amount, period, planFor, planMeta, pickedPlan, startPlanLabel } from '../plan'
 import { busyAction, BusyRing } from '../components/busy'
 import { mono, useTokens } from '../theme'
@@ -24,6 +26,16 @@ export default function BillingPage() {
   // reads as the page having started two checkouts.
   const [opening, setOpening] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  // How much of the plan is in use: the two caps the server enforces.
+  const [used, setUsed] = useState<{ queries: number; rivals: number } | null>(null)
+  useEffect(() => {
+    if (!me.site || !paid) return
+    let cancelled = false
+    Promise.all([getQueries(), getCompetitors()])
+      .then(([q, c]) => { if (!cancelled) setUsed({ queries: q.queries.length, rivals: c.competitors.length }) })
+      .catch(() => { /* the caps alone still read correctly */ })
+    return () => { cancelled = true }
+  }, [me.site, paid])
 
   // Polar's SuccessURL is /app/billing?paid=1, and the webhook that actually
   // flips `entitled` lands a few seconds after the redirect. Read here means
@@ -74,12 +86,13 @@ export default function BillingPage() {
           that existed so the number would live in one place. */}
       <PageHead
         title="Billing"
-        lead="Your buyer questions, asked of the assistants every Monday, with the pages they cite read for you and the fix written out. The first run starts as soon as you approve your questions, then one every Monday, plus up to three you start yourself each week, one a day. Cancel any time."
+        lead={paid ? undefined : "Your buyer questions, asked of the assistants every Monday, with the pages they cite read for you and the fix written out. Cancel any time."}
       />
 
       <CurrentPlan
         u={u}
         plan={plan}
+        used={used}
         busy={busy}
         err={err}
         onPortal={() => go(billingPortal)}
@@ -114,9 +127,10 @@ export default function BillingPage() {
 // four states' worth of wording with the two facts a billing page exists to
 // carry — which plan, how much — left out, on the only screen that could
 // answer them. `u.plan` and the PLANS table were already loaded.
-function CurrentPlan({ u, plan, busy, err, onPortal, awaitingWebhook, confirmTimedOut, confirmBusy, onConfirmRefresh }: {
+function CurrentPlan({ u, plan, used, busy, err, onPortal, awaitingWebhook, confirmTimedOut, confirmBusy, onConfirmRefresh }: {
   u: ReturnType<typeof useApp>['me']['user']
   plan: ReturnType<typeof planMeta>
+  used: { queries: number; rivals: number } | null
   busy: boolean
   err: string | null
   onPortal: () => void
@@ -140,7 +154,8 @@ function CurrentPlan({ u, plan, busy, err, onPortal, awaitingWebhook, confirmTim
           : null
 
   return (
-    <Card sx={{ p: 3 }}>
+    <Card sx={{ p: 0, overflow: 'hidden' }}>
+      <Box sx={{ p: 3 }}>
       <Stack
         direction="row"
         sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}
@@ -197,14 +212,21 @@ function CurrentPlan({ u, plan, busy, err, onPortal, awaitingWebhook, confirmTim
             Payment is handled by Polar. We never see your card.
           </Typography>
         </Box>
-        {tier && (
-          <Ladders sx={{ width: { xs: 1, md: 360 }, flex: 'none' }}>
-            <Ladder k="Buyer questions" v={tier.queries} />
-            <Ladder k="Rivals" v={`Up to ${tier.rivals}, you choose`} />
-            <Ladder k="AI assistants" v={allEngines} />
-          </Ladders>
-        )}
       </Stack>
+      </Box>
+      {/* What the plan holds and how much of it is in use. */}
+      {tier && (
+        <div className="border-t border-rule">
+          <InsetGroup min={170}>
+            <Stat label="Buyer questions" value={used ? used.queries : tier.queries} unit={used ? `of ${tier.queries}` : undefined}
+              note={used ? (used.queries < tier.queries ? `Room for ${tier.queries - used.queries} more` : 'All in use') : 'Asked every run'} />
+            <Stat label="Rivals tracked" value={used ? used.rivals : tier.rivals} unit={used ? `of ${tier.rivals}` : undefined}
+              note={used ? (used.rivals < tier.rivals ? `Room for ${tier.rivals - used.rivals} more` : 'All in use') : 'You choose them'} />
+            <Stat label="AI assistants" value={allEngines} note="Every question, every assistant" />
+            <Stat label="Runs" value="Weekly" note="Mondays, plus one a day you start" />
+          </InsetGroup>
+        </div>
+      )}
     </Card>
   )
 }

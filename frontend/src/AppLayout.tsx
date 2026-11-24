@@ -81,7 +81,7 @@ const groups: { label: string; items: { label: string; to: string; icon: ReactNo
     label: 'Visibility',
     items: [
       { label: 'Overview', to: '/app', end: true, icon: <LayoutGridIcon /> },
-      { label: 'Queries', to: '/app/queries', icon: <ListIcon /> },
+      { label: 'Questions', to: '/app/queries', icon: <ListIcon /> },
       { label: 'Competitors', to: '/app/competitors', icon: <UsersIcon /> },
       { label: 'Sources', to: '/app/sources', icon: <GlobeIcon /> },
       { label: 'Perception', to: '/app/perception', icon: <SmileIcon /> },
@@ -216,7 +216,7 @@ function Cell({ children, label, to, onClick, active }: {
   children: ReactNode; label: string; to?: string; onClick?: () => void; active?: boolean
 }) {
   const cls = cn(
-    'flex h-12 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 border-0 border-r border-solid border-rule text-xs last-of-type:border-r-0',
+    'flex h-12 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 border-0 border-r border-solid border-rule text-[13px] last-of-type:border-r-0',
     // See IconButtonSquare in components/ui.tsx for why the `!` is here.
     'hover:bg-sunken hover:text-ink [&_svg]:size-4!',
     active ? 'bg-sunken text-ink' : 'text-muted-foreground'
@@ -510,7 +510,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
         </SheetContent>
       </Sheet>
 
-      <div className="min-w-0" style={{ paddingLeft: 'var(--wk-rail-pad, 0)' }}>
+      <div className="min-w-0 overflow-x-clip" style={{ paddingLeft: 'var(--wk-rail-pad, 0)' }}>
         <div className="mx-auto min-w-0 max-w-[1280px] px-4 pb-8 md:px-6 md:pb-10">
           {/* The phone's top bar: the sheet's handle, and the identity the
               rail carries everywhere else. Sticky, so the page header below
@@ -550,7 +550,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
               own top band, and the two make one bar across the app. Pushing
               it down by the inset would break that seam on every route to
               give a banner air on three of them. */}
-          <main className="min-w-0 pt-6 [&>[data-pagehead]:first-child]:-mt-6">
+          <main className="min-w-0 pt-6 [&>[data-pagehead]:first-child]:-mt-6 [&>*:first-child>[data-pagehead]:first-child]:-mt-6">
             {/* Two nags for the same fact never appear together. A locked
                 screen already says "starts with a plan" and carries the
                 button, and the Billing page is the thing the banner points

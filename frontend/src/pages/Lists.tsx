@@ -12,6 +12,7 @@ import {
   type RetiredQuery, type Scout,
 } from '../api'
 import { busyAction } from '../components/busy'
+import { QuestionTable } from '../components/app/QuestionTable'
 
 // One measure for every settings surface, so two sections stacked on a page
 // share an edge instead of ending 150px apart.
@@ -24,7 +25,10 @@ const same = (a: Item[], b: Item[]) => a.length === b.length && a.every((x, i) =
 
 // One editor for both lists. The whole list is sent on save and the stored
 // list comes back, so what is on screen after saving is what the server has.
-function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page', refresh, load, save, extra }: {
+function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page', refresh, load, save, extra, table }: {
+  // Draws the list in place of the plain rows: the Queries page shows each
+  // question with its results. Returns null to fall back to the plain rows.
+  table?: (list: { texts: string[]; remove: (text: string) => void }) => ReactNode
   title: string
   lead: string
   max: number
@@ -99,15 +103,15 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
   return (
     <Stack sx={level === 'page'
       // Same rule as Billing: the band spans the column, the body does not.
-      ? { gap: 2, '& > *': { maxWidth: SETTINGS_W }, '& > header': { maxWidth: 'none' } }
-      : { gap: 2, maxWidth: SETTINGS_W }}>
+      ? { gap: 2 }
+      : { gap: 2 }}>
       {/* At page level this is the page's own header band; demoted into
           another page it stays an ordinary section heading. */}
       {level === 'page' ? (
         <PageHead
           title={title}
           lead={lead}
-          action={<Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', ...tabular }}>{items.length} of {max}</Typography>}
+          action={<Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', ...tabular }}>{items.length} of {max} on your plan</Typography>}
         />
       ) : (
         <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
@@ -134,7 +138,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
         </Alert>
       )}
 
-      <Group>
+      {table?.({ texts: items.map((x) => x.text), remove: (text) => setItems(items.filter((x) => x.text !== text)) }) ?? <Group>
         {items.length === 0 ? (
           <Typography color="text.secondary" sx={{ p: 2 }}>Nothing tracked yet. Add your first {noun} below.</Typography>
         ) : (
@@ -157,7 +161,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
             </Row>
           ))
         )}
-      </Group>
+      </Group>}
 
       <Stack component="form" onSubmit={add} direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1 }}>
         <TextField
@@ -173,7 +177,8 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
       </Stack>
 
       {err && <Alert severity="error">{err}</Alert>}
-      <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5 }}>
+      {/* Shown only when there is something to save, or to say it was saved. */}
+      <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, display: dirty || busy || flash ? 'flex' : 'none' }}>
         <Button variant="contained" onClick={submit} {...busyAction(busy, 'Saving', 'Save changes')} disabled={!dirty || busy} />
         {dirty && <Typography variant="body2" color="text.secondary">Unsaved changes.</Typography>}
         {flash && !dirty && <Typography variant="body2" sx={{ color: 'success.main' }}>Saved.</Typography>}
@@ -251,6 +256,7 @@ function scoutLine(s: Scout): string {
 function WorthTracking({ add, has, full }: { add: (text: string) => void; has: (text: string) => boolean; full: boolean }) {
   const { row } = useSiteRating()
   const scouts = row?.rating?.Scouts ?? []
+  if (!scouts.length) return null // no blank card
   return (
     <Box sx={{ mt: 2 }}>
       {/* A page-level list section on a settings page, so it is a Group like
@@ -259,11 +265,9 @@ function WorthTracking({ add, has, full }: { add: (text: string) => void; has: (
           the container rather than loose under the heading. */}
       <Group
         title="Worth tracking"
-        lead="Fresh questions the last run asked beside your list, to show you what the engines do with them. They are never in your score. Track one and it is measured from the next run."
+        lead="Other questions buyers ask, tried in the last run to show who gets named. They are not in your score. Track one and it is measured from the next run."
       >
-        {scouts.length === 0 ? (
-          <Typography color="text.secondary" sx={{ p: 2 }}>No scouts yet; they arrive with the next weekly run.</Typography>
-        ) : scouts.map((s) => (
+        {scouts.map((s) => (
           <Row
             key={s.Query}
             trailing={
@@ -284,6 +288,20 @@ function WorthTracking({ add, has, full }: { add: (text: string) => void; has: (
   )
 }
 
+// How each tracked question did in the latest run: a mark per assistant and
+// who was named most. The same table the Overview shows, beside the list it
+// is about.
+function QuestionResults({ texts, remove }: { texts: string[]; remove: (text: string) => void }) {
+  const { row } = useSiteRating()
+  const r = row?.rating
+  if (!r || !r.Results.length || !texts.length) return null
+  return (
+    <Group>
+      <QuestionTable r={r} edit={{ questions: texts, onRemove: remove }} />
+    </Group>
+  )
+}
+
 export function QueriesPage() {
   const { me } = useApp()
   // The caps are the account's plan's, not the app's. plan.ts holds the table.
@@ -293,14 +311,15 @@ export function QueriesPage() {
   // list, so it lives on Settings now and the page is one thing again.
   return (
     <ListEditor
-      title="Queries"
-      lead="What a buyer types into an AI assistant, in their own words and with their situation. Every weekly run asks each of these on every engine. Suggested ones came from your rating or a run's top-up; edit freely."
+      title="Questions"
+      lead="What a buyer types into an AI assistant, in their own words. Every weekly run asks each of these on every assistant."
       max={caps.queries}
       maxLen={200}
-      placeholder="I'm a freelance designer with 20 clients. What should I use for invoicing?"
-      noun="query"
+      placeholder="A question, the way your buyer would type it"
+      noun="question"
       load={loadQueries}
       save={saveQueries}
+      table={(list) => <QuestionResults {...list} />}
       extra={(list) => <WorthTracking {...list} />}
     />
   )

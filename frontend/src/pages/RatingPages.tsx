@@ -6,14 +6,16 @@ import { ChevronDownIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { cn } from '@/lib/utils'
-import { FixCard, FixRow } from '../components/app/FixCard'
+import { FixCard } from '../components/app/FixCard'
+import { InsetGroup, Panel } from '../components/app/blocks'
 import { useApp, useSiteRating } from '../AppLayout'
-import { BrandRow, Card, Eyebrow, PageHead, Scroller, Tag, tabular } from '../components/ui'
+import { BrandRow, Card, Eyebrow, MetricTabs, PageHead, Scroller, Tag, tabular } from '../components/ui'
 import BotMatrix from '../components/BotMatrix'
 import { EarnSection } from '../components/Earn'
 import { NoSite } from './Lists'
 import {
-  getFixesDone, pagePath, safeURL, sourceTypeLabel,
+  engineShort,
+  bucketLabel, getFixesDone, pagePath, safeURL, sourceTypeLabel,
   type Fix, type Fixes, type PageNote, type Rating,
 } from '../api'
 import { converts, rankFixes, unreadLine } from '../overview'
@@ -46,7 +48,11 @@ export function RatingGate({ children }: { children: (r: Rating, full: string, r
 
 export { PageHead }
 
+// Shown from the small breakpoint up: a phone gets the columns that matter.
+const smUp = { display: { xs: 'none', sm: 'table-cell' } } as const
+
 export function SourcesPage() {
+  const [srcTab, setSrcTab] = useState<'all' | 'others' | 'own'>('all')
   const t = useTokens()
   const { me } = useApp()
   return (
@@ -67,18 +73,32 @@ export function SourcesPage() {
         for (const pg of pages) byHost.set(pg.Host, [...(byHost.get(pg.Host) ?? []), pg])
         const read = pages.filter((pg) => pg.Fetched).length
         return (
-          <Stack sx={{ gap: 2.5 }}>
+          <Stack sx={{ gap: 2 }}>
             <PageHead
               title="Sources"
-              lead={`Every page the engines cited when answering your prompts, most cited first. ${total ? `${own} of ${total} citations point at you.` : ''} ${
-                pages.length ? `This run read ${read} of the ${pages.length} pages cited most, and says why each one wins.` : 'The move column is how to get onto each one.'
-              }`}
-              action={<MuiButton component={RouterLink} to={report.to} variant="outlined" size="small">{report.label}</MuiButton>}
+              action={
+                <>
+                  <Typography sx={{ display: { xs: 'none', sm: 'block' }, fontSize: 13, color: 'text.secondary' }}>Every site the assistants cited for your questions</Typography>
+                  <MuiButton component={RouterLink} to={report.to} variant="outlined" size="small">{report.label}</MuiButton>
+                </>
+              }
             />
+            {sources.length > 0 && (
+              <Panel bodyClassName="p-0">
+                <InsetGroup min={pages.length ? 170 : 110}>
+                  <Stat label="Sites cited" value={sources.length} note="Across every answer this run" />
+                  <Stat label="Links to your site" value={own} unit={`of ${total} links`} note={total ? `${Math.round((100 * own) / total)}% of every link the assistants gave` : undefined} />
+                  <Stat label="Cited most" value={sources[0].Count} unit="citations" note={sources[0].Host} />
+                  {pages.length > 0 && <Stat label="Pages read for you" value={read} unit={`of ${pages.length}`} note="We read the most-cited pages and say why each wins" />}
+                </InsetGroup>
+              </Panel>
+            )}
+            {sources.length > 0 && (
+              <Box><MetricTabs value={srcTab} onChange={setSrcTab} size="sm"
+                options={[{ value: 'all' as const, label: `All ${sources.length}` }, { value: 'others' as const, label: `Other sites ${sources.filter((x) => !x.Own).length}` }, { value: 'own' as const, label: `Yours ${sources.filter((x) => x.Own).length}` }]} /></Box>
+            )}
             {r.Pages == null && sources.length > 0 && (
-              <Alert severity="info">
-                A tracked run reads the pages the engines cite most and says what each one has that yours does not. That arrives with your next run.
-              </Alert>
+              <Typography variant="body2" color="text.secondary">Your next run also reads the most-cited pages and says what each has that yours does not.</Typography>
             )}
             {sources.length ? (
               <Card sx={{ p: 0, overflow: 'hidden' }}>
@@ -89,39 +109,44 @@ export function SourcesPage() {
                   <Table size="small">
                     <TableHead>
                       <TableRow>
-                        <TableCell sx={{ width: 28 }}>#</TableCell>
+                        <TableCell sx={{ width: 28, ...smUp }}>#</TableCell>
                         <TableCell>Site</TableCell>
-                        <TableCell>Type</TableCell>
-                        <TableCell align="right">Cited</TableCell>
-                        <TableCell sx={{ width: '45%' }}>Your move</TableCell>
+                        <TableCell sx={smUp}>Type</TableCell>
+                        <TableCell sx={{ width: { sm: 190 } }}>Cited</TableCell>
+                        <TableCell sx={{ width: '38%', ...smUp }}>Your move</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {sources.map((s, i) => (
+                      {sources.filter((x) => srcTab === 'all' || (srcTab === 'own') === x.Own).map((s, i) => (
                         // Bar-in-row: the row's own background is this site's
                         // share of every citation in the run, so the shape of
                         // the list is readable before a single number is. The
                         // hairlines stay because these rows run to several
                         // lines — Dub can drop them because its rows are one.
-                        <TableRow key={s.Host} data-barrow="1" sx={{
-                          background: `linear-gradient(to right, ${s.Own ? t.youWash : t.sunken} ${barPct(s.Count)}%, transparent ${barPct(s.Count)}%)`,
-                        }}>
-                          <TableCell sx={{ color: 'text.disabled', ...tabular }}>{i + 1}</TableCell>
+                        <TableRow key={s.Host}>
+                          <TableCell sx={{ color: 'text.disabled', ...tabular, ...smUp }}>{i + 1}</TableCell>
                           <TableCell sx={{ whiteSpace: 'normal' }}>
                             <BrandRow name={s.Host} own={s.Own} bold={s.Own} wrap />
                             {/* The page, not just the host: this is where the work happens. */}
                             <Stack sx={{ gap: 0.25, mt: 0.5, ml: 3.5 }}>
                               {(s.URLs ?? []).map(safeURL).filter((u): u is string => !!u).map((u) => (
-                                <Link key={u} href={u} target="_blank" rel="noopener noreferrer nofollow" variant="caption" sx={{ wordBreak: 'break-all' }}>
+                                <Link key={u} href={u} target="_blank" rel="noopener noreferrer nofollow" variant="caption" sx={{ overflowWrap: 'anywhere' }}>
                                   {pagePath(u)}
                                 </Link>
                               ))}
                             </Stack>
                             {(byHost.get(s.Host) ?? []).map((pg) => <ReadPage key={pg.URL} page={pg} you={r.Profile.name} />)}
+                            {/* On a phone the move sits under its site: it is the point of the row. */}
+                            <Typography sx={{ display: { xs: 'block', sm: 'none' }, mt: 0.75, fontSize: 14, color: 'text.secondary' }}>{s.Own ? 'Already citing you. Keep those pages current.' : s.Action}</Typography>
                           </TableCell>
-                          <TableCell><Tag tone={s.Own ? 'you' : 'neutral'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
-                          <TableCell align="right" sx={tabular}>{s.Count}</TableCell>
-                          <TableCell sx={{ whiteSpace: 'normal', color: 'text.secondary' }}>{s.Own ? 'Already citing you. Keep those pages current.' : s.Action}</TableCell>
+                          <TableCell sx={smUp}><Tag tone={s.Own ? 'you' : 'neutral'}>{s.Own ? 'Yours' : (sourceTypeLabel[s.Type] ?? s.Type) || 'Other'}</Tag></TableCell>
+                          <TableCell sx={{ ...tabular, verticalAlign: 'top' }}>
+                            <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minHeight: 24 }}>
+                              <Box sx={{ flex: 1, minWidth: { xs: 40, sm: 0 }, height: { xs: 3, sm: 6 }, borderRadius: 99, bgcolor: t.sunken, overflow: 'hidden' }}><Box sx={{ width: `${barPct(s.Count)}%`, height: '100%', borderRadius: 99, bgcolor: s.Own ? t.you : t.faint }} /></Box>
+                              <Box component="span" sx={{ minWidth: 20, textAlign: 'right' }}>{s.Count}</Box>
+                            </Stack>
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'normal', color: 'text.secondary', ...smUp }}>{s.Own ? 'Already citing you. Keep those pages current.' : s.Action}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -179,7 +204,7 @@ function ReadPage({ page: pg, you }: { page: PageNote; you: string }) {
           {(pg.What || pg.Why || pg.Do) ? (
             <Stack sx={{ gap: 0.75, mt: 0.75 }}>
               {pg.What && <Typography variant="body2">{pg.What}</Typography>}
-              {pg.Why && <Box><Eyebrow>Why engines cite it</Eyebrow><Typography variant="body2" color="text.secondary">{pg.Why}</Typography></Box>}
+              {pg.Why && <Box><Eyebrow>Why assistants cite it</Eyebrow><Typography variant="body2" color="text.secondary">{pg.Why}</Typography></Box>}
               {pg.Do && <Box><Eyebrow>Your move</Eyebrow><Typography variant="body2">{pg.Do}</Typography></Box>}
             </Stack>
           ) : (
@@ -199,9 +224,10 @@ export function UnreadNote({ r, at }: { r: Rating; at?: string }) {
   const line = unreadLine(r, at)
   if (!line) return null
   return (
-    <div className="min-w-0">
-      <p className="max-w-[60ch] text-lg leading-relaxed">{line}</p>
-      <Button asChild variant="link" size="sm" className="mt-1 px-0">
+    // A notice, not a headline: one line of reading text and where to look.
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-6 gap-y-1 rounded-md border border-rule bg-card px-4 py-3">
+      <p className="min-w-0 max-w-[90ch] text-sm">{line}</p>
+      <Button asChild variant="link" size="sm" className="flex-none px-0">
         <RouterLink to="/app/sources">See the pages they read</RouterLink>
       </Button>
     </div>
@@ -211,9 +237,25 @@ export function UnreadNote({ r, at }: { r: Rating; at?: string }) {
 // Two groups, not four buckets (spec/30 §4): fixes that change answers, as
 // cards, and hygiene, as rows that open. Bucket and effort are labels on the
 // fix, never headings.
+// One figure of a screen's summary strip: what it is, the number, what it means.
+export function Stat({ label, value, unit, note }: { label: string; value: ReactNode; unit?: string; note?: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[13px] font-medium text-muted-foreground">{label}</p>
+      <p className="mt-1 flex items-baseline gap-1.5 whitespace-nowrap">
+        <span className="text-[28px] font-medium leading-none tracking-[-0.03em] tabular-nums">{value}</span>
+        {unit && <span className="text-sm text-muted-foreground">{unit}</span>}
+      </p>
+      {note && <p className="mt-1.5 hidden text-[13px] text-muted-foreground sm:block">{note}</p>}
+    </div>
+  )
+}
+
 export function FixesPage() {
   const [saved, setSaved] = useState<Fixes>({ fixes: [], candidates: [] })
   const [earnOpen, setEarnOpen] = useState(false)
+  const [tab, setTab] = useState<'open' | 'done'>('open')
+  const [pick, setPick] = useState<string | null>(null)
   // The earn fix links here; ScrollOnNavigate scrolls, this opens (spec/42 §1).
   const { hash, key } = useLocation()
   useEffect(() => { if (hash === '#most-cited') setEarnOpen(true) }, [hash, key])
@@ -229,64 +271,116 @@ export function FixesPage() {
         // and waiting to be published (spec/22 §3).
         const fixes = rankFixes([...(r.Fixes ?? []), ...(saved.candidates ?? [])])
         const byKey = new Map(saved.fixes.map((d) => [d.key, d]))
-        const answers = fixes.filter((f) => converts(f) > 0)
-        const hygiene = fixes.filter((f) => converts(f) === 0)
         const props = (f: Fix) => ({
           fix: f, rating: r, domain: r.Domain,
           done: byKey.get(f.Key), onChange: setSaved, diagnoses: r.Diagnoses,
         })
+        const effort = { S: 'Small', M: 'Medium', L: 'Large' } as const
+        const open = fixes.filter((f) => !byKey.has(f.Key))
+        const doneList = [...saved.fixes].sort((a, c) => +new Date(c.marked_at) - +new Date(a.marked_at))
+        const verified = doneList.filter((d) => d.verified_at).length
+        const list = tab === 'open' ? open : fixes.filter((f) => byKey.has(f.Key))
+        // A wrong claim heads the list, as it does on the Overview: it is work,
+        // though the page that deals with it is Perception.
+        const claims = tab === 'open' ? r.Claims ?? [] : []
+        const sel = list.find((f) => (f.Key || String(f.ID)) === pick) ?? list[0]
         return (
-          <div className="flex min-w-0 flex-col gap-10">
+          <div className="flex min-w-0 flex-col gap-4">
             <PageHead
               title="Fixes"
-              lead={fixes.length ? `${fixes.length} ${fixes.length === 1 ? 'fix' : 'fixes'}` : undefined}
               action={
-                <Button asChild variant="outline" size="sm">
-                  <RouterLink to={`${full}#artifacts`}>Paste-ready code</RouterLink>
-                </Button>
+                <>
+                  <p className="hidden text-[13px] text-muted-foreground sm:block">
+                    {claims.length > 0 && `${claims.length} wrong ${claims.length === 1 ? 'claim' : 'claims'} · `}{open.length} open · {doneList.length} done{doneList.length > 0 && ` · ${verified} verified live`}
+                  </p>
+                  <Button asChild variant="outline" size="sm">
+                    <RouterLink to={`${full}#artifacts`}>Paste-ready code</RouterLink>
+                  </Button>
+                </>
               }
             />
             <UnreadNote r={r} at={ranAt} />
 
-            {fixes.length > 0 && (
-              <section className="flex min-w-0 flex-col gap-3">
-                <h2 className="text-xl font-normal leading-tight tracking-[-0.018em]">Changes answers</h2>
-                {!answers.length && !unreadLine(r, ranAt) && (
-                  <p className="text-sm text-muted-foreground">No fix in this run changes an answer. The pages below are where rivals get named.</p>
-                )}
-                {answers.map((f, i) => <FixCard key={f.Key || f.ID} {...props(f)} lead={i === 0} />)}
-                {/* The ranking of cited pages, kept one click away (spec/41 4). */}
-                <Collapsible id="most-cited" open={earnOpen} onOpenChange={setEarnOpen} className="scroll-mt-20">
-                  <CollapsibleTrigger className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-ink">
-                    <ChevronDownIcon className={cn('size-3.5 transition-transform duration-150', earnOpen && 'rotate-180')} />
-                    Most-cited pages
-                  </CollapsibleTrigger>
-                  <CollapsibleContent className="mt-3">
-                    <EarnSection share={r.Overall.ExternalShare} anyCitations={!!r.Sources?.length} />
-                  </CollapsibleContent>
-                </Collapsible>
-              </section>
-            )}
-
-            {fixes.length > 0 && (
-              <section className="flex min-w-0 flex-col gap-3">
-                <div className="min-w-0">
-                  <h2 className="text-xl font-normal leading-tight tracking-[-0.018em]">Readable to AI</h2>
-                  <p className="mt-1 max-w-[72ch] text-sm text-muted-foreground">
-                    These make your site easier for assistants to read.
-                  </p>
+            {fixes.length > 0 ? (
+              <>
+                {/* A work queue: the list on the left, the selected fix with
+                    its evidence, its action and Mark done on the right. */}
+                <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+                  <Panel
+                    title="Queue" bodyClassName="flex flex-col p-0"
+                    action={<MetricTabs value={tab} onChange={(v) => { setTab(v); setPick(null) }} size="sm"
+                      options={[{ value: 'open' as const, label: `Open ${open.length}` }, { value: 'done' as const, label: `Done ${fixes.length - open.length}` }]} />}
+                  >
+                    {list.length || claims.length ? (
+                      <ol className="min-w-0">
+                        {claims.map((c, n) => (
+                          <li key={`claim-${n}`} className="border-t border-rule first:border-t-0">
+                            <RouterLink to="/app/perception" className="flex w-full min-w-0 items-start gap-3 px-4 py-3 hover:bg-sunken">
+                              <span className="mt-px grid size-6 flex-none place-items-center rounded-full bg-background text-xs font-medium tabular-nums">{n + 1}</span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-medium">Correct what {engineShort[c.Engine] ?? c.Engine} says about you</span>
+                                <span className="mt-0.5 line-clamp-2 block text-[13px] text-muted-foreground">“{c.Claim}”</span>
+                              </span>
+                              <span className="flex-none whitespace-nowrap text-[13px] text-muted-foreground">Perception</span>
+                            </RouterLink>
+                          </li>
+                        ))}
+                        {list.map((f, i) => {
+                          const n = i + claims.length
+                          const k = f.Key || String(f.ID)
+                          const on = sel === f
+                          return (
+                            <li key={k} className="border-t border-rule first:border-t-0">
+                              <button type="button" onClick={() => setPick(k)} aria-current={on || undefined}
+                                className={cn('flex w-full min-w-0 cursor-pointer items-start gap-3 px-4 py-3 text-left hover:bg-sunken', on && 'bg-sunken')}>
+                                <span className={cn('mt-px grid size-6 flex-none place-items-center rounded-full text-xs font-medium tabular-nums', on ? 'bg-ink text-background' : 'bg-background')}>{n + 1}</span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-sm font-medium">{f.Title}</span>
+                                  <span className="mt-0.5 block text-[13px] text-muted-foreground">
+                                    {[f.Bucket ? bucketLabel[f.Bucket] : '', f.Effort ? `${effort[f.Effort]} job` : ''].filter(Boolean).join(' · ')}
+                                  </span>
+                                </span>
+                                <span className="flex-none whitespace-nowrap text-right text-[13px] tabular-nums text-muted-foreground">
+                                  {converts(f) > 0 ? <><b className="text-sm font-medium text-ink">{converts(f)}</b> of {r.Overall.Attempted}</> : 'Site check'}
+                                </span>
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ol>
+                    ) : (
+                      <p className="p-4 text-sm text-muted-foreground">{tab === 'open' ? 'Nothing open. Next Monday’s run may find more.' : 'Nothing marked done yet. A done fix shows here with what moved.'}</p>
+                    )}
+                    {tab === 'open' && list.length > 0 && <p className="mt-auto border-t border-rule px-4 py-2 text-[13px] text-muted-foreground">The number is how many of this run’s answers the fix reaches.</p>}
+                  </Panel>
+                  <div className="min-w-0">
+                    {sel
+                      ? <FixCard key={sel.Key || sel.ID} {...props(sel)} lead />
+                      : <Panel><p className="text-sm text-muted-foreground">Pick a fix to see what was found and the work written for it.</p></Panel>}
+                  </div>
                 </div>
-                {hygiene.length > 0 && (
-                  <ul className="min-w-0 overflow-hidden rounded-md border border-rule bg-card">
-                    {hygiene.map((f) => <FixRow key={f.Key || f.ID} {...props(f)} />)}
-                  </ul>
-                )}
-                <BotMatrix fallback={r.BotAudit} />
-              </section>
-            )}
 
-            {!fixes.length && (
-              <p className="text-sm text-muted-foreground">Nothing obvious to fix. Track it weekly to keep it that way.</p>
+                <div className="grid min-w-0 gap-4 lg:grid-cols-2 [&>*]:h-full">
+                  <BotMatrix fallback={r.BotAudit} />
+                  {/* The ranking of cited pages, kept one click away (spec/41 4). */}
+                  <Panel
+                    title="Pages to get onto" sub="Third-party pages the assistants read for your questions"
+                    action={<Button asChild variant="link" size="sm" className="px-0"><RouterLink to="/app/sources">Sources</RouterLink></Button>}
+                  >
+                    <Collapsible id="most-cited" open={earnOpen} onOpenChange={setEarnOpen} className="scroll-mt-20">
+                      <CollapsibleTrigger className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-ink">
+                        <ChevronDownIcon className={cn('size-3.5 transition-transform duration-150', earnOpen && 'rotate-180')} />
+                        {earnOpen ? 'Hide the most-cited pages' : 'Show the most-cited pages'}
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="mt-3">
+                        <EarnSection share={r.Overall.ExternalShare} anyCitations={!!r.Sources?.length} />
+                      </CollapsibleContent>
+                    </Collapsible>
+                  </Panel>
+                </div>
+              </>
+            ) : (
+              <Panel><p className="text-sm text-muted-foreground">Nothing obvious to fix. Track it weekly to keep it that way.</p></Panel>
             )}
           </div>
         )

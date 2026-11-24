@@ -1,23 +1,21 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link as RouterLink, Navigate } from 'react-router-dom'
 import { Alert, Box, Button as MuiButton, Skeleton, Stack, TextField, Typography } from '@mui/material'
-import { CalendarIcon, ChevronDownIcon, CircleHelpIcon, ExternalLinkIcon, GlobeIcon, LockIcon } from 'lucide-react'
+import { CircleHelpIcon, ExternalLinkIcon, LockIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { cn } from '@/lib/utils'
-import { ArchiveDivider, BarRows, Block, Figure } from '../components/app/blocks'
-import { FixCard } from '../components/app/FixCard'
+import { InsetGroup, Panel } from '../components/app/blocks'
+import { QuestionTable } from '../components/app/QuestionTable'
 import { useApp, useSiteRating } from '../AppLayout'
-import Chart, { Legend, type Line } from '../components/Chart'
-import { EngineLogo, EngineName } from '../components/EngineLogo'
-import { BrandRow, Card, FilterChip, IconButtonSquare, MetricTabs, PageHead, Tag } from '../components/ui'
+import { EngineName } from '../components/EngineLogo'
+import { Card, IconButtonSquare, PageHead } from '../components/ui'
 import {
-  ApiError, band, buyerLine, createRating, createSite, engineShort, getFixesDone, getTrend,
-  type Diagnosis, type FixDone, type Fixes, type FixState, type Rating, type RatingRow, type TrendPoint,
+  ApiError, band, createRating, createSite, engineShort, getFixesDone, getRunReport, getTrend,
+  type FixDone, type Fixes, type FixState, type Rating, type RatingRow, type TrendPoint,
 } from '../api'
 import { fullReportLink, planMeta } from '../plan'
-import { citedQueries, coverageLine, domainAgeDays, losses, rankFixes, reaches, unreadLine, wins, type Loss } from '../overview'
+import { coverageLine, domainAgeDays, rankFixes, reaches, unreadLine } from '../overview'
 import { UnreadNote } from './RatingPages'
 import { ResultStats, ScoreHeader, bandTone } from '../components/ResultView'
 import LiveRun, { useRatingPoll } from '../components/LiveRun'
@@ -226,14 +224,6 @@ function modelChanges(points: TrendPoint[]): string[] {
   return out
 }
 
-function trendLines(points: TrendPoint[]): { lines: Line[]; labels: string[] } {
-  const engines = [...new Set(points.flatMap((p) => Object.keys(p.engines)))]
-  const lines: Line[] = [
-    { name: 'Overall', index: 0, own: true, values: points.map((p) => p.score) },
-    ...engines.map((e, i) => ({ name: engineShort[e] ?? e, engine: e, index: i + 1, values: points.map((p) => p.engines[e] ?? null) })),
-  ]
-  return { lines, labels: points.map((p) => shortDate(p.at)) }
-}
 // ---------------------------------------------------------------------------
 // The Overview is a decision brief: four titled blocks, in this order, and
 // nothing above the move (spec/26 §4). What the page used to lead with — the
@@ -241,98 +231,6 @@ function trendLines(points: TrendPoint[]): { lines: Line[]; labels: string[] } {
 // divider that says what it is. Nothing was deleted.
 // ---------------------------------------------------------------------------
 
-// One row per engine: does it know you, is what it says right, and the wrong
-// claim itself when there is one (spec/26 §4.1). The excerpt the spec asks for
-// is in the full report's answer text, which this payload does not carry; the
-// wrong claim IS the excerpt whenever the judge found one, and the count is
-// what stands in for it otherwise.
-function EngineRow({ r, engine }: { r: Rating; engine: string }) {
-  const [open, setOpen] = useState(false)
-  const rows = r.Results.filter((x) => x.Engine === engine && !x.Missing)
-  const named = rows.filter((x) => x.Named ?? x.Mentioned).length
-  const claims = (r.Claims ?? []).filter((c) => c.Engine === engine)
-  const knows = named > 0
-  return (
-    <li className="min-w-0 border-t border-rule py-2.5 first:border-t-0">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="min-w-0 flex-1 text-sm"><EngineName engine={engine} size={16} /></div>
-        <span className="flex-none text-sm text-muted-foreground">
-          {knows ? `Knows you · named on ${named} of ${rows.length}` : 'Has never heard of you'}
-        </span>
-        {knows && (
-          <Badge tone={claims.length ? 'warn' : 'good'}>{claims.length ? 'Partly wrong' : 'Accurate'}</Badge>
-        )}
-      </div>
-      {claims.length > 0 && (
-        <Collapsible open={open} onOpenChange={setOpen} className="mt-1.5">
-          <CollapsibleTrigger className="flex items-center gap-1 text-sm text-muted-foreground underline decoration-rule underline-offset-[0.2em] hover:text-ink">
-            <ChevronDownIcon className={cn('size-3.5 transition-transform duration-150', open && 'rotate-180')} />
-            {claims.length === 1 ? 'The wrong claim' : `${claims.length} wrong claims`}
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <ul className="mt-1.5 space-y-1.5">
-              {claims.map((c, i) => (
-                <li key={`${c.Query}-${i}`} className="text-sm">
-                  <p className="text-ink">&ldquo;{c.Claim}&rdquo;</p>
-                  {c.Correction && <p className="text-muted-foreground">Actually: {c.Correction}</p>}
-                </li>
-              ))}
-            </ul>
-          </CollapsibleContent>
-        </Collapsible>
-      )}
-    </li>
-  )
-}
-
-// A question you lose, expandable to its evidence (spec/26 §4.2). The reason
-// carries "Likely:" and appears only when the page was actually read; when it
-// was not, the row says how many pages could not be read instead of inventing
-// a cause. Copy says "after", never the banned causal verb (spec/26 §0)
-// — which this comment also avoids spelling, because the spec's check is a
-// grep over this whole directory.
-function LoseRow({ loss, diag }: { loss: Loss; diag?: Diagnosis }) {
-  const [open, setOpen] = useState(false)
-  const rivals = loss.rivals.slice(0, 2)
-  const unread = (diag?.Pages?.length ?? 0) === 0 && (diag?.Hosts?.length ?? 0) > 0
-  return (
-    <li className="min-w-0 border-t border-rule first:border-t-0">
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <CollapsibleTrigger className="flex w-full min-w-0 items-start gap-3 py-2.5 text-left hover:text-ink">
-          <ChevronDownIcon
-            className={cn('mt-1 size-3.5 flex-none text-muted-foreground transition-transform duration-150', open && 'rotate-180')}
-          />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm">{loss.query}</span>
-            <span className="mt-0.5 block text-sm text-muted-foreground">
-              {rivals.length ? `${rivals.join(', ')} ${rivals.length === 1 ? 'takes' : 'take'} it` : 'Nobody was named here'}
-              {' · '}
-              {loss.attempted} {loss.attempted === 1 ? 'engine answered' : 'engines answered'}
-            </span>
-          </span>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="min-w-0 space-y-1.5 pb-3 pl-6 text-sm">
-            {diag?.Hosts?.length ? (
-              <p className="min-w-0 break-words text-muted-foreground">
-                Cited: <span className="text-ink">{diag.Hosts.slice(0, 3).join(', ')}</span>
-              </p>
-            ) : null}
-            {diag?.Why ? (
-              <p className="max-w-[75ch] text-muted-foreground">Likely: {diag.Why}</p>
-            ) : unread ? (
-              <p className="text-muted-foreground">
-                The engines cited {diag?.Hosts?.length} {diag?.Hosts?.length === 1 ? 'page' : 'pages'} we could not read.
-              </p>
-            ) : (
-              <p className="text-muted-foreground">No page was cited on this question.</p>
-            )}
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </li>
-  )
-}
 
 // 4.4: one row per fix marked done, newest first. Before and after are stated
 // in COUNTS, never in score — a score move on four questions is noise, and
@@ -409,45 +307,75 @@ function DoneRow({ done, title }: { done: FixDone; title: string }) {
 }
 // A heading inside a block. Type size and spacing do the separating; there is
 // no box around what it heads.
-function Sub({ title, sub, action }: { title: string; sub?: string; action?: ReactNode }) {
+// How a number moved since the last run: green up, red down, grey when it did
+// not. `bare` drops the words, for a table cell.
+function Delta({ now, was, bare }: { now: number; was: number; bare?: boolean }) {
+  const d = now - was
   return (
-    <div className="mb-2 flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <div className="min-w-0">
-        <h3 className="text-[15px] font-medium leading-snug">{title}</h3>
-        {sub && <p className="text-[13px] text-muted-foreground">{sub}</p>}
+    <span className={cn('whitespace-nowrap text-[13px] font-medium tabular-nums', d > 0 ? 'text-[var(--wk-good)]' : d < 0 ? 'text-[var(--wk-bad)]' : 'font-normal text-muted-foreground')}>
+      {d > 0 ? `+${d}` : d < 0 ? `−${-d}` : bare ? '0' : 'no change'}{!bare && d !== 0 && ' since last run'}
+    </span>
+  )
+}
+
+// One of the three counts under the score: the figure, what it is out of, how
+// it moved, and what it means in plain words.
+function Kpi({ label, value, of, was, note }: { label: string; value: number; of: number; was?: number; note: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[13px] font-medium text-muted-foreground">{label}</p>
+      <p className="mt-1 flex items-baseline gap-1.5 whitespace-nowrap">
+        <span className="text-[28px] font-medium leading-none tracking-[-0.03em] tabular-nums">{value}</span>
+        <span className="text-sm text-muted-foreground">of {of}</span>
+      </p>
+      <p className="mt-1.5 min-h-5">{was === undefined ? null : <Delta now={value} was={was} />}</p>
+      <p className="hidden text-[13px] text-muted-foreground sm:block">{note}</p>
+      {/* The same figure as a share of the answers. */}
+      <div aria-hidden="true" className="mt-2.5 h-1 overflow-hidden rounded-full bg-sunken">
+        <div className="h-full rounded-full bg-[var(--wk-you)]" style={{ width: `${of ? (100 * value) / of : 0}%` }} />
       </div>
-      {action}
     </div>
   )
 }
 
-// Exported so the dev fixture route can render it without a session: spec/26
-// §8 asks for the block checks against a fixture rating, and a real run costs
-// money at six engines.
+// The weekly run is a Monday 06:00 UTC schedule (railway.cron.json): the date
+// of the next one, in the reader's own time zone.
+function nextWeeklyRun(): string {
+  const d = new Date()
+  d.setUTCDate(d.getUTCDate() + (((8 - d.getUTCDay()) % 7) || 7))
+  d.setUTCHours(6, 0, 0, 0)
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+}
+
 export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string; weekly: boolean; ranAt?: string }) {
   const { me } = useApp()
   // Offered where it can be read, sold where it cannot. An account with no
   // plan used to get this same button and a silent bounce off the report.
   const report = fullReportLink(me.user, full)
-  const [metric, setMetric] = useState<'score' | 'visibility'>('score')
   const [trend, setTrend] = useState<TrendPoint[]>([])
   const [saved, setSaved] = useState<Fixes>({ fixes: [], candidates: [] })
-  const [focus, setFocus] = useState<string | null>(null)
-  const [nextOpen, setNextOpen] = useState(false)
+  const [prevR, setPrevR] = useState<Rating | null>(null)
   useEffect(() => {
     let cancelled = false
     getTrend().then((x) => { if (!cancelled) setTrend(x.runs) }).catch(() => {})
     getFixesDone().then((x) => { if (!cancelled) setSaved(x) }).catch(() => {})
     return () => { cancelled = true }
   }, [])
-  const hasTrend = trend.length >= 2
+  const prevId = trend.length >= 2 ? trend[trend.length - 2].id : null
+  useEffect(() => {
+    if (prevId === null) return
+    let cancelled = false
+    getRunReport(prevId).then((x) => { if (!cancelled && x.rating) setPrevR(x.rating) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [prevId])
+  // Two points draw a line that says nothing; the chart waits for a third run.
   const b = band(r.Overall.Score)
   const engines = r.PerEngine.filter((e) => e.Attempted > 0)
-  const guess = buyerLine(r.Profile)
 
   const sov = [...(r.ShareOfVoice ?? [])].sort((a, c) => c.Total - a.Total)
   const sovTotal = sov.reduce((a, x) => a + x.Total, 0) || 1
-  const sovMax = Math.max(1, ...sov.map((x) => x.Total))
+  const ownSov = sov.find((x) => x.Own)
+  const wrongEngines = [...new Set((r.Claims ?? []).map((c) => c.Engine))]
 
   // The three counts. Recommended is named FIRST, Named is named in the text,
   // Cited is your site read as a source — three distinct words that are never
@@ -458,54 +386,63 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
   const cited = r.Overall.Cited ?? answered.filter((x) => x.Cited).length
   const attempted = answered.length || r.Overall.Attempted
 
-  const lost = losses(r.Results, 5)
-  const won = wins(r.Results)
-  const citedQs = citedQueries(r.Results)
-  const diagBy = new Map((r.Diagnoses ?? []).map((d) => [d.Query, d]))
 
   const allFixes = [...(r.Fixes ?? []), ...(saved.candidates ?? [])]
   const doneBy = new Map(saved.fixes.map((d) => [d.key, d]))
   const openFixes = rankFixes(allFixes.filter((f) => !doneBy.has(f.Key)))
-  const top = openFixes[0]
-  const nextTwo = openFixes.slice(1, 3)
   const unread = unreadLine(r, ranAt) !== null
   const age = domainAgeDays(r, ranAt)
   const doneRows = [...saved.fixes].sort((a, c) => +new Date(c.marked_at) - +new Date(a.marked_at))
   // The fix's own title, in order of how much it is worth trusting: what the
   // server froze when it was marked done, then the open fix list if it is
   // somehow still there, then the humanised key for rows older than either.
+  const wrongClaims = r.Claims ?? []
   const titleFor = (d: FixDone) =>
     d.title || allFixes.find((f) => f.Key === d.key)?.Title || humanKey(d.key)
 
-  const rank = (i: number) => (
-    <span className="w-4 flex-none text-right font-mono tabular-nums text-faint">{i + 1}</span>
-  )
+  // The run before this one, read once, so every number can say how it moved
+  // and every question can say whether it was gained or lost. Absent on a
+  // first run, or when the report cannot be read: then nothing is compared.
+  const prevStats = prevR ? (() => {
+    const a = prevR.Results.filter((x) => !x.Missing)
+    return {
+      named: a.filter((x) => x.Named ?? x.Mentioned).length,
+      recommended: prevR.Overall.Recommended ?? a.filter((x) => x.Recommended).length,
+      cited: prevR.Overall.Cited ?? a.filter((x) => x.Cited).length,
+    }
+  })() : null
+  const prev = trend.length >= 2 ? trend[trend.length - 2].score : null
+  const pct = (n: number) => (attempted ? `${Math.round((100 * n) / attempted)}%` : '')
+
+  // What to do this week, most damaging first, numbered. Every row is a fact
+  // of this run with the screen that deals with it.
+  const todo: { key: string; title: ReactNode; sub: string; to: string; cta: string }[] = [
+    ...wrongClaims.map((c, n) => ({
+      key: `claim-${n}`,
+      title: <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">Correct what <EngineName engine={c.Engine} size={14} /> says about you</span>,
+      sub: `“${c.Claim}”`, to: '/app/perception', cta: 'Open',
+    })),
+    ...openFixes.map((f) => ({
+      key: `fix-${f.Key || f.ID}`, title: f.Title,
+      sub: [reaches(f, r.Overall.Attempted), f.Effort ? { S: 'Small job', M: 'Medium job', L: 'Large job' }[f.Effort] : ''].filter(Boolean).join(' · '),
+      to: '/app/fixes', cta: 'Open',
+    })),
+  ].slice(0, 5)
 
   return (
-    <div className="flex min-w-0 flex-col gap-12">
+    <div className="flex min-w-0 flex-col gap-4">
       <PageHead
         title="Overview"
         action={
           <>
-            <FilterChip icon={<CalendarIcon className="size-[15px] text-muted-foreground" />}>
-              {weekly ? 'Latest run' : 'First rating'} · {when(ranAt)}
-            </FilterChip>
-            {/* An old domain is not news (spec/33 §2). */}
-            {age !== null && age < 730 && (
-              <FilterChip
-                icon={<GlobeIcon className="size-[15px] text-muted-foreground" />}
-                title={age < 365 ? `${age} ${age === 1 ? 'day' : 'days'} old at this run` : undefined}
-              >
-                Domain since {new Date(r.Detail.Registered!).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}
-              </FilterChip>
-            )}
-            <FilterChip icon={
-              <span className="flex [&>*:not(:last-child)]:-mr-[3px]">
-                {engines.map((e) => <EngineLogo key={e.Engine} engine={e.Engine} size={15} />)}
-              </span>
-            }>
-              {engines.length} engines
-            </FilterChip>
+            {/* Facts about the run are text, not chips: nothing here is a control. */}
+            <p className="hidden min-w-0 text-[13px] text-muted-foreground sm:block">
+              {weekly ? 'Run of' : 'First rating,'} {when(ranAt)}
+              {weekly && <> · next run {nextWeeklyRun()}</>}
+              {' · '}{engines.length} assistants
+              {/* An old domain is not news (spec/33 §2). */}
+              {age !== null && age < 730 && <> · domain since {new Date(r.Detail.Registered!).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}</>}
+            </p>
             <IconButtonSquare label="How the score works" href="/#questions"><CircleHelpIcon /></IconButtonSquare>
             <Button asChild variant="outline" size="sm">
               <RouterLink to={report.to}>
@@ -516,241 +453,109 @@ export function Dashboard({ r, full, weekly, ranAt }: { r: Rating; full: string;
           </>
         }
       />
+      <p className="-mt-1 text-[13px] text-muted-foreground sm:hidden">
+        {weekly ? 'Run of' : 'First rating,'} {when(ranAt)}{weekly && <> · next run {nextWeeklyRun()}</>}
+      </p>
 
-      {/* ------------------------------------------------------------ 4.1
-          The score and the verdict read first: the one large figure on the
-          page, then the three counts as plain figures, no box around any. */}
-      <Block title="Where do I stand">
-        <div className="flex min-w-0 flex-col gap-8">
-          <div className="grid min-w-0 gap-5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-10">
-            <div className="min-w-0">
-              <Figure label="Score" value={r.Overall.Score} unit="/100" size={64} />
-              <div className="mt-3"><Badge tone={bandTone[b.color]}>{b.label}</Badge></div>
+      {/* The first screen: how you are doing, and what to do about it. */}
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <Panel bodyClassName="flex flex-col p-0">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-8 gap-y-3 px-4 pb-5 pt-3.5">
+            <div className="flex-none">
+              <p className="text-[13px] font-medium text-muted-foreground">Score</p>
+              <p className="mt-1 flex items-baseline gap-1.5 whitespace-nowrap">
+                <span className="text-[64px] font-medium leading-none tracking-[-0.04em] tabular-nums">{r.Overall.Score}</span>
+                <span className="text-lg text-muted-foreground">/ 100</span>
+              </p>
+              <p className="mt-2 text-[13px] text-muted-foreground">
+                {prev === null ? 'First run' : <><Delta now={r.Overall.Score} was={prev} /> · was {prev}</>}
+              </p>
             </div>
-            <div className="min-w-0">
-              <p className="max-w-[46ch] text-[17px] leading-relaxed md:text-xl">{r.Headline}</p>
-              {guess && <p className="mt-2 text-sm text-muted-foreground">{guess}</p>}
+            <div className="min-w-0 flex-1 basis-[260px]">
+              <Badge tone={bandTone[b.color]}>{b.label}</Badge>
+              <p className="mt-2 text-[15px] leading-snug">{r.Headline}</p>
             </div>
           </div>
-          <div className="flex min-w-0 flex-col gap-3">
-            <div className="grid min-w-0 grid-cols-3 gap-x-4 md:flex md:gap-x-12">
-              <Figure label="Recommended" value={recommended} unit={`of ${attempted}`} size={24} note="Named first in the answer" />
-              <Figure label="Named" value={named} unit={`of ${attempted}`} size={24} note="Named anywhere in the text" />
-              <Figure label="Cited" value={cited} unit={`of ${attempted}`} size={24} note="Your site read as a source" />
-            </div>
-            <p className="text-[13px] text-muted-foreground">{coverageLine(r, trend.at(-1)?.models, weekly ? undefined : 'Your baseline. Next run Monday')}</p>
+          <div className="border-t border-rule">
+            <InsetGroup min={100}>
+              <Kpi label="Named" value={named} of={attempted} was={prevStats?.named} note={`${pct(named)} of answers name you`} />
+              <Kpi label="Recommended" value={recommended} of={attempted} was={prevStats?.recommended} note="Named first in the answer" />
+              <Kpi label="Cited" value={cited} of={attempted} was={prevStats?.cited} note="Your site read as a source" />
+            </InsetGroup>
           </div>
-
-          <div className="grid min-w-0 gap-8 lg:grid-cols-2 lg:gap-12">
-            <div className="min-w-0">
-              <Sub title="Who AI thinks you are" sub="One row per engine, this run" />
-              <ul className="min-w-0">
-                {engines.map((e) => <EngineRow key={e.Engine} r={r} engine={e.Engine} />)}
-              </ul>
-            </div>
-            <div className="min-w-0">
-              <Sub title="Share of voice" sub="Answers that name each brand, across every engine" />
-              {sov.length ? (
-                <BarRows
-                  label="Share of voice"
-                  rows={sov.slice(0, 5).map((row, i) => ({
-                    key: row.Brand,
-                    pct: (100 * row.Total) / sovMax,
-                    own: row.Own,
-                    label: (
-                      <span className="flex min-w-0 items-center gap-2">
-                        {rank(i)}
-                        <BrandRow name={row.Brand} own={row.Own} bold={row.Own} suffix={row.Own ? <Tag tone="you">you</Tag> : undefined} />
-                      </span>
-                    ),
-                    value: (
-                      <>
-                        <span className="mr-3 text-muted-foreground">{row.Total}</span>
-                        {Math.round((100 * row.Total) / sovTotal)}%
-                      </>
-                    ),
-                  }))}
-                />
-              ) : (
-                <p className="text-sm text-muted-foreground">No brands were named in these answers.</p>
-              )}
-            </div>
-          </div>
-        </div>
-      </Block>
-
-      {/* ------------------------------------------------------------ 4.2 */}
-      <Block
-        title="Why am I losing"
-        link={
-          <Button asChild variant="link" size="sm" className="px-0">
-            <RouterLink to="/app/queries">All {r.Queries.length} questions</RouterLink>
-          </Button>
-        }
-      >
-        {lost.length ? (
-          <ul className="min-w-0">
-            {lost.map((l) => <LoseRow key={l.query} loss={l} diag={diagBy.get(l.query)} />)}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Named on every question. The move below is about being named first.
+          <p className="border-t border-rule px-5 py-2.5 text-[13px] text-muted-foreground">
+            {coverageLine({ ...r, Models: null }, {}, weekly ? undefined : 'Your baseline. Next run Monday').replace(/\.$/, '')}.
+            {' '}With {attempted} answers, a move of one or two is noise.
+            {modelChanges(trend).map((line) => <span key={line}> Model changed {line}; compare runs on either side with care.</span>)}
           </p>
-        )}
-      </Block>
+        </Panel>
 
-      {/* ------------------------------------------------------------ 4.3
-          When no engine read the site, the change is the pages they did read
-          (spec/30 §4), so the sentence stands in for the top fix. */}
-      <Block
-        title="What should I change this week"
-        link={
-          <Button asChild variant="link" size="sm" className="px-0">
-            <RouterLink to="/app/fixes">All fixes</RouterLink>
-          </Button>
-        }
+        <Panel title="To do this week" sub={todo.length ? 'Most damaging first, the same list as Fixes' : undefined} bodyClassName="p-0"
+          action={<Button asChild variant="link" size="sm" className="px-0"><RouterLink to="/app/fixes">All fixes</RouterLink></Button>}>
+          {todo.length ? (
+            <ol className="min-w-0">
+              {todo.map((a, n) => (
+                <li key={a.key} className="flex min-w-0 items-start gap-3 border-t border-rule px-4 py-3 first:border-t-0">
+                  <span className={cn('mt-px grid size-6 flex-none place-items-center rounded-full text-xs font-medium tabular-nums', n === 0 ? 'bg-ink text-background' : 'bg-sunken')}>{n + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{a.title}</p>
+                    {a.sub && <p className="mt-0.5 line-clamp-2 text-[13px] text-muted-foreground">{a.sub}</p>}
+                  </div>
+                  <Button asChild variant={n === 0 ? 'default' : 'outline'} size="sm" className="flex-none"><RouterLink to={a.to}>{a.cta}</RouterLink></Button>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="p-4 text-sm text-muted-foreground">Nothing needs you this week. Named on every question, and no wrong claims.</p>
+          )}
+        </Panel>
+      </div>
+
+      {/* When no engine read the site, the change is the pages they did read
+          (spec/30 §4): the sentence says so. */}
+      {unread && <UnreadNote r={r} at={ranAt} />}
+
+      <Panel
+        title="Question by question"
+        sub={prevR ? 'Who each assistant named, and what changed since the last run' : 'Who each assistant named'}
+        action={<Button asChild variant="link" size="sm" className="px-0"><RouterLink to="/app/queries">Edit questions</RouterLink></Button>}
+        bodyClassName="p-0"
       >
-        {unread && <UnreadNote r={r} at={ranAt} />}
-        {/* The read-but-unnamed sentence points at the fixes below it; the
-            unread ones stand alone (spec/31 §3). */}
-        {unread && !(r.Overall.Cited ?? 0) ? null : top ? (
-          <div className={cn('flex min-w-0 flex-col gap-3', unread && 'mt-6')}>
-            <FixCard
-              lead
-              fix={top}
-              rating={r}
-              domain={r.Domain}
-              done={doneBy.get(top.Key)}
-              onChange={setSaved}
-              diagnoses={r.Diagnoses}
-            />
-            {nextTwo.length > 0 && (
-              <Collapsible open={nextOpen} onOpenChange={setNextOpen}>
-                <CollapsibleTrigger className="flex min-w-0 items-center gap-1.5 text-left text-sm text-muted-foreground hover:text-ink">
-                  <ChevronDownIcon className={cn('size-3.5 flex-none transition-transform duration-150', nextOpen && 'rotate-180')} />
-                  Next two: {nextTwo.map((f) => f.Title).join(' · ')}
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <ul className="mt-2 min-w-0">
-                    {nextTwo.map((f) => (
-                      <li key={f.Key || f.ID} className="flex min-w-0 flex-wrap items-baseline gap-2 border-t border-rule py-2.5 first:border-t-0">
-                        <span className="min-w-0 flex-1 text-sm">{f.Title}</span>
-                        {f.Converts ? (
-                          <span className="flex-none text-[13px] text-muted-foreground">{reaches(f, r.Overall.Attempted)}</span>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                </CollapsibleContent>
-              </Collapsible>
-            )}
-          </div>
-        ) : !unread && (
-          <p className="text-sm text-muted-foreground">Nothing obvious to fix. Track it weekly to keep it that way.</p>
-        )}
-      </Block>
+        <QuestionTable r={r} prev={prevR} />
+      </Panel>
 
-      {/* ------------------------------------------------------------ 4.4
-          Omitted entirely when nothing is marked done: an empty block here
-          would be a blank card, which spec/26 §0 forbids. */}
+      {/* Rivals and accuracy have screens of their own; here each is one line. */}
+      <Panel bodyClassName="p-0">
+        <InsetGroup min={280}>
+          <RouterLink to="/app/competitors" className="group block min-w-0">
+            <p className="text-[13px] font-medium text-muted-foreground">Against your rivals</p>
+            <p className="mt-1 text-sm">
+              {ownSov
+                ? <>Your share of voice is {Math.round((100 * ownSov.Total) / sovTotal)}%{sov[0] && !sov[0].Own ? `; ${sov[0].Brand} leads with ${Math.round((100 * sov[0].Total) / sovTotal)}%` : ', the largest of anyone named'}.</>
+                : 'No answer named you this run.'}
+            </p>
+            <p className="mt-1.5 text-[13px] text-muted-foreground underline decoration-rule underline-offset-[0.2em] group-hover:text-ink">Competitors</p>
+          </RouterLink>
+          <RouterLink to="/app/perception" className="group block min-w-0">
+            <p className="text-[13px] font-medium text-muted-foreground">What assistants say about you</p>
+            <p className="mt-1 text-sm">
+              {wrongEngines.length
+                ? <>{wrongEngines.map((e) => engineShort[e] ?? e).join(', ')} got {wrongClaims.length === 1 ? 'one thing' : `${wrongClaims.length} things`} wrong about you. The rest describe you correctly.</>
+                : 'Nothing an assistant said about you contradicted your site.'}
+            </p>
+            <p className="mt-1.5 text-[13px] text-muted-foreground underline decoration-rule underline-offset-[0.2em] group-hover:text-ink">Perception</p>
+          </RouterLink>
+        </InsetGroup>
+      </Panel>
+
+      {/* Omitted entirely when nothing is marked done (spec/26 §0: no blank card). */}
       {doneRows.length > 0 && (
-        <Block title="Did my last change work">
+        <Panel title="Did my last change work" sub="Fixes you marked done, before and after" bodyClassName="px-4 py-1">
           <ul className="min-w-0">
             {doneRows.map((d) => <DoneRow key={d.key} done={d} title={titleFor(d)} />)}
           </ul>
-        </Block>
+        </Panel>
       )}
-
-      {/* ------------------------------------------------------- the archive
-          The trend and the per-question lists. Every site cited is on the
-          Sources page, so it is not repeated here. */}
-      <div className="flex min-w-0 flex-col gap-10">
-        <ArchiveDivider />
-
-        <section className="min-w-0">
-          <Sub
-            title="Score over time"
-            sub={hasTrend ? `${trend.length} runs. Overall leads; pick an engine to read it against.` : 'By engine, this run'}
-            action={!hasTrend && (
-              <MetricTabs value={metric} onChange={setMetric} size="sm"
-                options={[{ value: 'score' as const, label: 'Score' }, { value: 'visibility' as const, label: 'Visibility' }]} />
-            )}
-          />
-          {hasTrend ? (() => {
-            const { lines, labels } = trendLines(trend)
-            return (
-              <>
-                <Chart lines={lines} labels={labels} focus={focus} />
-                <Legend lines={lines} focus={focus} onFocus={setFocus} />
-                {modelChanges(trend).map((line) => (
-                  <p key={line} className="mt-1 text-xs text-muted-foreground">
-                    Model changed {line}. Compare runs on either side with care.
-                  </p>
-                ))}
-              </>
-            )
-          })() : (
-            <>
-              <BarRows
-                label="By engine, this run"
-                rows={engines.map((e) => {
-                  const v = metric === 'score' ? e.Score : Math.round((100 * e.Mentioned) / e.Attempted)
-                  return {
-                    key: e.Engine,
-                    pct: v,
-                    label: <EngineName engine={e.Engine} size={16} />,
-                    value: metric === 'score' ? v : `${e.Mentioned}/${e.Attempted}`,
-                  }
-                })}
-              />
-              <p className="mt-3 text-sm text-muted-foreground">
-                A trend line appears once there is a second run to compare against.
-              </p>
-            </>
-          )}
-        </section>
-
-        <div className="grid min-w-0 gap-10 lg:grid-cols-2 lg:gap-12">
-          <section className="min-w-0">
-            <Sub title="Where you win" sub="Questions at least one engine named you on, most engines first" />
-            <ul className="min-w-0">
-              {won.length ? won.map((w) => (
-                <li key={w.query} className="flex min-w-0 items-baseline justify-between gap-3 border-t border-rule py-2.5 first:border-t-0">
-                  <span className="min-w-0 text-sm">{w.query}</span>
-                  <span className="flex-none whitespace-nowrap font-mono text-sm tabular-nums text-muted-foreground">
-                    {w.named}/{w.attempted}{w.position > 0 && ` · #${w.position}`}
-                  </span>
-                </li>
-              )) : (
-                <li className="py-2.5 text-sm text-muted-foreground">Named on none. Start with the move above.</li>
-              )}
-            </ul>
-          </section>
-
-          {/* Empty when no answer cited the site; the Cited count above
-              already says so. */}
-          {citedQs.length > 0 && (
-            <section className="min-w-0">
-              <Sub title="Questions that cite you" sub="Answers where an engine read your site and said so" />
-              <ul className="min-w-0">
-                {citedQs.map((c) => (
-                  <li key={c.query} className="min-w-0 border-t border-rule py-2.5 first:border-t-0">
-                    <div className="flex min-w-0 items-baseline justify-between gap-3">
-                      <span className="min-w-0 text-sm">{c.query}</span>
-                      <span className="flex flex-none [&>*:not(:last-child)]:-mr-[3px]">
-                        {c.engines.map((e) => <EngineLogo key={e} engine={e} size={15} />)}
-                      </span>
-                    </div>
-                    {c.url && (
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{c.url.replace(/^https?:\/\//, '')}</p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </div>
-      </div>
     </div>
   )
 }
