@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Alert, Box, Button, MenuItem, Skeleton, Stack, TextField, Typography,
+  Alert, Box, Button, MenuItem, Stack, TextField, Typography,
 } from '@mui/material'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
@@ -16,6 +16,7 @@ import {
   setCompetitors, setMarket, setQueries, type Rating,
 } from '../api'
 import { busyAction } from '../components/busy'
+import { PageSkeleton } from '../components/app/PageSkeleton'
 
 // Moment 2 (spec/26 §3): the four steps between paying and the first report.
 // The order is pay, onboard, run — checkout is the moment the customer
@@ -287,7 +288,7 @@ export default function OnboardingPage() {
     )
   }
   if (err && !queries) return <Alert severity="error">{err}</Alert>
-  if (!queries || !rivals) return <Skeleton variant="rounded" height={520} />
+  if (!queries || !rivals) return <PageSkeleton title={`Set up ${site.domain}`} shape="steps" />
 
   const p = rating?.Profile
   const fresh = !rating // a bare signup: nothing has been read yet

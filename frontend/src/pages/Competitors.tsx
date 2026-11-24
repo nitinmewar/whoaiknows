@@ -457,7 +457,7 @@ export default function CompetitorsPage() {
   if (!me.site) return <NoSite />
   return (
     <Stack sx={{ gap: 2 }}>
-      <RatingGate>
+      <RatingGate title="Competitors">
         {(r, full) => {
           const report = fullReportLink(me.user, `${full}#competitors`)
           const rivals = r.Rivals ?? []

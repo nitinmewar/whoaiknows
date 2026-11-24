@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { InsetGroup, Panel } from '../components/app/blocks'
 import { QuestionTable } from '../components/app/QuestionTable'
+import { PageSkeleton } from '../components/app/PageSkeleton'
 import { useApp, useSiteRating } from '../AppLayout'
 import { EngineName } from '../components/EngineLogo'
 import { Card, IconButtonSquare, PageHead } from '../components/ui'
@@ -200,7 +201,7 @@ export default function Overview() {
     return <StartCard email={me.user.email} domain={me.site.domain} onStarted={setLive} />
   }
   if (err) return <Alert severity="error">{err}</Alert>
-  if (!row) return <Skeleton variant="rounded" height={520} />
+  if (!row) return <PageSkeleton title="Overview" shape="overview" />
   if (row.status !== 'done' || !row.rating) return <Box sx={{ maxWidth: 960 }}><LiveRun row={row} /></Box>
   return <Dashboard r={row.rating} full={full} weekly={row.kind !== 'free'} ranAt={row.created_at} />
 }

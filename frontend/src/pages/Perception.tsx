@@ -27,7 +27,7 @@ const smUp = { display: { xs: 'none', sm: 'table-cell' } } as const
 export default function PerceptionPage() {
   const { me } = useApp()
   return (
-    <RatingGate>
+    <RatingGate title="Perception">
       {(r, full) => {
         const report = fullReportLink(me.user, `${full}#accuracy`)
         const tone = new Map(sentimentByEngine(r))

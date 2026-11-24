@@ -265,9 +265,12 @@ function fixtureAccount(): Me {
 // /api/site/opportunities did on the Fixes page. Answering 404 keeps that
 // whole class from recurring the next time a page grows a call, and 404 is
 // the "nothing here yet" path these callers already handle.
-export function fixtureAnswer(url: string): Response | null {
+export function fixtureAnswer(url: string): Response | Promise<Response> | null {
   const state = new URLSearchParams(location.search).get('state')
   if (url.includes('/api/me')) return Response.json(fixtureAccount())
+  // `?state=loading`: the account answers and nothing else ever does, so
+  // every screen holds on its skeleton.
+  if (state === 'loading') return new Promise<Response>(() => {})
   if (url.includes('/api/site/trend')) return Response.json({ runs: trend })
   if (url.includes('/api/site/latest')) {
     // A bare signup has never been rated: the dashboard reads have nothing,

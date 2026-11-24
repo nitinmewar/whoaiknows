@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
-import { Alert, Box, Button, Skeleton, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { GlobeIcon } from 'lucide-react'
 import { NO_SITE, limitsFor, planFor } from '../plan'
@@ -13,6 +13,7 @@ import {
 } from '../api'
 import { busyAction } from '../components/busy'
 import { QuestionTable } from '../components/app/QuestionTable'
+import { PageSkeleton } from '../components/app/PageSkeleton'
 
 // One measure for every settings surface, so two sections stacked on a page
 // share an edge instead of ending 150px apart.
@@ -66,7 +67,7 @@ function ListEditor({ title, lead, max, maxLen, placeholder, noun, level = 'page
   }, [load, noun, refresh])
 
   if (err && !items) return <Alert severity="error">{err}</Alert>
-  if (!items) return <Skeleton variant="rounded" height={360} />
+  if (!items) return <PageSkeleton title={level === 'page' ? title : undefined} />
 
   const dirty = !same(items, saved)
   const full = items.length >= max

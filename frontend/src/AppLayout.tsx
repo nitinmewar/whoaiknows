@@ -550,7 +550,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
               own top band, and the two make one bar across the app. Pushing
               it down by the inset would break that seam on every route to
               give a banner air on three of them. */}
-          <main className="min-w-0 pt-6 [&>[data-pagehead]:first-child]:-mt-6 [&>*:first-child>[data-pagehead]:first-child]:-mt-6">
+          <main className="min-w-0 pt-6 [&>[data-pagehead]:first-child]:-mt-6 [&>*:first-child>[data-pagehead]:first-child]:-mt-6 [&>*:first-child>*:first-child>[data-pagehead]:first-child]:-mt-6 [&>*:first-child>*:first-child>*:first-child>[data-pagehead]:first-child]:-mt-6">
             {/* Two nags for the same fact never appear together. A locked
                 screen already says "starts with a plan" and carries the
                 button, and the Billing page is the thing the banner points
