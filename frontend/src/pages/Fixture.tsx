@@ -169,7 +169,64 @@ const noLosses: Rating = {
   Results: rating.Results.map((x) => ({ ...x, Missing: false, Mentioned: true, Named: true })),
 }
 
-const states: Record<string, Rating> = { 'no-losses': noLosses, uncited, rivals: rivalsOnly, memory, read: readUnnamed }
+// `?state=heron`: the sample business the landing page shows (spec/44), so
+// its product screenshots can be re-shot from the real screens. Ten questions
+// on five assistants; the totals are the ones the landing quotes: score 66,
+// named 22 of 50, recommended 14, cited 12, a 23% share behind Ridgevote.
+const heronQ = [
+  'heronboard vs ridgevote', 'best feedback board tool for a small saas', 'public roadmap tools with a changelog',
+  'how to share a public roadmap with customers', 'changelog tool for a small software team', 'feature voting tool for saas',
+  'best feature request tracker for startups', 'how do i collect product feedback from users', 'alternatives to ridgevote',
+  'customer feedback portal with upvotes',
+]
+const heronE = ['chatgpt', 'gemini', 'perplexity', 'aio', 'claude']
+// Which questions each assistant named Heronboard on: 5, 3, 8, 2 and 4.
+const heronHits: Record<string, number[]> = { chatgpt: [0, 1, 3, 4, 7], gemini: [0, 1, 3], perplexity: [0, 1, 2, 3, 4, 6, 7, 8], aio: [0, 7], claude: [0, 1, 3, 4] }
+let heronNamed = 0
+const heronResults = heronQ.flatMap((Query, i) => heronE.map((Engine) => {
+  const hit = heronHits[Engine].includes(i)
+  const n = hit ? heronNamed++ : -1
+  return {
+    Engine, Query, Missing: false, Mentioned: hit, Named: hit, Position: hit ? (n < 14 ? 1 : 2) : 0, Recommended: hit && n < 14,
+    Cited: hit && (n % 2 === 0 || n === 1), Searched: true, Sentiment: 'neutral', Accuracy: hit ? 'ok' : '',
+    Brands: hit ? (i % 3 === 0 ? ['Ridgevote'] : ['Ferrylog']) : heronE.indexOf(Engine) % 2 ? ['Ridgevote'] : ['Ridgevote', 'Ferrylog'], OwnURLs: hit && n % 2 === 0 ? ['https://heronboard.com/boards'] : null,
+  }
+}))
+const heronBreak = (rs: typeof heronResults) => ({
+  ...rating.Overall, Score: 66, Attempted: rs.length, Mentioned: rs.filter((x) => x.Named).length, Named: rs.filter((x) => x.Named).length,
+  MentionRate: rs.filter((x) => x.Named).length / rs.length, Recommended: rs.filter((x) => x.Recommended).length,
+  Cited: rs.filter((x) => x.Cited).length, Searched: rs.length, Unreliable: false,
+})
+const heron: Rating = {
+  ...rating,
+  Domain: 'heronboard.com',
+  Profile: { ...rating.Profile, name: 'Heronboard', what: 'Feedback boards, a public roadmap and a changelog for small software teams', category: 'product feedback software', location: '' },
+  Headline: 'Heronboard wins comparison and roadmap queries but loses every feature-voting query to Ridgevote, which engines pull from G2 and Reddit.',
+  Queries: heronQ,
+  Results: heronResults,
+  Overall: heronBreak(heronResults),
+  PerEngine: heronE.map((Engine) => ({ Engine, ...heronBreak(heronResults.filter((x) => x.Engine === Engine)) })),
+  ShareOfVoice: [['Ridgevote', 28], ['heronboard.com', 22], ['Ferrylog', 14], ['Plankboard', 9], ['Votewell', 4], ['Loopnote', 10], ['Upvoty Board', 9]]
+    .map(([Brand, Total]) => ({ Brand: Brand as string, Own: Brand === 'heronboard.com', ByEngine: {}, Total: Total as number })),
+  Rivals: [], Races: [], Claims: [], Artifacts: [],
+  Diagnoses: [{ Query: heronQ[5], Named: 0, Attempted: 5, Winners: ['Ridgevote'], Hosts: ['g2.com', 'reddit.com'], Pages: null, Why: 'Ridgevote has a page for feature voting that states what it does in its first paragraph; your voting feature is only described on the boards page.' }],
+  Fixes: rating.Fixes!.map((f, i) => ({
+    ...f, Displaces: i === 0 ? 'Ridgevote' : '',
+    Title: f.Key === 'presence' ? 'Get onto the G2 and Reddit pages engines read for feature voting' : f.Key === 'faq' ? 'Publish a feature-voting page' : f.Title,
+    Queries: f.Key === 'llms' ? null : f.Key === 'presence' ? [heronQ[5], heronQ[6], heronQ[8], heronQ[9]] : [heronQ[5], heronQ[9]],
+    Converts: f.Key === 'llms' ? 0 : f.Key === 'presence' ? 14 : 8,
+  })),
+}
+
+// The most recent Monday 06:00 UTC: when the weekly run last went out.
+function lastMonday(): string {
+  const d = new Date()
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7))
+  d.setUTCHours(6, 0, 0, 0)
+  return d.toISOString()
+}
+
+const states: Record<string, Rating> = { 'no-losses': noLosses, uncited, rivals: rivalsOnly, memory, read: readUnnamed, heron }
 const byState = (state: string | null) => (state && states[state]) || rating
 
 const doneFixes: Fixes = {
@@ -238,6 +295,9 @@ const account: Me = {
 // dashboard with its paid actions locked.
 function fixtureAccount(): Me {
   const plan = new URLSearchParams(location.search).get('plan') as Me['user']['plan_status'] | null
+  if (new URLSearchParams(location.search).get('state') === 'heron') {
+    return { ...account, site: { ...account.site!, domain: 'heronboard.com' }, user: { ...account.user, email: 'owner@heronboard.com' } }
+  }
   if (!plan) return account
   return {
     ...account,
@@ -271,7 +331,8 @@ export function fixtureAnswer(url: string): Response | Promise<Response> | null 
   // `?state=loading`: the account answers and nothing else ever does, so
   // every screen holds on its skeleton.
   if (state === 'loading') return new Promise<Response>(() => {})
-  if (url.includes('/api/site/trend')) return Response.json({ runs: trend })
+  const cur = byState(state)
+  if (url.includes('/api/site/trend')) return Response.json({ runs: trend.map((t, i) => ({ ...t, score: cur.Overall.Score - [13, 10, 7, 4, 0][i], ...(state === 'heron' && { models: undefined }) })) })
   if (url.includes('/api/site/latest')) {
     // A bare signup has never been rated: the dashboard reads have nothing,
     // which is the state spec/26 §3's last paragraph is written for.
@@ -305,9 +366,9 @@ export function fixtureAnswer(url: string): Response | Promise<Response> | null 
   // rating with two answers that had not named the shop yet.
   if (/\/api\/site\/runs\/\d+\/full/.test(url)) {
     let flipped = 0
-    const Results = rating.Results.map((x) => (x.Named ?? x.Mentioned) && !x.Recommended && flipped++ < 2 ? { ...x, Named: false, Mentioned: false, Cited: false, Position: 0 } : x)
-    return Response.json({ slug: 'fixture-prev', domain: rating.Domain, status: 'done', id: trend.length - 1,
-      rating: { ...rating, Results, Overall: { ...rating.Overall, Recommended: undefined, Cited: undefined } } })
+    const Results = cur.Results.map((x) => (x.Named ?? x.Mentioned) && !x.Recommended && flipped++ < 2 ? { ...x, Named: false, Mentioned: false, Cited: false, Position: 0 } : x)
+    return Response.json({ slug: 'fixture-prev', domain: cur.Domain, status: 'done', id: trend.length - 1,
+      rating: { ...cur, Results, Overall: { ...cur.Overall, Recommended: undefined, Cited: undefined } } })
   }
   if (url.includes('/api/site/runs')) {
     // `?state=blocked`: the last run was under 24 hours ago (spec/35 §1).
@@ -405,7 +466,8 @@ export default function FixturePage() {
       r={byState(state)}
       full="/r/fixture/full"
       weekly={state !== 'first'}
-      ranAt={ranAt}
+      // The sample business ran this week, so its screenshot never shows a stale date.
+      ranAt={state === 'heron' ? lastMonday() : ranAt}
     />
   )
 }
