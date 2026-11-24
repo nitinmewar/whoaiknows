@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import {
-  Alert, Box, Button, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography,
+  Alert, Box, Button, Link, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography,
 } from '@mui/material'
 import { useApp } from '../AppLayout'
 import { Card, CopyButton, Eyebrow, PageLink, Tag, tabular } from '../components/ui'
@@ -11,6 +11,7 @@ import { getDraft, getDrafts, pageHost, pagePath, safeURL, type Draft, type Outr
 import { comparisonMd, faqMd, passageMd, toMarkdown } from '../drafts'
 import { useTokens } from '../theme'
 import { Panel } from '../components/app/blocks'
+import { PageSkeleton } from '../components/app/PageSkeleton'
 
 const name = (d: Draft) => d.kind === 'outreach' ? pageHost(d.target) : pagePath(d.target)
 const draftKind = (d: Draft) => d.kind === 'outreach' ? 'Outreach' : 'Page rewrite'
@@ -43,7 +44,7 @@ export function DraftsPage() {
 
   if (!me.site) return <NoSite />
   if (err) return <Alert severity="error">{err}</Alert>
-  if (!drafts) return <Skeleton variant="rounded" height={320} />
+  if (!drafts) return <PageSkeleton title="Drafts" />
   return (
     <Stack sx={{ gap: 3 }}>
       <PageHead
@@ -261,7 +262,7 @@ export function DraftPage() {
 
   if (!me.site) return <NoSite />
   if (err) return <Alert severity="error">{err}</Alert>
-  if (!draft) return <Skeleton variant="rounded" height={420} />
+  if (!draft) return <PageSkeleton title="Draft" shape="split" />
   const href = safeURL(draft.target)
   return (
     <Stack sx={{ gap: 3 }}>

@@ -8,6 +8,7 @@ import Chart from '../components/Chart'
 import { NoSite } from './Lists'
 import { Stat } from './RatingPages'
 import { InsetGroup, Panel } from '../components/app/blocks'
+import { PageSkeleton } from '../components/app/PageSkeleton'
 import { ApiError, getRun, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
 import { planMeta } from '../plan'
@@ -76,7 +77,7 @@ export default function RunsPage() {
 
   if (!me.site) return <NoSite />
   if (err && !runs) return <Alert severity="error">{err}</Alert>
-  if (!runs) return <Skeleton variant="rounded" height={320} />
+  if (!runs) return <PageSkeleton title="Runs" shape="strip-table" />
 
   const tracked = runs.filter((r) => r.kind !== 'free').length
   const pending = runs.some((r) => r.status === 'pending')

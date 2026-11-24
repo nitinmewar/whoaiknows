@@ -97,7 +97,7 @@ export default function Landing() {
             <h1 id="fold-h" data-display="product-led fold: the capture below is the picture">When buyers ask AI who to choose, <em>be in the answer.</em></h1>
             <p className="cta-row"><a className="btn btn-ink" href="#pricing">See plans, from {amount(INDIE.price)} a month</a><RouterLink className="btn btn-line" to={REPORT}>See a real report</RouterLink></p>
           </div>
-          <figure className="frame frame-full" data-render="product"><picture><source media="(max-width: 700px)" srcSet="/landing/m-stand-fold.webp" width={350} height={497} /><img src="/landing/f-overview.webp" width={1376} height={768} fetchPriority="high" alt="The Who AI Knows Overview for heronboard.com: score 66 of 100, sometimes named; recommended 14 of 50, named 22 of 50, cited 12 of 50; Heronboard wins comparison and roadmap queries but loses every feature-voting query to Ridgevote." /></picture></figure>
+          <figure className="frame frame-full" data-render="product"><picture><source media="(max-width: 700px)" srcSet="/landing/m-stand-fold.webp" width={350} height={461} /><img src="/landing/f-overview.webp" width={1376} height={768} fetchPriority="high" alt="The Who AI Knows Overview for heronboard.com: score 66 of 100, up 4 since the last run, sometimes named; named 22 of 50, recommended 14 of 50, cited 12 of 50; a to-do list for this week; and each question with the assistants that named Heronboard." /></picture></figure>
           <p className="sample">The screens on this page show a sample business, heronboard.com, feedback boards, a public roadmap and a changelog for small software teams.</p>
         </div>
       </section>

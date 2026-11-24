@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link as RouterLink, useLocation } from 'react-router-dom'
-import { Alert, Box, Button as MuiButton, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Alert, Box, Button as MuiButton, Link, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { cn } from '@/lib/utils'
 import { FixCard } from '../components/app/FixCard'
 import { InsetGroup, Panel } from '../components/app/blocks'
+import { PageSkeleton } from '../components/app/PageSkeleton'
 import { useApp, useSiteRating } from '../AppLayout'
 import { BrandRow, Card, Eyebrow, MetricTabs, PageHead, Scroller, Tag, tabular } from '../components/ui'
 import BotMatrix from '../components/BotMatrix'
@@ -25,7 +26,12 @@ import { fullReportLink } from '../plan'
 
 // Every detail page renders the site's rating, so the states before there is
 // one to render live here once: no site, a bare site, loading, failed.
-export function RatingGate({ children }: { children: (r: Rating, full: string, ranAt?: string) => ReactNode }) {
+// `title` and `shape` are what the screen shows while the rating loads: its
+// own heading over placeholders in its own layout.
+export function RatingGate({ children, title, shape = 'strip-table' }: {
+  children: (r: Rating, full: string, ranAt?: string) => ReactNode
+  title?: string; shape?: 'strip-table' | 'split' | 'table'
+}) {
   const { me } = useApp()
   const { row, full, missing, err } = useSiteRating()
   if (!me.site) return <NoSite />
@@ -39,7 +45,7 @@ export function RatingGate({ children }: { children: (r: Rating, full: string, r
     )
   }
   if (err) return <Alert severity="error">{err}</Alert>
-  if (!row) return <Skeleton variant="rounded" height={420} />
+  if (!row) return <PageSkeleton title={title} shape={shape} />
   if (row.status !== 'done' || !row.rating) {
     return <Alert severity="info">The rating for {row.domain} is still running. It usually takes about two minutes.</Alert>
   }
@@ -56,7 +62,7 @@ export function SourcesPage() {
   const t = useTokens()
   const { me } = useApp()
   return (
-    <RatingGate>
+    <RatingGate title="Sources">
       {(r, full) => {
         const report = fullReportLink(me.user, `${full}#sources`)
         const sources = r.Sources ?? []
@@ -265,7 +271,7 @@ export function FixesPage() {
     return () => { cancelled = true }
   }, [])
   return (
-    <RatingGate>
+    <RatingGate title="Fixes" shape="split">
       {(r, full, ranAt) => {
         // The drafts' own fixes sit beside the run's: copy that is written
         // and waiting to be published (spec/22 §3).
