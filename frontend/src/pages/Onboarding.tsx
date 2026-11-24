@@ -56,55 +56,6 @@ function brandIn(text: string, brands: string[]): string | null {
   return null
 }
 
-// The rail. A list, so a screen reader hears "step 2 of 4" rather than four
-// loose words, and the current step is announced as current.
-function Rail({ open, doneTo, go }: { open: number; doneTo: number; go: (n: number) => void }) {
-  return (
-    <Box component="nav" aria-label="Setup steps" sx={{ position: { md: 'sticky' }, top: { md: 88 }, minWidth: 0 }}>
-      <Stack component="ol" sx={{ listStyle: 'none', m: 0, p: 0, gap: 0.25 }}>
-        {STEPS.map((label, i) => {
-          const n = i + 1
-          const done = n <= doneTo
-          const now = n === open
-          return (
-            <Box component="li" key={label} sx={{ minWidth: 0 }}>
-              <Stack
-                component="button"
-                type="button"
-                direction="row"
-                onClick={() => go(n)}
-                aria-current={now ? 'step' : undefined}
-                sx={{
-                  alignItems: 'center', gap: 1.25, width: '100%', textAlign: 'left', minWidth: 0,
-                  border: 0, borderRadius: '6px', px: 1, py: 0.75, cursor: 'pointer',
-                  bgcolor: now ? 'action.hover' : 'transparent',
-                  '&:hover': { bgcolor: 'action.hover' },
-                }}
-              >
-                <Box sx={{
-                  width: 20, height: 20, borderRadius: '50%', display: 'grid', placeItems: 'center', flex: 'none',
-                  bgcolor: done ? 'text.primary' : 'transparent',
-                  border: done ? 0 : 1.5, borderColor: now ? 'text.primary' : 'divider',
-                  color: 'background.paper', fontSize: 11, fontWeight: 600,
-                  '& svg': { fontSize: 13 },
-                }}>
-                  {done ? <CheckRoundedIcon /> : <Box component="span" sx={{ color: now ? 'text.primary' : 'text.disabled', ...tabular }}>{n}</Box>}
-                </Box>
-                <Typography variant="body2" sx={{
-                  minWidth: 0, color: done || now ? 'text.primary' : 'text.secondary',
-                  fontWeight: now ? 600 : 400,
-                }}>
-                  {label}
-                </Typography>
-              </Stack>
-            </Box>
-          )
-        })}
-      </Stack>
-    </Box>
-  )
-}
-
 // One step. Done and closed, it is a summary line with a way back in; open, it
 // is the card. Everything is rendered at rest — nothing here waits on an
 // animation to become readable (CLAUDE.md).
@@ -112,27 +63,40 @@ function Step({ n, open, done, summary, onOpen, children }: {
   n: number; open: boolean; done: boolean; summary: string; onOpen: () => void; children: ReactNode
 }) {
   const title = STEPS[n - 1]
+  // The step's number, or a tick once it is confirmed. This is the only
+  // progress marker on the page: a rail beside the cards said it twice.
+  const badge = (
+    <Box sx={{
+      width: 24, height: 24, borderRadius: '50%', display: 'grid', placeItems: 'center', flex: 'none',
+      bgcolor: done || open ? 'text.primary' : 'transparent', border: done || open ? 0 : 1.5, borderColor: 'divider',
+      color: done || open ? 'background.paper' : 'text.secondary', fontSize: 12, fontWeight: 600, '& svg': { fontSize: 15 }, ...tabular,
+    }}>
+      {done && !open ? <CheckRoundedIcon /> : n}
+    </Box>
+  )
   if (!open) {
     return (
       <Card sx={{ p: 0 }}>
-        <Row trailing={
-          <Button size="small" variant="text" onClick={onOpen} aria-label={`${done ? 'Change' : 'Open'} step ${n}, ${title}`}>
+        <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, px: 2, py: 1.25, minWidth: 0 }}>
+          {badge}
+          <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ alignItems: { sm: 'baseline' }, columnGap: 1.5, minWidth: 0, flex: 1 }}>
+            <Typography variant="h4" component="h2" sx={{ flex: 'none', fontSize: 16 }}>{title}</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: { sm: 'nowrap' } }}>{summary}</Typography>
+          </Stack>
+          <Button size="small" variant="text" onClick={onOpen} sx={{ flex: 'none' }} aria-label={`${done ? 'Change' : 'Open'} step ${n}, ${title}`}>
             {done ? 'Change' : 'Open'}
           </Button>
-        }>
-          <Stack direction="row" sx={{ alignItems: 'center', gap: 1, minWidth: 0 }}>
-            {done && <CheckRoundedIcon sx={{ fontSize: 16, color: 'success.main', flex: 'none' }} />}
-            <Typography variant="h4" component="h2" sx={{ minWidth: 0 }}>{title}</Typography>
-          </Stack>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25, wordBreak: 'break-word' }}>{summary}</Typography>
-        </Row>
+        </Stack>
       </Card>
     )
   }
   return (
-    <Card sx={{ p: 2.5 }}>
-      <Typography variant="h4" component="h2">{title}</Typography>
-      <Box sx={{ mt: 1.5 }}>{children}</Box>
+    <Card sx={{ p: 0 }} aria-current="step">
+      <Stack direction="row" sx={{ alignItems: 'center', gap: 1.5, px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}>
+        {badge}
+        <Typography variant="h4" component="h2" sx={{ fontSize: 16 }}>{title}</Typography>
+      </Stack>
+      <Box sx={{ p: 2 }}>{children}</Box>
     </Card>
   )
 }
@@ -247,12 +211,10 @@ function ListStep({ items, setItems, max, maxLen, noun, placeholder, brands, tag
 // (spec/21 §5). What the customer can correct is the market and the questions.
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <Row>
-      <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: { xs: 0.25, sm: 2 }, minWidth: 0, alignItems: { sm: 'baseline' } }}>
-        <Typography variant="body2" color="text.secondary" sx={{ width: { sm: 140 }, flex: 'none' }}>{label}</Typography>
-        <Typography sx={{ minWidth: 0, wordBreak: 'break-word' }}>{value}</Typography>
-      </Stack>
-    </Row>
+    <Box sx={{ minWidth: 0 }}>
+      <Typography component="dt" sx={{ fontSize: 13, color: 'text.secondary' }}>{label}</Typography>
+      <Typography component="dd" sx={{ m: 0, mt: 0.25, wordBreak: 'break-word' }}>{value}</Typography>
+    </Box>
   )
 }
 
@@ -369,68 +331,66 @@ export default function OnboardingPage() {
     <Stack sx={{ gap: 2.5 }}>
       <PageHead
         title={`Set up ${site.domain}`}
-        lead={`Four steps, about three minutes. ${fresh ? 'We read your site on the first run.' : 'Everything is filled in from your rating; change what is wrong.'} Nothing is asked of an AI engine until you press Run it now.`}
+        action={<Typography sx={{ fontSize: 13, color: 'text.secondary', whiteSpace: 'nowrap' }}>Step {Math.min(open, 4)} of 4 · about three minutes</Typography>}
       />
       {err && <Alert severity="error">{err}</Alert>}
-
-      <Box sx={{
-        display: 'grid', gap: 2.5, minWidth: 0,
-        gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '220px minmax(0, 1fr)' },
-      }}>
-        <Rail open={open} doneTo={doneTo} go={setOpen} />
 
         <Stack sx={{ gap: 1.5, minWidth: 0 }}>
           <Step
             n={1} open={open === 1} done={doneTo >= 1} onOpen={() => setOpen(1)}
             summary={`${p?.name ?? site.domain} · ${countryName}, ${languageName}`}
           >
-            <Group>
-              {p ? (
-                <>
-                  <Fact label="Name" value={p.name} />
-                  <Fact label="Category" value={p.category || 'Not stated on the site'} />
-                  <Fact label="What you sell" value={p.offer || p.what} />
-                  <Fact label="Who buys it" value={p.buyer || p.audience || 'Not stated on the site'} />
-                </>
-              ) : (
-                <Typography color="text.secondary" sx={{ p: 2 }}>
-                  We have not read {site.domain} yet. The first run reads it and fills this in, and every run
-                  reads it again.
+            <Box sx={{ display: 'grid', gap: { xs: 2.5, lg: 4 }, minWidth: 0, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 3fr) minmax(0, 2fr)' } }}>
+              <Box sx={{ minWidth: 0 }}>
+                {p ? (
+                  <Box component="dl" sx={{ m: 0, display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' } }}>
+                    <Fact label="Name" value={p.name} />
+                    <Fact label="Category" value={p.category || 'Not stated on the site'} />
+                    <Fact label="What you sell" value={p.offer || p.what} />
+                    <Fact label="Who buys it" value={p.buyer || p.audience || 'Not stated on the site'} />
+                  </Box>
+                ) : (
+                  <Typography color="text.secondary">
+                    We have not read {site.domain} yet. The first run reads it and fills this in, and every run
+                    reads it again.
+                  </Typography>
+                )}
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+                  {fresh ? 'Read from your site on the first run.' : 'Read from your site and refreshed every run. To change one, change what your site says.'}
                 </Typography>
-              )}
-            </Group>
-            <Typography variant="body2" color="text.disabled" sx={{ mt: 1 }}>
-              Read from your site, refreshed every run.
-            </Typography>
-
-            <Stack direction="row" sx={{ gap: 1.5, mt: 2.5, flexWrap: 'wrap' }}>
-              <TextField
-                select size="small" label="Country" value={country}
-                onChange={(e) => setCountry(e.target.value)}
-                sx={{ width: 240, flex: 'none' }}
-              >
-                <MenuItem value="">Default (United States)</MenuItem>
-                {COUNTRIES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
-              </TextField>
-              <TextField
-                select size="small" label="Language" value={language}
-                disabled={!country}
-                onChange={(e) => setLanguage(e.target.value)}
-                helperText={country ? undefined : 'Pick a country first'}
-                sx={{ width: 240, flex: 'none' }}
-              >
-                <MenuItem value="">Default (English)</MenuItem>
-                {LANGUAGES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
-              </TextField>
-            </Stack>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: '62ch' }}>
-              We ask the engines as someone there, so the answers name what is actually available and priced
-              where your buyers are.
-            </Typography>
+              </Box>
+              <Box sx={{ minWidth: 0, pl: { lg: 4 }, borderLeft: { lg: 1 }, borderColor: { lg: 'divider' } }}>
+                <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 1.5 }}>Where your buyers are</Typography>
+                <Stack direction="row" sx={{ gap: 1.5, flexWrap: 'wrap' }}>
+                  <TextField
+                    select size="small" label="Country" value={country}
+                    onChange={(e) => setCountry(e.target.value)}
+                    sx={{ flex: '1 1 160px', minWidth: 0 }}
+                  >
+                    <MenuItem value="">Default (United States)</MenuItem>
+                    {COUNTRIES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
+                  </TextField>
+                  <TextField
+                    select size="small" label="Language" value={language}
+                    disabled={!country}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    helperText={country ? undefined : 'Pick a country first'}
+                    sx={{ flex: '1 1 160px', minWidth: 0 }}
+                  >
+                    <MenuItem value="">Default (English)</MenuItem>
+                    {LANGUAGES.map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
+                  </TextField>
+                </Stack>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+                  We ask the assistants as someone there, so the answers name what is available and priced where
+                  your buyers are.
+                </Typography>
+              </Box>
+            </Box>
 
             <Button
               variant="contained" sx={{ mt: 2.5 }}
-              {...busyAction(busy, 'Saving', "That's us")}
+              {...busyAction(busy, 'Saving', 'This is right')}
               onClick={() => step(1, async () => {
                 const lang = country ? language : ''
                 if (country !== site!.country || lang !== site!.language) {
@@ -448,13 +408,13 @@ export default function OnboardingPage() {
           >
             <Typography color="text.secondary" sx={{ maxWidth: '64ch' }}>
               What a buyer types into an AI assistant before they know who to choose. Every run asks each of
-              these on every engine.{' '}
+              these on every assistant.{' '}
               {fresh
                 ? 'These are suggestions; the ones you write from real sales calls are worth more than any we can generate.'
                 : 'They come from your free rating, the ones you lose first.'}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1, ...tabular }}>
-              {queries.length} {queries.length === 1 ? 'question' : 'questions'}. the cap on {planFor(me.user.plan).name} is {caps.queries}.
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              {queries.length} of {caps.queries} on the {planFor(me.user.plan).name} plan.
             </Typography>
             <Box sx={{ mt: 1.5 }}>
               <ListStep
@@ -510,7 +470,7 @@ export default function OnboardingPage() {
           >
             <Typography sx={{ fontSize: 16, maxWidth: '62ch' }}>
               {queries.length} {queries.length === 1 ? 'question' : 'questions'}
-              {engines > 0 ? ` on ${engines} engines` : ' on every engine we support'},{' '}
+              {engines > 0 ? ` on ${engines} assistants` : ' on every assistant we support'},{' '}
               {rivals.length} {rivals.length === 1 ? 'rival' : 'rivals'}, {countryName}, {languageName}.
             </Typography>
             <Typography color="text.secondary" sx={{ mt: 1, maxWidth: '62ch' }}>
@@ -520,7 +480,6 @@ export default function OnboardingPage() {
             <Button variant="contained" size="large" sx={{ mt: 2.5 }} {...busyAction(busy, 'Starting', 'Run it now')} onClick={run} />
           </Step>
         </Stack>
-      </Box>
     </Stack>
   )
 }

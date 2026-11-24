@@ -87,7 +87,7 @@ export type Tone = 'neutral' | 'you' | 'good' | 'warn' | 'bad'
 // is the system's and not an invention.
 const light = {
   page: '#f7f3ec', card: '#fbf9f5', sunken: '#eae6df', border: '#d8d4cd', borderStrong: '#1c1915',
-  text: '#1c1915', muted: '#5c5752', faint: '#6f6a64', action: '#1c1915', actionText: '#f7f3ec',
+  text: '#1c1915', muted: '#5c5752', faint: '#68635d', action: '#1c1915', actionText: '#f7f3ec',
   link: '#1c1915', you: '#00627a', youWash: '#dce3df',
   good: '#006b2d', bad: '#93342c', warn: '#844700', tip: '#1c1915', tipText: '#f7f3ec', tipFaint: '#a5a19b',
   // A tag is a wash behind ink — the landing's `.nm` — and the tone only
@@ -300,7 +300,7 @@ export function makeTheme(isDark: boolean) {
       MuiTableCell: {
         styleOverrides: {
           root: { borderColor: c.border, paddingInline: 12, whiteSpace: 'nowrap' },
-          head: { height: 36, padding: '0 12px', fontFamily: mono, fontSize: 11, fontWeight: 400, letterSpacing: '0.06em', textTransform: 'uppercase', color: c.muted, backgroundColor: c.sunken, border: 0 },
+          head: { height: 36, padding: '0 12px', fontFamily: mono, fontSize: 12, fontWeight: 400, letterSpacing: '0.05em', textTransform: 'uppercase', color: `color-mix(in srgb, ${c.text} 80%, transparent)`, backgroundColor: c.sunken, border: 0 },
           body: { height: 44, padding: '0 12px', fontSize: 14 },
         },
       },

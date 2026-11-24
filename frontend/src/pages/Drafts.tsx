@@ -10,6 +10,7 @@ import { NoSite } from './Lists'
 import { getDraft, getDrafts, pageHost, pagePath, safeURL, type Draft, type OutreachBody, type OutreachRow, type RewriteBody } from '../api'
 import { comparisonMd, faqMd, passageMd, toMarkdown } from '../drafts'
 import { useTokens } from '../theme'
+import { Panel } from '../components/app/blocks'
 
 const name = (d: Draft) => d.kind === 'outreach' ? pageHost(d.target) : pagePath(d.target)
 const draftKind = (d: Draft) => d.kind === 'outreach' ? 'Outreach' : 'Page rewrite'
@@ -174,45 +175,66 @@ function Notes({ notes, sub }: { notes: string[]; sub: string }) {
 // A pipe inside a cell would split it into two columns in their table.
 const rowMd = (r: OutreachRow) => `| ${[r.best_for, r.wins, r.falls_short].map((c) => c.replace(/\|/g, '\\|')).join(' | ')} |`
 
-// One message for one page we do not own: what to paste, what was kept out of
-// it, and the line that never changes.
-function Outreach({ body }: { body?: OutreachBody }) {
-  const t = useTokens()
+// A note from the writer reads as a sentence, not a log line.
+const noteText = (n: string) => { const t = n.replace(/^removed:\s*/i, '').trim(); return t.charAt(0).toUpperCase() + t.slice(1) }
+
+// One message for one page we do not own. The message is the page: it sits
+// alone in the reading column at letter measure, with the one button that
+// takes it away. Where it goes, the optional table row and what was kept out
+// of it stand beside it as plain notes, not as more cards.
+function Outreach({ draft }: { draft: Draft }) {
+  const body = draft.body as OutreachBody | undefined
   if (!body) return <Alert severity="info">We are writing the message. This takes about a minute.</Alert>
   const row = body.row
+  const words = body.body.split(/\s+/).filter(Boolean).length
   return (
-    <Stack sx={{ gap: 2, maxWidth: 720, minWidth: 0 }}>
-      {row && (
-        <Block title="A row for their table" copy={rowMd(row)} label="Copy row">
-          <Box sx={{ overflowX: 'auto' }}>
-            <Table size="small">
-              <TableHead>
-                <TableRow><TableCell>Best for</TableCell><TableCell>Where it wins</TableCell><TableCell>Where it falls short</TableCell></TableRow>
-              </TableHead>
-              <TableBody>
-                <TableRow>
-                  {[row.best_for, row.wins, row.falls_short].map((c, i) => <TableCell key={i} sx={{ whiteSpace: 'normal', verticalAlign: 'top' }}>{c}</TableCell>)}
-                </TableRow>
-              </TableBody>
-            </Table>
-          </Box>
-        </Block>
-      )}
-      <Block title="The message" copy={body.body} label="Copy message">
-        <Box sx={{
-          mt: 1, p: 1.5, bgcolor: t.sunken, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-          fontSize: 14, lineHeight: 1.6,
-        }}>
-          {body.body}
-        </Box>
-      </Block>
-      {body.notes?.length ? (
-        <Notes notes={body.notes} sub="The facts this run counted do not carry these, so they were kept out of the message rather than guessed at." />
-      ) : null}
-      <Typography variant="body2" color="text.secondary">
-        We never post this for you. Paste it yourself, and keep the disclosure.
-      </Typography>
-    </Stack>
+    <div className="grid min-w-0 items-start gap-x-10 gap-y-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <Panel bodyClassName="p-0">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-rule px-5 py-3">
+          <p className="min-w-0 text-[13px] text-muted-foreground">To the editor of <span className="font-medium text-ink">{pageHost(draft.target)}</span> · {words} words</p>
+          <CopyButton text={body.body} label="Copy message" />
+        </div>
+        <p className="max-w-[68ch] whitespace-pre-wrap break-words px-5 py-6 text-[16px] leading-[1.65]">{body.body}</p>
+        {row && (
+          <div className="border-t border-rule px-5 py-4">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+              <p className="text-sm font-medium">If their page has a comparison table, offer this row</p>
+              <CopyButton text={rowMd(row)} label="Copy row" />
+            </div>
+            <dl className="mt-3 grid min-w-0 gap-x-6 gap-y-3 sm:grid-cols-3">
+              {([['Best for', row.best_for], ['Where it wins', row.wins], ['Where it falls short', row.falls_short]] as const).map(([k, v]) => (
+                <div key={k} className="min-w-0">
+                  <dt className="text-[13px] text-muted-foreground">{k}</dt>
+                  <dd className="mt-0.5 text-sm">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+      </Panel>
+
+      <aside className="min-w-0 space-y-6 text-sm">
+        <div>
+          <p className="text-[13px] font-medium text-muted-foreground">Where it goes</p>
+          <p className="mt-1 break-words"><PageLink url={draft.target} host={pageHost(draft.target)} /></p>
+          <p className="mt-1.5 text-[13px] text-muted-foreground">Find the author or the contact page there, and send it from your own address.</p>
+        </div>
+        {!!body.notes?.length && (
+          <div>
+            <p className="text-[13px] font-medium text-muted-foreground">Kept out of the message</p>
+            <ul className="mt-1 space-y-1">
+              {body.notes.map((n, i) => <li key={i}>{noteText(n)}</li>)}
+            </ul>
+            <p className="mt-1.5 text-[13px] text-muted-foreground">Your last run did not measure these, so they were left out rather than guessed.</p>
+          </div>
+        )}
+        <div>
+          <p className="text-[13px] font-medium text-muted-foreground">Sending</p>
+          <p className="mt-1">We never post this for you. Paste it yourself, and keep the disclosure.</p>
+        </div>
+        <p className="text-[13px] text-muted-foreground">Written {when(draft.created_at)}, from what your last run counted about this page.</p>
+      </aside>
+    </div>
   )
 }
 
@@ -244,26 +266,25 @@ export function DraftPage() {
   return (
     <Stack sx={{ gap: 3 }}>
       <PageHead
-        title={name(draft)}
+        title={draft.kind === 'outreach' ? `Message for ${name(draft)}` : name(draft)}
         lead={draft.kind === 'outreach'
-          ? `Written on ${when(draft.created_at)} to earn a mention on this page, from what your last run counted about it.`
+          ? undefined
           : `Rewritten from this page's own words on ${when(draft.created_at)}. Nothing is published for you: copy a block and paste it in, then mark the fix done and we will check the page for it.`}
         action={
           <Stack direction="row" sx={{ gap: 1, flex: 'none', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <Button component={RouterLink} to="/app/fixes" variant="text" size="small">Back to Fixes</Button>
             <Button component={RouterLink} to="/app/drafts" variant="text" size="small">All drafts</Button>
             {draft.kind === 'rewrite' && draft.body && <CopyButton text={toMarkdown(draft.body)} label="Copy all as Markdown" />}
           </Stack>
         }
       />
-      {draft.kind === 'outreach' ? (
-        <PageLink url={draft.target} host={pageHost(draft.target)} />
-      ) : href && (
+      {draft.kind !== 'outreach' && href && (
         <Link href={href} target="_blank" rel="noopener noreferrer" variant="body2" sx={{ wordBreak: 'break-all' }}>{draft.target}</Link>
       )}
       {draft.error ? (
         <Alert severity="warning">{draft.error}</Alert>
       ) : draft.kind === 'outreach' ? (
-        <Outreach body={draft.body} />
+        <Outreach draft={draft} />
       ) : !draft.body ? (
         <Alert severity="info">We are reading the page and writing the blocks. This takes about a minute.</Alert>
       ) : (

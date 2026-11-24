@@ -4,7 +4,10 @@ import { Alert, Box, Button, Skeleton, Stack, Table, TableBody, TableCell, Table
 import { useApp } from '../AppLayout'
 import { Card, MetricCell, PageHead, Scroller, Tag, tabular } from '../components/ui'
 import LiveRun from '../components/LiveRun'
+import Chart from '../components/Chart'
 import { NoSite } from './Lists'
+import { Stat } from './RatingPages'
+import { InsetGroup, Panel } from '../components/app/blocks'
 import { ApiError, getRun, getRuns, historyCSVHref, resultsCSVHref, startRun, type Run } from '../api'
 import type { Tone } from '../theme'
 import { planMeta } from '../plan'
@@ -26,6 +29,16 @@ function nextRunLabel(iso: string) {
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+// The weekly run is a Monday 06:00 UTC schedule (railway.cron.json).
+function nextMonday(): string {
+  const d = new Date()
+  d.setUTCDate(d.getUTCDate() + (((8 - d.getUTCDay()) % 7) || 7))
+  d.setUTCHours(6, 0, 0, 0)
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+}
+
+const smUp = { display: { xs: 'none', sm: 'table-cell' } } as const
 
 export default function RunsPage() {
   const { me } = useApp()
@@ -67,15 +80,22 @@ export default function RunsPage() {
 
   const tracked = runs.filter((r) => r.kind !== 'free').length
   const pending = runs.some((r) => r.status === 'pending')
+  // Newest first, whatever order they arrive in; each run's score is compared
+  // with the finished run before it.
+  const sorted = [...runs].sort((a, c) => +new Date(c.created_at) - +new Date(a.created_at))
+  const scored = sorted.filter((r) => r.status === 'done' && r.score != null)
+  const prevScore = (r: Run) => { const k = scored.indexOf(r); return k >= 0 && scored[k + 1] ? scored[k + 1].score! : null }
+  const latest = scored[0]
+  const first = scored.at(-1)
+  const move = latest && prevScore(latest) !== null ? latest.score! - prevScore(latest)! : null
   return (
-    <Stack sx={{ gap: 3 }}>
+    <Stack sx={{ gap: 2 }}>
       <PageHead
         title="Runs"
-        lead={`Every time we asked the engines about ${me.site.domain}, newest first. Your free rating is run 1. Your first tracked run starts as soon as you approve your questions, then one goes out every Monday on its own. You can start up to three more a week from here, each at least 24 hours after the last.`}
         action={paid && (
           <>
             {nextRunAt && !pending && (
-              <Typography variant="body2" sx={{ color: 'text.secondary' }}>Next run at {nextRunLabel(nextRunAt)}</Typography>
+              <Typography variant="body2" sx={{ color: 'text.secondary' }}>You can run again at {nextRunLabel(nextRunAt)}</Typography>
             )}
             <Button component="a" href={historyCSVHref} download variant="outlined" size="small" sx={{ flex: 'none' }}>
               History CSV
@@ -91,11 +111,28 @@ export default function RunsPage() {
           </>
         )}
       />
+      <Panel bodyClassName="p-0">
+        <InsetGroup min={scored.length >= 3 ? 170 : 110}>
+          <Stat label="Next weekly run" value={paid ? nextMonday() : '–'} note={paid ? 'Every Monday, the same questions' : 'Weekly runs start with a plan'} />
+          <Stat label="Latest score" value={latest?.score ?? '–'} unit={latest ? '/ 100' : undefined}
+            note={move === null ? (latest ? when(latest.created_at) : 'No finished run yet') : `${move > 0 ? '+' : move < 0 ? '−' : ''}${Math.abs(move)} since the run before`} />
+          <Stat label="Runs finished" value={scored.length} note={first ? `Since ${when(first.created_at)}` : undefined} />
+          {scored.length >= 3 && <Stat label="Since your first run" value={latest && first && latest !== first ? `${latest.score! - first.score! >= 0 ? '+' : '−'}${Math.abs(latest.score! - first.score!)}` : '–'} unit={latest && first && latest !== first ? 'points' : undefined} note={first && latest ? `From ${first.score} to ${latest.score}` : undefined} />}
+        </InsetGroup>
+      </Panel>
       {err && <Alert severity="error">{err}</Alert>}
+
+      {/* A line needs three points to say anything; two is the Change column. */}
+      {scored.length >= 3 && (
+        <Panel title="Score, run by run" sub={`${scored.length} finished runs, oldest on the left`}>
+          <Chart height={200} max={Math.min(100, Math.ceil((Math.max(...scored.map((x) => x.score!)) + 1) / 25) * 25)} lines={[{ name: 'Score', index: 0, own: true, values: [...scored].reverse().map((x) => x.score!) }]}
+            labels={[...scored].reverse().map((x) => new Date(x.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))} />
+        </Panel>
+      )}
 
       {!paid && tracked === 0 && (
         <Alert severity="info" action={<Button component={RouterLink} to="/app/billing" size="small" variant="contained" sx={{ flex: 'none' }}>Start the plan</Button>}>
-          Weekly runs start with a plan. Each one re-asks every engine every tracked query and adds a point to your trend.
+          Weekly runs start with a plan. Each one asks every assistant every tracked question again and adds a point to your trend.
         </Alert>
       )}
 
@@ -107,11 +144,12 @@ export default function RunsPage() {
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell sx={{ width: 28 }}>#</TableCell>
+              <TableCell sx={{ width: 28, ...smUp }}>#</TableCell>
               <TableCell>Started</TableCell>
-              <TableCell>Kind</TableCell>
-              <TableCell>Status</TableCell>
+              <TableCell sx={smUp}>Kind</TableCell>
+              <TableCell sx={smUp}>Status</TableCell>
               <TableCell align="right">Score</TableCell>
+              <TableCell align="right">Change</TableCell>
               {/* The actions column. A header cell with nothing in it at all
                   is an axe `empty-table-header` violation, so it is named for
                   a screen reader and hidden from everyone else. */}
@@ -119,12 +157,15 @@ export default function RunsPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {runs.map((r, i) => (
+            {sorted.map((r, i) => (
               <TableRow key={`${r.kind}-${r.id}`}>
-                <TableCell sx={{ color: 'text.disabled', ...tabular }}>{runs.length - i}</TableCell>
-                <TableCell sx={tabular}>{when(r.created_at)}</TableCell>
-                <TableCell><Tag tone={kindTone[r.kind]}>{kindLabel[r.kind]}</Tag></TableCell>
-                <TableCell>
+                <TableCell sx={{ color: 'text.disabled', ...tabular, ...smUp }}>{runs.length - i}</TableCell>
+                <TableCell sx={{ ...tabular, whiteSpace: 'nowrap' }}>
+                  <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{when(r.created_at)}</Box>
+                  <Box component="span" sx={{ display: { sm: 'none' } }}>{new Date(r.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</Box>
+                </TableCell>
+                <TableCell sx={smUp}><Tag tone={kindTone[r.kind]}>{kindLabel[r.kind]}</Tag></TableCell>
+                <TableCell sx={smUp}>
                   <Stack sx={{ alignItems: 'flex-start', gap: 0.25 }}>
                     <Tag tone={statusTone[r.status]}>{statusLabel[r.status]}</Tag>
                     {r.error && <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'normal', maxWidth: 260 }}>{r.error}</Typography>}
@@ -135,6 +176,14 @@ export default function RunsPage() {
                     ? <Box component="span" sx={{ color: 'text.disabled' }}>–</Box>
                     : <MetricCell value={r.score} />}
                 </TableCell>
+                <TableCell align="right" sx={tabular}>
+                  {(() => {
+                    const was = prevScore(r)
+                    if (was === null || r.score == null) return <Box component="span" sx={{ color: 'text.disabled' }}>–</Box>
+                    const d = r.score - was
+                    return <Box component="span" sx={{ color: d > 0 ? 'success.main' : d < 0 ? 'error.main' : 'text.secondary', fontWeight: d ? 500 : 400 }}>{d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0'}</Box>
+                  })()}
+                </TableCell>
                 <TableCell align="right">
                   {r.status === 'pending' && r.kind !== 'free' && (
                     <Button component={RouterLink} to={`/app/runs/${r.id}`} size="small" variant="text">Watch</Button>
@@ -142,7 +191,7 @@ export default function RunsPage() {
                   {r.status === 'done' && (
                     <Stack direction="row" sx={{ gap: 0.5, justifyContent: 'flex-end' }}>
                       {paid && r.kind !== 'free' && (
-                        <Button component="a" href={resultsCSVHref(r.id)} download size="small" variant="text" aria-label={`Download run ${r.id} as CSV`}>
+                        <Button component="a" href={resultsCSVHref(r.id)} download size="small" variant="text" aria-label={`Download run ${r.id} as CSV`} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
                           CSV
                         </Button>
                       )}

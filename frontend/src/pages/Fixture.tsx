@@ -51,8 +51,8 @@ const rating: Rating = {
     OwnURLs: i % 5 === 0 ? ['https://haldenbikes.com/fitting'] : null,
   })),
   ShareOfVoice: [
-    { Brand: 'River City Bicycles', Own: false, ByEngine: {}, Total: 24 },
-    { Brand: 'haldenbikes.com', Own: true, ByEngine: {}, Total: 9 },
+    { Brand: 'River City Bicycles', Own: false, ByEngine: {}, Total: 11 },
+    { Brand: 'haldenbikes.com', Own: true, ByEngine: {}, Total: 7 },
     { Brand: 'Western Bikeworks', Own: false, ByEngine: {}, Total: 7 },
     { Brand: 'Sellwood Cycle Repair', Own: false, ByEngine: {}, Total: 4 },
     { Brand: 'Bike Gallery', Own: false, ByEngine: {}, Total: 2 },
@@ -184,10 +184,12 @@ const doneFixes: Fixes = {
   candidates: [],
 }
 
-const trend: TrendPoint[] = [
-  { id: 1, kind: 'weekly', at: '2026-08-25T00:00:00Z', score: 58, engines: { chatgpt: 60, gemini: 55 }, models: { chatgpt: 'gpt-5', gemini: 'gemini-2.5' } },
-  { id: 2, kind: 'weekly', at: '2026-09-01T00:00:00Z', score: 63, engines: { chatgpt: 66, gemini: 58 }, models: { chatgpt: 'gpt-5', gemini: 'gemini-3' } },
-]
+// Five weekly runs ending on the run the dashboard shows, so the Runs page,
+// the Overview and the share chart all tell one history.
+const trend: TrendPoint[] = [52, 55, 58, 61, rating.Overall.Score].map((score, i, all) => ({
+  id: i + 1, kind: 'weekly' as const, at: new Date(Date.parse(ranAt) - (all.length - 1 - i) * 7 * 86400000).toISOString(), score,
+  engines: { chatgpt: score + 3, gemini: score - 4 }, models: { chatgpt: 'gpt-5', gemini: i < 3 ? 'gemini-2.5' : 'gemini-3' },
+}))
 
 // Share of voice per run for the competitors chart: you and five rivals.
 const shareBrands = ['haldenbikes.com', 'River City Bicycles', 'Western Bikeworks', 'Sellwood Cycle Repair', 'Bike Gallery', 'Cat Six Cycles']
@@ -204,10 +206,11 @@ const shareChange: Record<string, Change> = {
   'Cat Six Cycles': { before: 1, now: 1, real: false, new: false },
 }
 const shareTrend: SharePoint[] = [
-  ['2026-08-11', 14, 38, 16, 12, 6, 4], ['2026-08-18', 17, 35, 15, 11, 7, 3], ['2026-08-25', 19, 33, 16, 9, 5, 4],
-  ['2026-09-01', 18, 30, 17, 0, 6, 2], ['2026-09-08', 23, 29, 15, 9, 4, 2],
-].map(([at, ...v], i, all) => ({
-  id: i + 1, kind: 'weekly', at: `${at}T00:00:00Z`, answers: 50,
+  // The last two rows are shareChange's counts as a share of all names.
+  [15, 60, 13, 4, 5, 3], [17, 61, 12, 3, 4, 3], [18, 60, 13, 0, 6, 3],
+  [19, 59, 14, 0, 5, 3], [22, 34, 22, 13, 6, 3],
+].map((v, i, all) => ({
+  id: i + 1, kind: 'weekly', at: trend[i].at, answers: 50,
   // Zero means not named that run: the brand is absent from the point.
   share: Object.fromEntries(shareBrands.map((b, k) => [b, v[k] as number]).filter(([, x]) => x)),
   mentions: i < all.length - 2 ? {} : Object.fromEntries(Object.entries(shareChange)
@@ -218,7 +221,7 @@ const account: Me = {
   site: { id: 1, domain: 'haldenbikes.com', slug: 'fixture', country: 'US', language: 'en', onboarded_at: '2026-09-19T09:00:00Z' },
   claimable: null,
   user: {
-    email: 'owner@haldenbikes.com', plan_status: 'active', plan: 'company', entitled: true, period_end: null,
+    email: 'owner@haldenbikes.com', plan_status: 'active', plan: 'company', entitled: true, period_end: '2126-10-12T00:00:00Z',
     cancel_at_period_end: false, has_password: true, admin: false,
   },
 }
@@ -271,7 +274,7 @@ export function fixtureAnswer(url: string): Response | null {
     // which is the state spec/26 §3's last paragraph is written for.
     if (state === 'bare') return Response.json({ error: 'no run yet' }, { status: 404 })
     return Response.json({
-      slug: 'fixture', domain: rating.Domain, status: 'done', kind: 'weekly', id: 2,
+      slug: 'fixture', domain: rating.Domain, status: 'done', kind: 'weekly', id: trend.length,
       created_at: ranAt, rating: byState(state),
     })
   }
@@ -294,6 +297,14 @@ export function fixtureAnswer(url: string): Response | null {
     return state === 'incomparable'
       ? Response.json({ runs: shareTrend, entered: [], change: null, comparable: false })
       : Response.json({ runs: shareTrend, entered: ['Sellwood Cycle Repair'], change: shareChange, comparable: true })
+  }
+  // The run before the latest, for the Overview's "since last run": the same
+  // rating with two answers that had not named the shop yet.
+  if (/\/api\/site\/runs\/\d+\/full/.test(url)) {
+    let flipped = 0
+    const Results = rating.Results.map((x) => (x.Named ?? x.Mentioned) && !x.Recommended && flipped++ < 2 ? { ...x, Named: false, Mentioned: false, Cited: false, Position: 0 } : x)
+    return Response.json({ slug: 'fixture-prev', domain: rating.Domain, status: 'done', id: trend.length - 1,
+      rating: { ...rating, Results, Overall: { ...rating.Overall, Recommended: undefined, Cited: undefined } } })
   }
   if (url.includes('/api/site/runs')) {
     // `?state=blocked`: the last run was under 24 hours ago (spec/35 §1).

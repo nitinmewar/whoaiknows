@@ -22,7 +22,7 @@ const inApp = (pathname: string) => pathname === '/app' || pathname.startsWith('
 // load (a draft, a run's report) calls usePageTitle itself once it has it.
 const APP: Record<string, string> = {
   '': 'Overview',
-  queries: 'Queries',
+  queries: 'Questions',
   competitors: 'Competitors',
   sources: 'Sources',
   perception: 'Perception',
