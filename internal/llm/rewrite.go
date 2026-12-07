@@ -117,7 +117,7 @@ notes: short lines, each naming one fact the page would have to state for a bloc
 	fmt.Fprintf(&u, "\nThe page's own text:\n<<<PAGE>>>\n%s\n<<<END>>>\n", b.PageText)
 
 	var out RewriteOut
-	if err := c.jsonTaskOn(ctx, c.writer(), system, u.String(), &out, &out.CostUSD, 400*len(b.Questions)+2000); err != nil {
+	if err := c.jsonTaskOn(ctx, c.writer(), system+p.languageLine(), u.String(), &out, &out.CostUSD, 400*len(b.Questions)+2000); err != nil {
 		return out, err
 	}
 	return validateRewrite(out, b), nil
